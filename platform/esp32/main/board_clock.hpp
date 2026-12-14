@@ -1,7 +1,7 @@
 // Wall clock from the PCF85063 RTC. The RTC holds local time (no timezone or
 // daylight-saving rules), set over USB with the `time` console command.
 #pragma once
-#include "core/time_util.hpp"
+#include "game/time_util.hpp"
 
 namespace board {
 

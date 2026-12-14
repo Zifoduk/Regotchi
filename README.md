@@ -5,6 +5,7 @@ A round desk pet for the Waveshare 1.75" AMOLED ESP32-S3 board. A pixel cat's he
 - [Product idea](Documentation/Idea.md)
 - [Decisions and defaults](Documentation/Decisions.md)
 - [Art style guide](Documentation/Art/8bit_Pet_Character.md)
+- [How the code works](Documentation/Code/README.md)
 
 ## Run the simulator
 
@@ -64,19 +65,25 @@ ctest --test-dir build          # or ./build/core_tests for details
 ## Layout
 
 ```
-src/core/       game rules: stats, trackers, activity timer, weight plan, streaks, quests, boss,
-                spoken-task parser (no graphics, unit-tested)
-src/core/balance.hpp   every tunable number
-src/ui/         LVGL screens: ui_home (cat, ring, water and vitamin buttons), ui_pages (swipe pages),
-                ui_overlays (Progress sheet, New task by voice)
-src/hal/        what the app needs from hardware (time, brightness, sound, storage)
-platform/sim/   SDL2 desktop simulator
-tests/          unit tests for src/core
+src/game/          game rules, no graphics (unit-tested). game.hpp is the table of contents
+src/game/features/ one file per feature: water, vitamins, activity, weight, tasks, rewards, quests...
+src/game/balance.hpp   every tunable number
+src/ui/            LVGL screens: page.hpp (what pages use), page_list.cpp (where pages sit),
+                   widgets, pop-ups, sounds
+src/ui/pages/      one file per page, plus page_template.cpp to copy for a new one
+src/ui/overlays/   full-screen pop-ups: Progress, New task, Alarm ringing
+src/hal/           what the app needs from hardware (time, brightness, sound, storage)
+platform/sim/      SDL2 desktop simulator
+platform/esp32/    ESP-IDF firmware for the board
+tests/             unit tests for src/game
 assets/sprites/art/          your sprites (win over placeholders)
 assets/sprites/placeholder/  generated stand-ins (tools/make_placeholders.py)
-tools/          sprite generator and PNG to C converter
-config/lv_conf.h            LVGL settings
+tools/             sprite generator, PNG/WAV to C converters, hot reload, flashing
+config/lv_conf.h   LVGL settings
 ```
+
+**How the code fits together, and how to change it:** [Documentation/Code](Documentation/Code/README.md).
+To add a page, see [Adding a page](Documentation/Code/UI.md#adding-a-page). Before changing code, read the [coding rules](Documentation/Code/Coding_standards.md).
 
 ## Run on the board
 
@@ -87,13 +94,13 @@ git clone -b v5.5.5 --recursive https://github.com/espressif/esp-idf.git ~/esp/e
 ~/esp/esp-idf/install.sh esp32s3                                                        # once
 sudo usermod -aG dialout $USER                       # once, then log out and back in (USB port access)
 
-tools/esp32.sh flash      # build, flash, set the board's clock from this PC, open the serial monitor
+tools/esp32.sh flash      # build, flash, set the board's clock from this PC, then exit (add --monitor to open the serial monitor)
 ```
 
 `tools/esp32.sh` also has `build`, `monitor`, `time` (set the clock again) and `erase` (wipe the flash and the saved game). The game is saved in flash (NVS) and survives reflashing.
 
-In the serial monitor (Ctrl+] quits) you can type commands: `shake`, `tap`, `facedown`, `pickup`, `task`, `print`, `reset`, `time YYYY-MM-DD HH:MM`, `vol 0..100`, `mem`, `calibrate`, and `imu`, which streams accelerometer readings for tuning the gesture thresholds in [platform/esp32/main/board_imu.cpp](platform/esp32/main/board_imu.cpp).
+In the serial monitor (Ctrl+] quits) you can type commands: `shake`, `tap`, `facedown`, `pickup`, `task`, `print`, `reset`, `time YYYY-MM-DD HH:MM`, `vol 0..100`, `mem`, `calibrate`, `wifi` (list remembered networks), `wifi add NAME PASSWORD`, `wifi forget NAME`, and `imu`, which streams accelerometer readings for tuning the gesture thresholds in [platform/esp32/main/board_imu.cpp](platform/esp32/main/board_imu.cpp).
 
 If face down or pick up misbehave, calibrate the motion sensor: lay the device flat, screen up, and tap **Settings > Calibrate motion** (or send `calibrate`). It is measured 2 s after the tap and kept in flash.
 
-The clock is kept by the board's RTC in local time. It doesn't change for daylight saving by itself: run `tools/esp32.sh time` after the clocks change. Voice tasks don't work on the board yet (there is no speech-to-text backend).
+The clock is kept by the board's RTC in local time. Add your Wi-Fi once with `wifi add NAME PASSWORD` (up to 5 networks are remembered, newest tried first): the board then connects by itself after every restart and sets the clock from the internet about once an hour, including daylight saving (UK time; change `kTimezone` in [board_wifi.cpp](platform/esp32/main/board_wifi.cpp) for elsewhere). Without Wi-Fi, run `tools/esp32.sh time` after the clocks change. Voice tasks don't work on the board yet (there is no speech-to-text backend).

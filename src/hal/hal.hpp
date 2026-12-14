@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <string>
 
-#include "core/time_util.hpp"
+#include "game/time_util.hpp"
 
 namespace hal {
 
@@ -35,12 +35,12 @@ class Platform {
   virtual void set_brightness(uint8_t level) = 0;
 
   // Queue a tone; frequency 0 is a rest. Tones play one after another.
-  virtual void tone(int freq_hz, int ms) = 0;
+  virtual void tone(int freq_hz, int ms, int volume) = 0;
 
   // Play a sound clip (mono, signed 16-bit, hal::kAudioRate) over any tones, replacing
   // the clip that is playing. loop repeats it until stop_clip(). The samples must
   // stay valid while it plays (the generated clips are static).
-  virtual void play_clip(const int16_t* samples, size_t count, bool loop) = 0;
+  virtual void play_clip(const int16_t* samples, size_t count, bool loop, int volume) = 0;
   virtual void stop_clip() = 0;
 
   // Speech to text for adding tasks by voice (placeholder backend for now).

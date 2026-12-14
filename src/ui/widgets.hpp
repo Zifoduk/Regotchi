@@ -1,0 +1,95 @@
+// Building blocks for the screens: colours, ready-styled widgets, tap handlers and
+// text helpers. They wrap LVGL (the graphics library, https://docs.lvgl.io) so the
+// pages can stay short. You can still call any lv_... function directly as well.
+#pragma once
+#include <functional>
+#include <string>
+
+#include "lvgl.h"
+
+namespace ui {
+
+// The round screen is 466 x 466 pixels. Anything outside the circle is invisible
+// on the real device, so keep widgets well inside it.
+constexpr int kScreen = 466;
+constexpr int kSpriteScale = 2;  // the 128 px cat art is drawn at 256 px: crisp, square pixels
+
+// ============================================================ Colours
+// (the palette is described in Documentation/Art/8bit_Pet_Character.md)
+namespace colors {
+inline const lv_color_t background = lv_color_hex(0x000000);
+inline const lv_color_t text = lv_color_hex(0xFFFFFF);
+inline const lv_color_t dim = lv_color_hex(0x8C8494);       // secondary text
+inline const lv_color_t pink = lv_color_hex(0xFDDAE3);      // titles, hints
+inline const lv_color_t accent = lv_color_hex(0xF38AAD);    // buttons on settings-type pages
+inline const lv_color_t water = lv_color_hex(0x3D86FF);
+inline const lv_color_t vitamins = lv_color_hex(0x7BD88F);  // also "done" and "good"
+inline const lv_color_t activity = lv_color_hex(0xFFB36B);
+inline const lv_color_t tasks = lv_color_hex(0xB79CFF);
+inline const lv_color_t gold = lv_color_hex(0xFFD966);
+inline const lv_color_t alert = lv_color_hex(0xE8505B);     // warnings, destructive buttons
+inline const lv_color_t panel = lv_color_hex(0x1C1A20);     // button and row backgrounds
+inline const lv_color_t ink = lv_color_hex(0x141018);       // dark text on light fills
+// Disc behind sprites: lifts their black outlines off the black screen.
+inline const lv_color_t backdrop = lv_color_hex(0x2A2330);
+}  // namespace colors
+
+// ============================================================ Widgets
+// Each function creates a widget inside `parent` and returns it. Position it
+// afterwards with lv_obj_align(widget, LV_ALIGN_..., x, y) or lv_obj_center(widget).
+
+// Text. Fonts: &lv_font_montserrat_14, _16, _20, _28 or _48 (the number is the size).
+lv_obj_t* label(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, const char* text = "");
+// A rounded button with a centred text. Fill colour panel, outline `color`.
+lv_obj_t* button(lv_obj_t* parent, const char* text, lv_color_t color, int width, int height);
+lv_obj_t* button_label(lv_obj_t* button);  // the text inside a button(), to change it
+void button_fill(lv_obj_t* button, lv_color_t fill, lv_color_t text_color);
+// A picture from assets/sprites/ by file name without ".png", e.g. "icon_heart".
+// scale 2 draws every pixel as 2x2.
+lv_obj_t* sprite(lv_obj_t* parent, const std::string& name, int scale);
+void set_sprite(lv_obj_t* sprite, const std::string& name);
+// A circle of colour behind a sprite.
+lv_obj_t* backdrop(lv_obj_t* parent, int diameter);
+// A progress arc. Angles in degrees, clockwise from 3 o'clock. Set it with lv_arc_set_value(ring, 0..100).
+lv_obj_t* ring(lv_obj_t* parent, int size, int width, int start_deg, int end_deg, lv_color_t color);
+// The big ring around the edge of a page (with a gap at the bottom for the page dots).
+lv_obj_t* page_ring(lv_obj_t* parent, lv_color_t color);
+// A horizontal progress bar. Set it with lv_bar_set_value(bar, 0..100, LV_ANIM_OFF).
+lv_obj_t* bar(lv_obj_t* parent, int width, int height, lv_color_t color);
+// The title at the top of a page.
+lv_obj_t* page_title(lv_obj_t* parent, const char* text);
+// An on/off switch. Change it with set_switch(); react to it with on_toggle().
+lv_obj_t* make_switch(lv_obj_t* parent);
+void set_switch(lv_obj_t* sw, bool on);
+// An invisible full-screen box. Put widgets in it to show or hide them all together.
+lv_obj_t* container(lv_obj_t* parent);
+
+void show(lv_obj_t* widget, bool visible);  // show or hide
+void set_text(lv_obj_t* label, const char* format, ...);  // printf-style: set_text(l, "%d glasses", n)
+void set_text_color(lv_obj_t* label, lv_color_t color);
+
+// ============================================================ Reacting to touches
+// Give each widget a piece of code to run, usually a lambda: on_click(btn, [] { ... });
+// To use a variable from outside inside the lambda, list it in the [ ]: [i] { ... }.
+// After the code runs, the whole screen is refreshed for you (ui::update()).
+using Action = std::function<void()>;
+
+void on_click(lv_obj_t* widget, Action action);
+// For - and + buttons: runs once per tap, then again and again while held down.
+void on_click_and_repeat(lv_obj_t* widget, Action action);
+// Hold to confirm: a long press runs the action; a quick tap only shows `hint`.
+void on_hold(lv_obj_t* widget, const char* hint, Action action);
+// A stroke: runs the action each time a finger moves `distance` pixels across the widget.
+void on_stroke(lv_obj_t* widget, int distance, Action action);
+// A switch was flipped. `on` is its new position.
+void on_toggle(lv_obj_t* sw, std::function<void(bool on)> action);
+// Any other LVGL event, e.g. LV_EVENT_PRESSED or LV_EVENT_RELEASED.
+void on_lv_event(lv_obj_t* widget, lv_event_code_t event, Action action);
+
+// ============================================================ Text
+std::string format(const char* format, ...);  // printf into a std::string
+std::string clock_text(int minute);           // 1025 -> "17:05" (wraps past midnight)
+std::string date_text(int game_day);          // "3 Mar"
+std::string cat_sprite(const char* mood, int body_stage);  // ("happy", 2) -> "cat_happy_s2"
+
+}  // namespace ui

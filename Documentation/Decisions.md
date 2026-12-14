@@ -2,7 +2,7 @@
 
 Every choice made with default values while building the first version. Each one can be changed.
 
-- **Game-balance numbers** live in [src/core/balance.hpp](../src/core/balance.hpp). Change the number there and update this file.
+- **Game-balance numbers** live in [src/game/balance.hpp](../src/game/balance.hpp). Change the number there and update this file.
 - **Other choices** say where they live.
 
 Status key:
@@ -29,7 +29,7 @@ Status key:
 | Fonts | LVGL's built-in Montserrat (14, 16, 20, 28, 48) | Available immediately. A pixel font would suit the art better later | Provisional |
 | Save format | Plain text, one record per line | Easy to read and edit while testing. On the device it goes into flash (NVS) | Default |
 | Save timing | 2 s after any change | Few writes (flash wear) without losing much on power loss | Default |
-| Architecture | Game rules (`src/core`) have no graphics or hardware code; the UI reads them; hardware sits behind `hal::Platform` | Rules are unit-tested; only `platform/` changes for the ESP32 | Default |
+| Architecture | Game rules (`src/game`) have no graphics or hardware code; the UI reads them; hardware sits behind `hal::Platform` | Rules are unit-tested; only `platform/` changes for the ESP32 | Default |
 
 ## Screen and UI
 
@@ -98,7 +98,7 @@ Short reactions (drinking, pills, activity, rewards) override this for 2–3 s.
 | Tasks | Up to 4 shown per day, above a **+ New task** button. Tap a task to complete it (with Undo); tap a completed task to reopen it. Tasks without a date show until done; overdue tasks carry over | Default |
 | Adding tasks | By voice: **+ New task**, hold the mic button and speak. The transcript is turned into a title, day and time; chips fix the day (Today / Tomorrow / No date) and clear the time; **Save** or **Retry** | Default |
 | Speech to text | Placeholder: the simulator "hears" a canned phrase (or the text given with the script command `say`). The device backend is still to choose (an on-device model is too big for the ESP32-S3; most likely the recording is sent to a Whisper server over Wi-Fi) | Provisional |
-| Understanding a spoken task | Rule-based ([src/core/task_parse.cpp](../src/core/task_parse.cpp)): today/tonight/tomorrow, "at five", "5:30", "5pm", noon, midnight, morning/afternoon/evening. A bare hour from 1 to 6 means afternoon; "tonight" makes any hour pm. Leading "remind me to", "I need to", "add" are removed | Default |
+| Understanding a spoken task | Rule-based ([src/game/features/task_parse.cpp](../src/game/features/task_parse.cpp)): today/tonight/tomorrow, "at five", "5:30", "5pm", noon, midnight, morning/afternoon/evening. A bare hour from 1 to 6 means afternoon; "tonight" makes any hour pm. Leading "remind me to", "I need to", "add" are removed | Default |
 | Alarm | One alarm, default 07:00 on weekdays, **off** until switched on. Repeat cycles Every day → Weekdays → Weekends. Stroke the cat to stop it; snooze is 9 min; it stops by itself after 10 min | Default |
 
 ## Weight (always on, cannot be disabled)

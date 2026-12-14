@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(tamagotchi C CXX)
 
 set(CMAKE_C_STANDARD 11)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)  # C++20 for designated initializers: {.name = "Home", ...}
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(NOT CMAKE_BUILD_TYPE)
@@ -14,14 +14,12 @@ option(BUILD_TESTS "Build the game-logic unit tests" ON)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-# ---------------------------------------------------------------- core logic
+# ---------------------------------------------------------------- game logic
 # Pure C++ game rules: no LVGL, no hardware. Shared by every target.
-add_library(pet_core STATIC
-  src/core/time_util.cpp
-  src/core/game.cpp
-  src/core/save.cpp
-  src/core/task_parse.cpp
-)
+# Every .cpp file in src/game/ and src/game/features/ is built automatically:
+# add a new file and it is picked up the next time you build.
+file(GLOB GAME_SOURCES CONFIGURE_DEPENDS src/game/*.cpp src/game/features/*.cpp)
+add_library(pet_core STATIC ${GAME_SOURCES})
 target_include_directories(pet_core PUBLIC src)
 target_compile_options(pet_core PRIVATE -Wall -Wextra)
 
@@ -71,13 +69,9 @@ if(BUILD_SIM)
   target_include_directories(clips PUBLIC ${GEN_DIR})
 
   # ---------------------------------------------------------------- app + UI
-  add_library(pet_app STATIC
-    src/app.cpp
-    src/ui/ui.cpp
-    src/ui/ui_home.cpp
-    src/ui/ui_pages.cpp
-    src/ui/ui_overlays.cpp
-  )
+  # Every .cpp file in src/ui/, src/ui/pages/ and src/ui/overlays/ is built automatically.
+  file(GLOB UI_SOURCES CONFIGURE_DEPENDS src/ui/*.cpp src/ui/pages/*.cpp src/ui/overlays/*.cpp)
+  add_library(pet_app STATIC src/app.cpp ${UI_SOURCES})
   target_link_libraries(pet_app PUBLIC pet_core lvgl sprites clips)
   target_compile_options(pet_app PRIVATE -Wall -Wextra)
 

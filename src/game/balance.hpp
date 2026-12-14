@@ -1,5 +1,6 @@
 // Every tunable game-balance number lives here.
 // Each value is explained in Documentation/Decisions.md; change both together.
+// Code uses them as balance::kName (for example balance::kWaterGoalGlasses).
 #pragma once
 
 namespace pet::balance {
@@ -101,6 +102,7 @@ constexpr int kActivityGoalMinSetting = 10, kActivityGoalMaxSetting = 120, kActi
 constexpr int kVitaminStepMin = 15;
 constexpr int kFocusMinSetting = 5, kFocusMaxSetting = 60, kFocusStep = 5;
 constexpr int kBrightnessLevels = 4;
+constexpr int kVolumeStep = 10;
 
 // ---- History kept on the device
 constexpr int kKeepDays = 60;

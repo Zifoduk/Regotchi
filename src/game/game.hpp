@@ -1,0 +1,206 @@
+// The game: every rule about the cat, the habit trackers and the rewards.
+//
+// There are no graphics and no hardware in here. The UI reads game.state and the
+// "questions" below, and calls the "actions" when the user does something.
+// Every function takes the current time (now), so tests can jump through time freely.
+//
+// The Game class is one object, but its code is split by feature: the comment above
+// each group says which file in src/game/features/ holds that group's code.
+#pragma once
+#include <string>
+#include <vector>
+
+#include "game/balance.hpp"
+#include "game/events.hpp"
+#include "game/state.hpp"
+#include "game/time_util.hpp"
+
+namespace pet {
+
+// ============================================================ Answers the game gives
+// Small structs returned by the "question" functions of Game.
+
+enum class Mood { Idle, Happy, Active, Sleep, Sad, Sick };
+enum class LifeStage { Kitten, Young, Adult, Elder };
+
+// The cat's four stats, each 0..100.
+struct Stats {
+  int hydration = 0, energy = 0, health = 0, mood = 0;
+  int average() const { return (hydration + energy + health + mood) / 4; }
+};
+
+struct Quest {
+  int kind;
+  const char* text;
+  bool done;
+};
+
+// The 7-day average weight as of one day.
+struct WeekAverage {
+  bool has_data = false;  // there is a weigh-in on or before that day
+  float kg = 0;           // average of the weigh-ins in the 7 days up to that day
+                          // (or the latest one before them, if there were none that week)
+  float mean_day = 0;     // the average date of those weigh-ins. The average lags behind
+                          // the day itself, so compare it with the plan line at this date.
+};
+
+struct WeightInfo {
+  bool has_data = false;
+  float latest = 0, avg7 = 0, start = 0, goal = 0, best_avg = 0, lost = 0;
+  int target_stage = 0, shown_stage = 0;
+  bool weigh_in_due = true;
+  int days_since = -1;
+};
+
+struct PlanInfo {
+  bool active = false;
+  PlanMode mode = PlanMode::Pace;
+  float pace = 0;            // kg/week actually used (after the safety cap)
+  bool capped = false;       // the chosen date needed an unsafe pace
+  int goal_day = -1;         // day the plan line reaches the goal
+  float planned_today = 0;   // where the plan line is today
+  float diff = 0;            // 7-day average minus the plan line (negative = ahead)
+  int status = 0;            // -1 behind, 0 on track, +1 ahead
+  int week_end_day = -1;
+  float week_target = 0;     // plan line at the end of this plan week
+  int weeks_total = 0;       // finished plan weeks with data
+  int weeks_met = 0;
+};
+
+// Names shown in the UI.
+extern const char* const kActivityTypes[];  // "Walk", "Weights", ...
+extern const int kActivityTypeCount;
+const char* boss_name(int week);
+const char* life_stage_name(LifeStage stage);
+
+// ============================================================ The game
+class Game {
+ public:
+  State state;              // all saved data: read it freely, change it through the functions below
+  bool needs_save = false;  // set whenever state changes; the app saves and clears it
+
+  // ---- Game life (game.cpp)
+  void new_game(Time now);
+  void tick(Time now);                       // call about once a second: new day, reminders, timers
+  std::vector<Event> take_events();          // what happened since the last call (see events.hpp)
+  const DayLog& day(int day) const;          // what happened on a day (empty if nothing)
+  void set_sound(bool on);
+  void set_brightness(int level);
+  void set_volume(SoundGroup group, int percent);
+
+  // ---- Saving (save.cpp)
+  std::string serialize() const;
+  bool deserialize(const std::string& text);  // false if the text is broken or from an unknown version
+
+  // ---- Water (features/water.cpp)
+  void drink(Time now);
+  bool undo_drink(Time now);                 // false if there was nothing to undo
+  void set_water_goal(int glasses);
+
+  // ---- Vitamins (features/vitamins.cpp)
+  void take_vitamin(int index, Time now);
+  int take_next_vitamin(Time now);           // index taken, or -1 if all are taken
+  void undo_vitamin(int index, Time now);
+  int next_vitamin(Time now) const;          // first untaken dose, -1 if none
+  bool vitamin_due(Time now) const;          // an untaken dose's time has come
+  int vitamins_taken(Time now) const;
+  void set_vitamin_minute(int index, int minute);
+
+  // ---- Activity timer (features/activity.cpp)
+  void activity_start(int type, Time now);
+  void activity_pause(Time now);
+  void activity_resume(Time now);
+  int activity_finish(Time now);             // minutes saved (0 if too short)
+  void activity_discard(Time now);
+  int activity_elapsed(Time now) const;      // seconds, pauses not counted
+  bool activity_running() const;             // started and not paused
+  int active_minutes_today(Time now) const;  // includes a running session started today
+  void set_activity_goal(int minutes);
+
+  // ---- Weight (features/weight.cpp)
+  void log_weight(float kg, Time now);
+  void set_weight_goal(float kg, Time now);
+  WeightInfo weight(Time now) const;
+  WeekAverage weekly_average(int day) const;
+
+  // ---- Weight plan (features/weight_plan.cpp)
+  void set_plan_mode(PlanMode mode, Time now);
+  void set_plan_pace(float kg_per_week, Time now);
+  void set_plan_target_day(int day, Time now);
+  PlanInfo plan(Time now) const;
+  float plan_kg_at(float day) const;         // where the plan line is on a day
+
+  // ---- Tasks (features/tasks.cpp)
+  int add_task(const std::string& title, int day, int due_minute);  // returns the new task's id
+  void complete_task(int id, Time now);
+  void undo_task(int id, Time now);
+  std::vector<const Task*> tasks_today(Time now) const;  // open ones first, then by time
+  const Task* next_task(Time now) const;     // first open task today, nullptr if none
+
+  // ---- The cat (features/cat.cpp)
+  void pet(Time now);                        // stroked on the screen
+  void play(Time now);                       // device shaken
+  Stats stats(Time now) const;
+  Mood mood(Time now) const;
+  bool is_night(Time now) const;
+  LifeStage life_stage(Time now) const;
+  int bond_level() const;
+
+  // ---- Focus expedition (features/focus.cpp)
+  void focus_start(Time now);
+  void focus_abort(Time now);                // picked up early: no reward
+  void focus_cancel();                       // quietly, no event: it was started by mistake
+  void set_focus_minutes(int minutes);
+
+  // ---- Alarm (features/alarm.cpp)
+  void alarm_dismiss(Time now);
+  void alarm_snooze(Time now);
+  void set_alarm(bool enabled, int minute);
+  void set_alarm_days(uint8_t mask);
+
+  // ---- Rewards: XP, levels, coins, weekly boss (features/rewards.cpp)
+  int xp_for_next_level() const;
+
+  // ---- Daily goals, quests and streaks (features/goals.cpp)
+  std::vector<Quest> quests(Time now) const;
+  int daily_goals_met(int day) const;        // 0..4: water, vitamins, activity, tasks
+
+ private:
+  std::vector<Event> events_;
+
+  // game.cpp
+  DayLog& edit_day(int day);                 // a day's log, to change it (created if missing)
+  void emit(EventType type, int value = 0, std::string text = {});  // record an event
+
+  // The parts of tick() that belong to each feature (in that feature's file)
+  void tick_vitamins(Time now);
+  void tick_weigh_in_reminder(Time now);
+  void tick_tasks(Time now);
+  void tick_alarm(Time now);
+  void tick_activity(Time now);
+  void tick_focus(Time now);
+
+  // features/weight.cpp
+  float average_kg(int day) const;
+  void update_body_stage(Time now);
+
+  // features/weight_plan.cpp
+  void restart_plan(Time now);
+  bool plan_week_met(int end_day) const;
+  void reward_plan_week(int day);
+
+  // features/rewards.cpp
+  void give_reward(int day, balance::Reward reward);
+  void take_back_reward(int day, balance::Reward reward);
+  void damage_boss(int day, int damage);
+  void update_weekly_boss(int day);
+
+  // features/goals.cpp
+  void check_goals(Time now);
+  void close_day(int day);
+  bool is_perfect_day(int day) const;
+  std::vector<int> quest_kinds(int day) const;
+  bool quest_is_done(int kind, int day) const;
+};
+
+}  // namespace pet

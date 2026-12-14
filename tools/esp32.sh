@@ -2,7 +2,7 @@
 # Build, flash and talk to the firmware on the Waveshare ESP32-S3-Touch-AMOLED-1.75.
 #
 #   tools/esp32.sh build      build the firmware
-#   tools/esp32.sh flash      build, flash, set the board's clock, then open the serial monitor
+#   tools/esp32.sh flash      build, flash and set the board's clock, then exit (add --monitor to keep the serial monitor open)
 #   tools/esp32.sh monitor    serial monitor only (Ctrl+] quits; type commands such as `print`)
 #   tools/esp32.sh time       set the board's clock to this computer's local time
 #   tools/esp32.sh erase      wipe the whole flash, including the saved game
@@ -48,9 +48,12 @@ cd "$PROJ"
 case "$cmd" in
   build)   idf.py build "$@" ;;
   flash)   check_port
-           idf.py build flash "$@"
+           monitor=0
+           args=()
+           for a in "$@"; do [[ "$a" == "--monitor" ]] && monitor=1 || args+=("$a"); done
+           idf.py build flash "${args[@]}"
            python "$ROOT/tools/set_time.py" || true
-           idf.py monitor "$@" ;;
+           if [[ $monitor == 1 ]]; then idf.py monitor "${args[@]}"; fi ;;
   monitor) check_port; idf.py monitor "$@" ;;
   time)    check_port; python "$ROOT/tools/set_time.py" ;;
   erase)   check_port; idf.py erase-flash "$@" ;;

@@ -1,9 +1,10 @@
-#include "core/time_util.hpp"
+#include "game/time_util.hpp"
 
-#include "core/balance.hpp"
+#include "game/balance.hpp"
 
 namespace pet {
 
+// Division that rounds down, also for negative numbers (plain / rounds towards zero).
 static Time floor_div(Time a, Time b) { return (a >= 0) ? a / b : -((-a + b - 1) / b); }
 
 int day_of(Time t) { return (int)floor_div(t - balance::kDayStartHour * kHour, kDay); }
@@ -21,7 +22,9 @@ int week_of_day(int day) { return (int)floor_div(day + 3, 7); }
 
 Time day_start(int day) { return (Time)day * kDay + balance::kDayStartHour * kHour; }
 
-// Howard Hinnant's days_from_civil / civil_from_days.
+// Converting between dates and day numbers. These are Howard Hinnant's well-known
+// days_from_civil / civil_from_days algorithms: correct for every date, and you
+// should never need to change them.
 static int64_t days_from_civil(int y, int m, int d) {
   y -= m <= 2;
   const int64_t era = (y >= 0 ? y : y - 399) / 400;

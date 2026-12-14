@@ -14,9 +14,9 @@ namespace board {
 namespace {
 
 const char* const TAG = "audio";
-constexpr int kAmplitude = 2400;   // of 32767; the codec volume scales it further
-constexpr int kDefaultVolume = 70;
-constexpr int kChunk = 256;        // ~12 ms: how quickly a new sound or a stop is heard
+constexpr int kAmplitude = 24000; // of 32767; the codec volume scales it further
+constexpr int kDefaultVolume = 100;
+constexpr int kChunk = 256; // ~12 ms: how quickly a new sound or a stop is heard
 
 // Requests from the UI to the audio task, which owns the mixer.
 struct Cmd {
@@ -25,6 +25,7 @@ struct Cmd {
   int16_t hz, ms;
   const int16_t* samples;
   size_t count;
+  uint8_t volume;
 };
 
 esp_codec_dev_handle_t s_speaker = nullptr;
@@ -32,9 +33,15 @@ QueueHandle_t s_queue = nullptr;
 
 void apply(hal::AudioMixer& mix, const Cmd& c) {
   switch (c.kind) {
-    case Cmd::Tone: mix.add_tone(c.hz, c.ms); break;
-    case Cmd::Clip: mix.play_clip(c.samples, c.count, c.loop); break;
-    case Cmd::Stop: mix.stop_clip(); break;
+  case Cmd::Tone:
+    mix.add_tone(c.hz, c.ms, c.volume);
+    break;
+  case Cmd::Clip:
+    mix.play_clip(c.samples, c.count, c.loop, c.volume);
+    break;
+  case Cmd::Stop:
+    mix.stop_clip();
+    break;
   }
 }
 
@@ -64,10 +71,10 @@ void audio_task(void*) {
 }
 
 void send(const Cmd& c) {
-  if (s_queue) xQueueSend(s_queue, &c, 0);  // a full queue drops the request rather than stall the UI
+  if (s_queue) xQueueSend(s_queue, &c, 0); // a full queue drops the request rather than stall the UI
 }
 
-}  // namespace
+} // namespace
 
 void audio_init() {
   s_speaker = bsp_audio_codec_speaker_init();
@@ -89,19 +96,22 @@ void audio_init() {
   xTaskCreate(audio_task, "audio", 4096, nullptr, 5, nullptr);
 }
 
-void audio_tone(int freq_hz, int ms) {
+void audio_tone(int freq_hz, int ms, int volume) {
   if (ms <= 0) return;
-  send({Cmd::Tone, false, (int16_t)std::clamp(freq_hz, 0, 20000), (int16_t)std::min(ms, 5000), nullptr, 0});
+  send({Cmd::Tone, false, (int16_t)std::clamp(freq_hz, 0, 20000), (int16_t)std::min(ms, 5000), nullptr, 0,
+        (uint8_t)std::clamp(volume, 0, 100)});
 }
 
-void audio_clip(const int16_t* samples, size_t count, bool loop) {
-  send({Cmd::Clip, loop, 0, 0, samples, count});
+void audio_clip(const int16_t* samples, size_t count, bool loop, int volume) {
+  send({Cmd::Clip, loop, 0, 0, samples, count, (uint8_t)std::clamp(volume, 0, 100)});
 }
 
-void audio_clip_stop() { send({Cmd::Stop, false, 0, 0, nullptr, 0}); }
+void audio_clip_stop() {
+  send({Cmd::Stop, false, 0, 0, nullptr, 0, 0});
+}
 
 void audio_set_volume(int percent) {
   if (s_speaker) esp_codec_dev_set_out_vol(s_speaker, std::clamp(percent, 0, 100));
 }
 
-}  // namespace board
+} // namespace board

@@ -10,6 +10,9 @@
 //   imu                               stream accelerometer readings (send again to stop)
 //   calibrate                         lay it flat, screen up, keep still, then send (also in Settings)
 //   vol 0..100                        speaker volume
+//   wifi                              list remembered networks and whether we're connected
+//   wifi add NAME PASSWORD            remember a network (the clock then sets itself)
+//   wifi forget NAME                  forget a network
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -18,6 +21,7 @@
 #include "board_audio.hpp"
 #include "board_clock.hpp"
 #include "board_imu.hpp"
+#include "board_wifi.hpp"
 #include "bsp/esp-bsp.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
@@ -49,8 +53,10 @@ class BoardPlatform : public hal::Platform {
 
   hal::Calibration calibrate_motion() override { return board::imu_calibrate(); }
 
-  void tone(int freq_hz, int ms) override { board::audio_tone(freq_hz, ms); }
-  void play_clip(const int16_t* samples, size_t count, bool loop) override { board::audio_clip(samples, count, loop); }
+  void tone(int freq_hz, int ms, int volume) override { board::audio_tone(freq_hz, ms, volume); }
+  void play_clip(const int16_t* samples, size_t count, bool loop, int volume) override {
+    board::audio_clip(samples, count, loop, volume);
+  }
   void stop_clip() override { board::audio_clip_stop(); }
 
   // Speech to text has no backend on the device yet: the New task screen says it didn't catch that.
@@ -120,7 +126,7 @@ void handle_motion() {  // main loop, LVGL locked
 
 // ------------------------------------------------------------------ USB console
 
-struct Command { char text[64]; };
+struct Command { char text[128]; };  // room for `wifi add`, a 32-character name and a 63-character password
 QueueHandle_t g_command_queue;
 
 void console_task(void*) {
@@ -154,7 +160,7 @@ void console_start() {
 void print_help() {
   std::printf(
       "commands: time YYYY-MM-DD HH:MM[:SS] | shake | tap | facedown | pickup | task | print | reset | imu | calibrate | "
-      "vol N | mem\n");
+      "vol N | mem | wifi | wifi add NAME PASSWORD | wifi forget NAME\n");
 }
 
 void run_command(const char* s) {  // main loop, LVGL locked
@@ -187,6 +193,15 @@ void run_command(const char* s) {  // main loop, LVGL locked
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+  } else if (!std::strncmp(s, "wifi add ", 9)) {
+    // The password is the last word, so network names may contain spaces.
+    const char* last_space = std::strrchr(s + 9, ' ');
+    bool ok = last_space && board::wifi_add(std::string(s + 9, last_space), last_space + 1);
+    std::printf("[wifi] %s\n", ok ? "saved, connecting" : "usage: wifi add <network name> <password (8-63 long)>");
+  } else if (!std::strncmp(s, "wifi forget ", 12)) {
+    std::printf("[wifi] %s\n", board::wifi_forget(s + 12) ? "forgotten" : "not a remembered network");
+  } else if (!std::strcmp(s, "wifi")) {
+    board::wifi_print();
   } else {
     print_help();
   }
@@ -199,6 +214,12 @@ void handle_commands() {
     std::printf("> %s\n", cmd.text);
     run_command(cmd.text);
   }
+}
+
+// When the internet time arrives, set the RTC from it (on the main task, like the `time` command).
+void handle_time() {
+  pet::Time t;
+  if (board::wifi_take_time(t)) board::clock_set(t);
 }
 
 void init_nvs() {
@@ -223,6 +244,7 @@ extern "C" void app_main(void) {
     return;
   }
   board::audio_init();
+  board::wifi_start();  // after the display, so the panel gets its internal RAM first
 
   bsp_display_lock(-1);
   app_init(g_platform);
@@ -237,6 +259,7 @@ extern "C" void app_main(void) {
     app_loop();
     handle_motion();
     handle_commands();
+    handle_time();
     bsp_display_unlock();
     vTaskDelay(pdMS_TO_TICKS(10));
   }

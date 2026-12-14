@@ -1,5 +1,11 @@
 // Time helpers. All game time is "local seconds": Unix seconds with the
 // timezone offset already added, so day boundaries are simple division.
+//
+// Two kinds of day:
+//   - a GAME day starts at 04:00 (balance::kDayStartHour), so staying up past midnight
+//     still counts as the same day. Almost everything uses game days (day_of).
+//   - a CALENDAR day starts at midnight. Only the clock face and the alarm use those.
+// Days are numbered from 1 Jan 1970, so day numbers are large (around 20800 in 2026).
 #pragma once
 #include <cstdint>
 

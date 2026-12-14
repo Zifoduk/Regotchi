@@ -71,9 +71,9 @@ class SimPlatform : public hal::Platform {
   // The mixer runs on SDL's audio thread (audio_callback), so lock the device to talk to it.
   // Before the device opens (app_init runs first) there is no audio thread yet: requests
   // go straight to the mixer and play once it opens, e.g. an alarm still ringing at launch.
-  void tone(int hz, int ms) override { with_mixer([&] { g_mixer.add_tone(hz, ms); }); }
-  void play_clip(const int16_t* samples, size_t count, bool loop) override {
-    with_mixer([&] { g_mixer.play_clip(samples, count, loop); });
+  void tone(int hz, int ms, int volume) override { with_mixer([&] { g_mixer.add_tone(hz, ms, volume); }); }
+  void play_clip(const int16_t* samples, size_t count, bool loop, int volume) override {
+    with_mixer([&] { g_mixer.play_clip(samples, count, loop, volume); });
   }
   void stop_clip() override { with_mixer([] { g_mixer.stop_clip(); }); }
 

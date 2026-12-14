@@ -1,0 +1,37 @@
+# Formatting rules for the Desk Tamagotchi C++ code.
+# The written rules are in Documentation/Code/Coding_standards.md (section 7).
+# Editors with clang-format support (VS Code: "C/C++" extension, format on save) use this file.
+BasedOnStyle: LLVM
+
+Language: Cpp
+Standard: c++20
+
+# 7.2 Formatting
+IndentWidth: 2
+TabWidth: 2
+UseTab: Never
+ColumnLimit: 120
+BreakBeforeBraces: Attach
+NamespaceIndentation: None
+AccessModifierOffset: -1
+PointerAlignment: Left
+ReferenceAlignment: Left
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortLambdasOnASingleLine: All
+AllowShortBlocksOnASingleLine: Never
+FixNamespaceComments: true
+
+# 7.4 Include order: own header, then <system>, then "project", each group sorted
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^"'
+    Priority: 3
+  - Regex: '^<.*\.h>'
+    Priority: 2
+  - Regex: '^<'
+    Priority: 2
+  - Regex: '.*'
+    Priority: 1

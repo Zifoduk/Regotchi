@@ -5,38 +5,38 @@
 #include <string>
 #include <vector>
 
-#include "core/balance.hpp"
-#include "core/game.hpp"
-#include "core/task_parse.hpp"
+#include "game/balance.hpp"
+#include "game/features/task_parse.hpp"
+#include "game/game.hpp"
 #include "hal/audio_mixer.hpp"
 
 using namespace pet;
 
 static int g_failed = 0, g_checks = 0;
-#define CHECK(cond)                                                    \
-  do {                                                                 \
-    g_checks++;                                                        \
-    if (!(cond)) {                                                     \
-      g_failed++;                                                      \
-      std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
-    }                                                                  \
+#define CHECK(cond)                                                                                                    \
+  do {                                                                                                                 \
+    g_checks++;                                                                                                        \
+    if (!(cond)) {                                                                                                     \
+      g_failed++;                                                                                                      \
+      std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                                                    \
+    }                                                                                                                  \
   } while (0)
-#define CHECK_EQ(a, b)                                                                             \
-  do {                                                                                             \
-    g_checks++;                                                                                    \
-    auto va_ = (a);                                                                                \
-    auto vb_ = (b);                                                                                \
-    if (!(va_ == vb_)) {                                                                           \
-      g_failed++;                                                                                  \
-      std::printf("  FAIL %s:%d: %s == %s (%lld vs %lld)\n", __FILE__, __LINE__, #a, #b,           \
-                  (long long)va_, (long long)vb_);                                                 \
-    }                                                                                              \
+#define CHECK_EQ(a, b)                                                                                                 \
+  do {                                                                                                                 \
+    g_checks++;                                                                                                        \
+    auto va_ = (a);                                                                                                    \
+    auto vb_ = (b);                                                                                                    \
+    if (!(va_ == vb_)) {                                                                                               \
+      g_failed++;                                                                                                      \
+      std::printf("  FAIL %s:%d: %s == %s (%lld vs %lld)\n", __FILE__, __LINE__, #a, #b, (long long)va_,               \
+                  (long long)vb_);                                                                                     \
+    }                                                                                                                  \
   } while (0)
 
 static std::vector<std::pair<const char*, std::function<void()>>> g_tests;
-#define TEST(name)                                                              \
-  static void name();                                                           \
-  static const bool reg_##name = (g_tests.push_back({#name, name}), true);      \
+#define TEST(name)                                                                                                     \
+  static void name();                                                                                                  \
+  static const bool reg_##name = (g_tests.push_back({#name, name}), true);                                             \
   static void name()
 
 // Friday 2026-12-11 is a convenient fixed start.
@@ -64,7 +64,7 @@ static int move(Game& g, int d, int hour, int minutes, int type = 0) {
 
 // Do every daily goal on a given day.
 static void perfect_day(Game& g, int d) {
-  for (int i = 0; i < g.st.water_goal; i++) g.drink(at(d, 10 + i % 8));
+  for (int i = 0; i < g.state.water_goal; i++) g.drink(at(d, 10 + i % 8));
   g.take_vitamin(0, at(d, 9, 30));
   move(g, d, 18, 30);
 }
@@ -72,8 +72,8 @@ static void perfect_day(Game& g, int d) {
 // ------------------------------------------------------------------ time
 
 TEST(time_helpers) {
-  CHECK_EQ(weekday_of_day(day_of(at(0, 12))), 4);  // Friday
-  CHECK_EQ(day_of(at(1, 3)), day_of(at(0, 12)));    // 03:00 still belongs to the previous day
+  CHECK_EQ(weekday_of_day(day_of(at(0, 12))), 4); // Friday
+  CHECK_EQ(day_of(at(1, 3)), day_of(at(0, 12)));  // 03:00 still belongs to the previous day
   CHECK_EQ(day_of(at(1, 4)), day_of(at(0, 12)) + 1);
   CHECK_EQ(day_minute(at(1, 1)), 25 * 60);
   int y, m, d;
@@ -85,11 +85,11 @@ TEST(time_helpers) {
 
 TEST(hydration_follows_schedule) {
   Game g = fresh(at(0, 7));
-  g.log_weight(80, at(0, 7));  // avoid the overdue-weigh-in penalty
+  g.log_weight(80, at(0, 7)); // avoid the overdue-weigh-in penalty
   CHECK_EQ(g.stats(at(0, 8)).hydration, 100);
-  CHECK_EQ(g.stats(at(0, 21)).hydration, 0);  // 8 glasses behind
+  CHECK_EQ(g.stats(at(0, 21)).hydration, 0); // 8 glasses behind
   for (int i = 0; i < 6; i++) g.drink(at(0, 20));
-  CHECK_EQ(g.stats(at(0, 21)).hydration, 50);  // 2 behind
+  CHECK_EQ(g.stats(at(0, 21)).hydration, 50); // 2 behind
   g.drink(at(0, 20));
   g.drink(at(0, 20));
   CHECK_EQ(g.stats(at(0, 21)).hydration, 100);
@@ -99,11 +99,11 @@ TEST(health_drops_with_missed_vitamins) {
   Game g = fresh(at(0, 8));
   g.log_weight(80, at(0, 8));
   CHECK_EQ(g.stats(at(0, 10)).health, 100);
-  CHECK_EQ(g.stats(at(0, 11, 30)).health, 80);  // more than 2 h late
+  CHECK_EQ(g.stats(at(0, 11, 30)).health, 80); // more than 2 h late
   g.take_vitamin(0, at(0, 11, 40));
   CHECK_EQ(g.stats(at(0, 12)).health, 100);
   g.log_weight(80, at(3, 8));
-  CHECK_EQ(g.stats(at(3, 8)).health, 60);  // days 1 and 2 missed
+  CHECK_EQ(g.stats(at(3, 8)).health, 60); // days 1 and 2 missed
 }
 
 TEST(overdue_weigh_in_penalises_stats) {
@@ -123,7 +123,7 @@ TEST(mood_states) {
   CHECK(g.mood(at(0, 19)) == Mood::Happy);
   Game s = fresh(at(0, 8));
   s.log_weight(80, at(0, 8));
-  CHECK(s.mood(at(3, 21)) == Mood::Sick);  // a run of missed vitamins
+  CHECK(s.mood(at(3, 21)) == Mood::Sick); // a run of missed vitamins
 }
 
 // ------------------------------------------------------------------ rewards
@@ -131,13 +131,13 @@ TEST(mood_states) {
 TEST(drinking_rewards_and_undo) {
   Game g = fresh();
   g.drink(at(0, 10));
-  CHECK_EQ(g.st.xp, balance::kRewardGlass.xp);
-  CHECK_EQ(g.st.coins, balance::kRewardGlass.coins);
+  CHECK_EQ(g.state.xp, balance::kRewardGlass.xp);
+  CHECK_EQ(g.state.coins, balance::kRewardGlass.coins);
   CHECK(g.undo_drink(at(0, 10)));
-  CHECK_EQ(g.st.xp, 0);
-  CHECK_EQ(g.st.coins, 0);
+  CHECK_EQ(g.state.xp, 0);
+  CHECK_EQ(g.state.coins, 0);
   CHECK(!g.undo_drink(at(0, 10)));
-  for (int i = 0; i < 20; i++) g.drink(at(0, 11));  // rewards stop after goal + 4
+  for (int i = 0; i < 20; i++) g.drink(at(0, 11)); // rewards stop after goal + 4
   CHECK_EQ(g.day(day_of(at(0, 11))).glasses(), 20);
 }
 
@@ -147,8 +147,8 @@ TEST(level_up) {
   for (int i = 0; i < 10; i++) g.drink(at(0, 12));
   g.take_vitamin(0, at(0, 12));
   move(g, 0, 13, 90);
-  CHECK(g.st.level >= 2);
-  CHECK(g.st.xp < g.xp_for_next_level());
+  CHECK(g.state.level >= 2);
+  CHECK(g.state.xp < g.xp_for_next_level());
 }
 
 TEST(perfect_day_doubles_coins) {
@@ -186,26 +186,26 @@ TEST(streaks_and_freezes) {
   Game g = fresh(at(0, 8));
   for (int d = 0; d < 7; d++) perfect_day(g, d);
   g.tick(at(7, 8));
-  CHECK_EQ(g.st.streaks.overall, 7);
-  CHECK_EQ(g.st.streaks.freezes, 1);
+  CHECK_EQ(g.state.streaks.overall, 7);
+  CHECK_EQ(g.state.streaks.freezes, 1);
   // Day 7 is missed: the freeze is used and the streak survives.
   g.tick(at(8, 8));
-  CHECK_EQ(g.st.streaks.overall, 7);
-  CHECK_EQ(g.st.streaks.freezes, 0);
+  CHECK_EQ(g.state.streaks.overall, 7);
+  CHECK_EQ(g.state.streaks.freezes, 0);
   // Day 8 is missed too: no freezes left, so the streak resets.
   g.tick(at(9, 8));
-  CHECK_EQ(g.st.streaks.overall, 0);
-  CHECK_EQ(g.st.streaks.best_overall, 7);
+  CHECK_EQ(g.state.streaks.overall, 0);
+  CHECK_EQ(g.state.streaks.best_overall, 7);
 }
 
 TEST(three_of_four_goals_keep_streak) {
   Game g = fresh(at(0, 8));
-  for (int i = 0; i < g.st.water_goal; i++) g.drink(at(0, 12));
+  for (int i = 0; i < g.state.water_goal; i++) g.drink(at(0, 12));
   g.take_vitamin(0, at(0, 9));
   // no activity; no tasks counts as met
   g.tick(at(1, 8));
-  CHECK_EQ(g.st.streaks.overall, 1);
-  CHECK_EQ(g.st.streaks.activity, 0);
+  CHECK_EQ(g.state.streaks.overall, 1);
+  CHECK_EQ(g.state.streaks.activity, 0);
 }
 
 // ------------------------------------------------------------------ weight
@@ -227,28 +227,28 @@ TEST(weight_stage_moves_one_step_per_day) {
   // Jump straight to the goal weight for a week so the 7-day average is 90.
   for (int d = 1; d <= 7; d++) g.log_weight(90, at(d, 8));
   CHECK_EQ(g.weight(at(7, 8)).target_stage, 4);
-  CHECK_EQ(g.st.shown_stage, 4);  // one step on each of days 1..4
+  CHECK_EQ(g.state.shown_stage, 4); // one step on each of days 1..4
   Game h = fresh(at(0, 8));
   h.log_weight(100, at(0, 8));
-  h.log_weight(90, at(1, 8));  // avg 95 -> target stage 2
+  h.log_weight(90, at(1, 8)); // avg 95 -> target stage 2
   CHECK_EQ(h.weight(at(1, 8)).target_stage, 2);
-  CHECK_EQ(h.st.shown_stage, 1);
+  CHECK_EQ(h.state.shown_stage, 1);
   h.tick(at(2, 8));
-  CHECK_EQ(h.st.shown_stage, 2);
+  CHECK_EQ(h.state.shown_stage, 2);
 }
 
 TEST(weight_milestones_and_best) {
   Game g = fresh(at(0, 8));
   g.log_weight(100, at(0, 8));
   g.take_events();
-  g.log_weight(97.5f, at(1, 8));  // avg 98.75 -> 1 kg milestone
+  g.log_weight(97.5f, at(1, 8)); // avg 98.75 -> 1 kg milestone
   auto ev = g.take_events();
   CHECK(has_event(ev, EventType::WeightMilestone));
   CHECK(has_event(ev, EventType::NewBestShape));
-  CHECK_EQ(g.st.milestones, 1);
-  g.log_weight(97.5f, at(1, 9));  // same-day re-weigh replaces and does not double-reward
-  CHECK_EQ((int)g.st.weights.size(), 2);
-  CHECK_EQ(g.st.milestones, 1);
+  CHECK_EQ(g.state.milestones, 1);
+  g.log_weight(97.5f, at(1, 9)); // same-day re-weigh replaces and does not double-reward
+  CHECK_EQ((int)g.state.weights.size(), 2);
+  CHECK_EQ(g.state.milestones, 1);
 }
 
 // ------------------------------------------------------------------ tasks, alarm, focus, boss
@@ -263,55 +263,54 @@ TEST(tasks_today_and_carry_over) {
   g.take_events();
   g.tick(at(0, 17));
   CHECK(has_event(g.take_events(), EventType::TaskDue));
-  CHECK_EQ(g.tasks_today(at(1, 9)).size(), 3u);  // overdue task carries over
+  CHECK_EQ(g.tasks_today(at(1, 9)).size(), 3u); // overdue task carries over
   g.complete_task(a, at(1, 9));
   CHECK_EQ(g.tasks_today(at(2, 9)).size(), 2u);
 }
 
 TEST(alarm_rings_snoozes_and_stops) {
-  Game g = fresh(at(0, 6));  // Friday
+  Game g = fresh(at(0, 6)); // Friday
   g.set_alarm(true, 7 * 60);
   g.tick(at(0, 6, 59));
-  CHECK(!g.st.alarm.ringing);
+  CHECK(!g.state.alarm.ringing);
   g.tick(at(0, 7, 0));
-  CHECK(g.st.alarm.ringing);
+  CHECK(g.state.alarm.ringing);
   CHECK(g.mood(at(0, 7)) != Mood::Sleep);
   g.alarm_snooze(at(0, 7, 1));
-  CHECK(!g.st.alarm.ringing);
+  CHECK(!g.state.alarm.ringing);
   g.tick(at(0, 7, 10));
-  CHECK(g.st.alarm.ringing);
+  CHECK(g.state.alarm.ringing);
   g.alarm_dismiss(at(0, 7, 11));
-  CHECK(!g.st.alarm.ringing);
-  g.tick(at(1, 7, 0));  // Saturday: weekdays only
-  CHECK(!g.st.alarm.ringing);
+  CHECK(!g.state.alarm.ringing);
+  g.tick(at(1, 7, 0)); // Saturday: weekdays only
+  CHECK(!g.state.alarm.ringing);
 }
 
 TEST(focus_expedition) {
   Game g = fresh();
   g.focus_start(at(0, 10));
   g.tick(at(0, 10, 24));
-  CHECK(g.st.focus.active);
+  CHECK(g.state.focus.active);
   g.take_events();
   g.tick(at(0, 10, 25));
-  CHECK(!g.st.focus.active);
+  CHECK(!g.state.focus.active);
   CHECK(has_event(g.take_events(), EventType::FocusDone));
   g.focus_start(at(0, 11));
   g.focus_abort(at(0, 11, 5));
-  CHECK_EQ(g.st.focus.completed, 1);
+  CHECK_EQ(g.state.focus.completed, 1);
 }
 
 TEST(weekly_boss) {
   Game g = fresh(at(0, 8));
-  int hp0 = g.st.boss.hp;
+  int hp0 = g.state.boss.hp;
   g.drink(at(0, 9));
-  CHECK_EQ(g.st.boss.hp, hp0 - balance::kRewardGlass.damage);
+  CHECK_EQ(g.state.boss.hp, hp0 - balance::kRewardGlass.damage);
   for (int h = 10; h < 20; h++) move(g, 0, h, 59);
-  CHECK_EQ(g.st.boss.hp, 0);
-  CHECK_EQ(g.st.boss.defeated, 1);
-  g.tick(at(3, 8));  // Monday: a new boss
-  CHECK_EQ(g.st.boss.hp, balance::kBossHp);
+  CHECK_EQ(g.state.boss.hp, 0);
+  CHECK_EQ(g.state.boss.defeated, 1);
+  g.tick(at(3, 8)); // Monday: a new boss
+  CHECK_EQ(g.state.boss.hp, balance::kBossHp);
 }
-
 
 // ------------------------------------------------------------------ activity timer
 
@@ -321,13 +320,13 @@ TEST(activity_timer_excludes_pauses) {
   CHECK(g.activity_running());
   CHECK(g.mood(at(0, 9, 5)) == Mood::Active);
   g.activity_pause(at(0, 9, 10));
-  CHECK_EQ(g.activity_elapsed(at(0, 9, 20)), 600);  // paused time doesn't count
+  CHECK_EQ(g.activity_elapsed(at(0, 9, 20)), 600); // paused time doesn't count
   g.activity_resume(at(0, 9, 20));
   CHECK_EQ(g.active_minutes_today(at(0, 9, 30)), 20);
   CHECK_EQ(g.activity_finish(at(0, 9, 30)), 20);
-  CHECK(!g.st.activity.active);
+  CHECK(!g.state.activity.active);
   CHECK_EQ(g.day(day_of(at(0, 9))).active_minutes, 20);
-  CHECK_EQ(g.st.last_activity_type, 1);
+  CHECK_EQ(g.state.last_activity_type, 1);
 }
 
 TEST(activity_too_short_and_discard) {
@@ -339,7 +338,7 @@ TEST(activity_too_short_and_discard) {
   g.activity_start(0, at(0, 10));
   g.activity_discard(at(0, 10, 30));
   CHECK_EQ(g.day(day_of(at(0, 10))).active_minutes, 0);
-  CHECK(!g.st.activity.active);
+  CHECK(!g.state.activity.active);
 }
 
 TEST(activity_forgotten_pause_auto_finishes) {
@@ -347,9 +346,9 @@ TEST(activity_forgotten_pause_auto_finishes) {
   g.activity_start(0, at(0, 9));
   g.activity_pause(at(0, 9, 25));
   g.tick(at(0, 9, 54));
-  CHECK(g.st.activity.active);
+  CHECK(g.state.activity.active);
   g.tick(at(0, 9, 55));
-  CHECK(!g.st.activity.active);
+  CHECK(!g.state.activity.active);
   CHECK_EQ(g.day(day_of(at(0, 9))).active_minutes, 25);
 }
 
@@ -359,14 +358,14 @@ TEST(activity_caps_at_four_hours) {
   g.tick(at(0, 13, 1));
   CHECK(!g.activity_running());
   CHECK_EQ(g.activity_elapsed(at(0, 14)), 240 * 60);
-  g.activity_resume(at(0, 13, 2));  // can't resume past the cap
+  g.activity_resume(at(0, 13, 2)); // can't resume past the cap
   CHECK(!g.activity_running());
   CHECK_EQ(g.activity_finish(at(0, 13, 3)), 240);
 }
 
 TEST(activity_counts_for_its_start_day_and_caps_xp) {
   Game g = fresh(at(0, 8));
-  g.activity_start(0, at(1, 3, 30));  // 03:30 still belongs to day 0
+  g.activity_start(0, at(1, 3, 30)); // 03:30 still belongs to day 0
   g.activity_finish(at(1, 4, 30));
   CHECK_EQ(g.day(day_of(at(0, 12))).active_minutes, 60);
   move(g, 0, 20, 60);
@@ -377,17 +376,17 @@ TEST(activity_counts_for_its_start_day_and_caps_xp) {
 
 TEST(next_vitamin_and_undo) {
   Game g = fresh(at(0, 8));
-  g.st.vitamins.push_back({"Vitamin D", 8 * 60});
-  CHECK_EQ(g.next_vitamin(at(0, 8, 30)), 1);  // the earliest untaken dose
+  g.state.vitamins.push_back({"Vitamin D", 8 * 60});
+  CHECK_EQ(g.next_vitamin(at(0, 8, 30)), 1); // the earliest untaken dose
   CHECK(g.vitamin_due(at(0, 8, 30)));
   CHECK_EQ(g.take_next_vitamin(at(0, 8, 30)), 1);
   CHECK(!g.vitamin_due(at(0, 8, 40)));
-  CHECK_EQ(g.take_next_vitamin(at(0, 8, 40)), 0);  // early taps count
+  CHECK_EQ(g.take_next_vitamin(at(0, 8, 40)), 0); // early taps count
   CHECK_EQ(g.take_next_vitamin(at(0, 8, 41)), -1);
-  int coins = g.st.coins;
+  int coins = g.state.coins;
   g.undo_vitamin(0, at(0, 8, 42));
   CHECK_EQ(g.vitamins_taken(at(0, 9)), 1);
-  CHECK(g.st.coins < coins);
+  CHECK(g.state.coins < coins);
 }
 
 TEST(task_undo_and_next_task) {
@@ -395,7 +394,7 @@ TEST(task_undo_and_next_task) {
   int d = day_of(at(0, 9));
   int a = g.add_task("Call mum", d, 17 * 60);
   int b = g.add_task("Buy cat food", -1, -1);
-  CHECK_EQ(g.next_task(at(0, 9))->id, a);  // timed tasks first
+  CHECK_EQ(g.next_task(at(0, 9))->id, a); // timed tasks first
   g.complete_task(a, at(0, 10));
   CHECK_EQ(g.next_task(at(0, 10))->id, b);
   g.undo_task(a, at(0, 10));
@@ -406,16 +405,16 @@ TEST(task_undo_and_next_task) {
 TEST(settings_are_clamped) {
   Game g = fresh();
   g.set_water_goal(100);
-  CHECK_EQ(g.st.water_goal, balance::kWaterGoalMax);
+  CHECK_EQ(g.state.water_goal, balance::kWaterGoalMax);
   g.set_activity_goal(1);
-  CHECK_EQ(g.st.activity_goal, balance::kActivityGoalMinSetting);
+  CHECK_EQ(g.state.activity_goal, balance::kActivityGoalMinSetting);
   g.set_vitamin_minute(0, -15);
-  CHECK_EQ(g.st.vitamins[0].minute, 24 * 60 - 15);
+  CHECK_EQ(g.state.vitamins[0].minute, 24 * 60 - 15);
   g.set_brightness(9);
-  CHECK_EQ(g.st.settings.brightness, balance::kBrightnessLevels);
+  CHECK_EQ(g.state.settings.brightness, balance::kBrightnessLevels);
   g.set_focus_minutes(10);
   g.focus_start(at(0, 10));
-  CHECK_EQ(g.st.focus.end - g.st.focus.start, 10 * kMinute);
+  CHECK_EQ(g.state.focus.end - g.state.focus.start, 10 * kMinute);
 }
 
 // ------------------------------------------------------------------ weight plan
@@ -427,7 +426,7 @@ TEST(plan_starts_at_first_weigh_in) {
   PlanInfo p = g.plan(at(0, 8));
   CHECK(p.active);
   CHECK(std::fabs(p.pace - 0.5f) < 0.001f);
-  CHECK_EQ(p.goal_day, day_of(at(0, 8)) + 140);  // 10 kg at 0.5 kg/week = 20 weeks
+  CHECK_EQ(p.goal_day, day_of(at(0, 8)) + 140); // 10 kg at 0.5 kg/week = 20 weeks
   CHECK(std::fabs(g.plan_kg_at(day_of(at(14, 8))) - 99.f) < 0.01f);
 }
 
@@ -435,10 +434,10 @@ TEST(plan_target_date_is_capped_for_safety) {
   Game g = fresh(at(0, 8));
   g.log_weight(100, at(0, 8));
   g.set_plan_mode(PlanMode::TargetDate, at(0, 8));
-  g.set_plan_target_day(day_of(at(0, 8)) + 28, at(0, 8));  // 10 kg in 4 weeks: too fast
+  g.set_plan_target_day(day_of(at(0, 8)) + 28, at(0, 8)); // 10 kg in 4 weeks: too fast
   PlanInfo p = g.plan(at(0, 8));
   CHECK(p.capped);
-  CHECK(std::fabs(p.pace - 1.0f) < 0.001f);  // 1 % of 100 kg
+  CHECK(std::fabs(p.pace - 1.0f) < 0.001f); // 1 % of 100 kg
   g.set_plan_target_day(day_of(at(0, 8)) + 200, at(0, 8));
   CHECK(!g.plan(at(0, 8)).capped);
 }
@@ -447,9 +446,9 @@ TEST(plan_status_and_weekly_reward) {
   Game g = fresh(at(0, 8));
   g.log_weight(100, at(0, 8));
   g.take_events();
-  for (int d = 1; d <= 6; d++) g.log_weight(99.0f, at(d, 8));  // well ahead of 0.5 kg/week
+  for (int d = 1; d <= 6; d++) g.log_weight(99.0f, at(d, 8)); // well ahead of 0.5 kg/week
   CHECK_EQ(g.plan(at(6, 9)).status, 1);
-  g.tick(at(7, 8));  // plan week 1 ends on day 6
+  g.tick(at(7, 8)); // plan week 1 ends on day 6
   CHECK(has_event(g.take_events(), EventType::PlanWeekMet));
   PlanInfo p = g.plan(at(7, 9));
   CHECK_EQ(p.weeks_total, 1);
@@ -525,14 +524,14 @@ TEST(save_round_trip) {
   Game h;
   CHECK(h.deserialize(text));
   CHECK(h.serialize() == text);
-  CHECK_EQ(h.st.tasks.size(), 1u);
-  CHECK(h.st.tasks[0].title == "Water the plants");
-  CHECK(h.st.vitamins[0].name == "Multivitamin");
+  CHECK_EQ(h.state.tasks.size(), 1u);
+  CHECK(h.state.tasks[0].title == "Water the plants");
+  CHECK(h.state.vitamins[0].name == "Multivitamin");
   CHECK_EQ(h.stats(at(0, 20)).hydration, g.stats(at(0, 20)).hydration);
-  CHECK(h.st.activity.active);
+  CHECK(h.state.activity.active);
   CHECK_EQ(h.activity_elapsed(at(0, 21)), 600);
-  CHECK(h.st.plan.mode == PlanMode::TargetDate);
-  CHECK(!h.st.settings.sound);
+  CHECK(h.state.plan.mode == PlanMode::TargetDate);
+  CHECK(!h.state.settings.sound);
   CHECK(!h.deserialize("garbage"));
   CHECK(!h.deserialize("version 999\n"));
 }
@@ -547,7 +546,7 @@ TEST(audio_mixer_tones_and_clips) {
   CHECK(!m.idle());
   m.fill(out.data(), 300);
   CHECK_EQ(out[0], 1000);
-  CHECK_EQ(out[12], -1000);  // 11.025 samples per half cycle at 1 kHz
+  CHECK_EQ(out[12], -1000); // 11.025 samples per half cycle at 1 kHz
   CHECK(m.idle());
   CHECK_EQ(out[220], 0);
 
@@ -585,6 +584,12 @@ TEST(audio_mixer_tones_and_clips) {
   loud.add_tone(500, 100);
   loud.fill(out.data(), 1);
   CHECK_EQ(out[0], 32767);
+
+  // Volume scales tones and clips on a squared curve: 50% is 25%, so 250 from the tone plus 250 from the clip.
+  m.add_tone(1000, 10, 50);
+  m.play_clip(clip, 1, false, 50);
+  m.fill(out.data(), 1);
+  CHECK_EQ(out[0], 500);
 }
 
 int main() {
@@ -595,4 +600,19 @@ int main() {
   }
   std::printf("\n%d checks, %d failed\n", g_checks, g_failed);
   return g_failed ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ settings
+
+TEST(volume_settings) {
+  Game g = fresh();
+  g.set_volume(kSoundTouch, 150);
+  CHECK_EQ(g.state.settings.volume[kSoundTouch], 100);
+  g.set_volume(kSoundAlarm, -10);
+  CHECK_EQ(g.state.settings.volume[kSoundAlarm], 0);
+  g.set_volume(kSoundMisc, 30);
+  Game h;
+  CHECK(h.deserialize(g.serialize()));
+  CHECK_EQ(h.state.settings.volume[kSoundMisc], 30);
+  CHECK_EQ(h.state.settings.volume[kSoundAlarm], 0);
 }

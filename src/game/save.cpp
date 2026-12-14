@@ -1,16 +1,22 @@
-// Save format: plain text, one record per line, "key values...".
-// Human-readable so a save file can be inspected or hand-edited while testing.
-// Free text (names, titles) is always the last field on its line.
+// Saving and loading the game as text.
+//
+// The format is one record per line: a key word, then its values separated by spaces,
+// for example "goals 8 30". Free text (names, titles) is always the last thing on its line.
+// It is plain text so you can open sim_save.txt and read or edit it while testing.
+//
+// Adding a new saved field: write it at the END of an existing line (or on a new line
+// with a new key), and when reading, cope with old saves that don't have it yet
+// (see activity_xp on the "day" line below). Old saves on your device must keep loading.
 #include <cstdio>
 #include <sstream>
 
-#include "core/balance.hpp"
-#include "core/game.hpp"
+#include "game/game.hpp"
 
 namespace pet {
 
 static constexpr int kSaveVersion = 1;
 
+// [1, 2, 3] -> "1,2,3"; an empty list -> "-"
 static std::string join(const std::vector<int>& v) {
   if (v.empty()) return "-";
   std::string s;
@@ -18,6 +24,7 @@ static std::string join(const std::vector<int>& v) {
   return s;
 }
 
+// "1,2,3" -> [1, 2, 3]; "-" -> an empty list
 static std::vector<int> split(const std::string& s) {
   std::vector<int> v;
   if (s == "-") return v;
@@ -27,17 +34,18 @@ static std::vector<int> split(const std::string& s) {
   return v;
 }
 
+// Everything left on the line, without the leading spaces (for names and titles).
 static std::string rest_of(std::istringstream& in) {
   std::string r;
   std::getline(in, r);
-  in.clear();  // an empty remainder is not an error
+  in.clear(); // an empty remainder is not an error
   size_t p = r.find_first_not_of(' ');
   return p == std::string::npos ? "" : r.substr(p);
 }
 
 std::string Game::serialize() const {
   std::ostringstream o;
-  const State& s = st;
+  const State& s = state;
   o << "version " << kSaveVersion << "\n";
   o << "adopted " << s.adopted_at << "\n";
   o << "last_day " << s.last_day << "\n";
@@ -70,16 +78,20 @@ std::string Game::serialize() const {
   o << "activity " << a2.active << " " << a2.type << " " << a2.start << " " << a2.paused_at << " " << a2.paused_total
     << " " << s.last_activity_type << "\n";
   o << "settings " << s.settings.sound << " " << s.settings.brightness << " " << s.settings.focus_minutes << "\n";
+  const int* vol = s.settings.volume;
+  o << "volume " << vol[kSoundAlarm] << " " << vol[kSoundTouch] << " " << vol[kSoundMisc] << "\n";
   o << "boss " << s.boss.week << " " << s.boss.hp << " " << s.boss.max_hp << " " << s.boss.defeated << "\n";
   for (const auto& [d, l] : s.days) {
     o << "day " << d << " " << l.active_minutes << " " << l.activities << " " << l.first_activity_minute << " "
       << l.tasks_done << " " << l.pets << " " << l.coins << " " << l.quests_done << " " << l.vit_reminded << " "
-      << l.perfect << " " << l.weighed << " " << l.checked_in << " " << l.weigh_reminded << " " << l.goals_closed
-      << " " << join(l.glass_minutes) << " " << join(l.vit_minutes) << " " << l.activity_xp << "\n";
+      << l.perfect << " " << l.weighed << " " << l.checked_in << " " << l.weigh_reminded << " " << l.goals_closed << " "
+      << join(l.glass_minutes) << " " << join(l.vit_minutes) << " " << l.activity_xp << "\n";
   }
   return o.str();
 }
 
+// Reads into a fresh State and only replaces the real one if everything went well,
+// so a broken save never leaves the game half-loaded.
 bool Game::deserialize(const std::string& text) {
   State s;
   bool saw_version = false;
@@ -96,10 +108,14 @@ bool Game::deserialize(const std::string& text) {
         in >> v;
         if (v != kSaveVersion) return false;
         saw_version = true;
-      } else if (key == "adopted") in >> s.adopted_at;
-      else if (key == "last_day") in >> s.last_day;
-      else if (key == "goals") in >> s.water_goal >> s.activity_goal;
-      else if (key == "progress") in >> s.xp >> s.level >> s.coins >> s.bond;
+      } else if (key == "adopted")
+        in >> s.adopted_at;
+      else if (key == "last_day")
+        in >> s.last_day;
+      else if (key == "goals")
+        in >> s.water_goal >> s.activity_goal;
+      else if (key == "progress")
+        in >> s.xp >> s.level >> s.coins >> s.bond;
       else if (key == "streaks") {
         Streaks& k = s.streaks;
         in >> k.water >> k.vitamins >> k.activity >> k.tasks >> k.overall >> k.best_overall >> k.freezes;
@@ -114,7 +130,8 @@ bool Game::deserialize(const std::string& text) {
         in >> v.minute;
         v.name = rest_of(in);
         s.vitamins.push_back(v);
-      } else if (key == "next_task") in >> s.next_task_id;
+      } else if (key == "next_task")
+        in >> s.next_task_id;
       else if (key == "task") {
         Task t;
         in >> t.id >> t.day >> t.due_minute >> t.done_day >> t.reminded;
@@ -125,7 +142,8 @@ bool Game::deserialize(const std::string& text) {
         int mask = 0;
         in >> a.enabled >> a.minute >> mask >> a.snooze_until >> a.rang_at >> a.last_fired_day >> a.ringing;
         a.days_mask = (uint8_t)mask;
-      } else if (key == "focus") in >> s.focus.active >> s.focus.start >> s.focus.end >> s.focus.completed;
+      } else if (key == "focus")
+        in >> s.focus.active >> s.focus.start >> s.focus.end >> s.focus.completed;
       else if (key == "plan") {
         int mode = 0;
         in >> mode >> s.plan.pace >> s.plan.target_day >> s.plan.start_day >> s.plan.start_kg;
@@ -135,7 +153,10 @@ bool Game::deserialize(const std::string& text) {
         in >> a.active >> a.type >> a.start >> a.paused_at >> a.paused_total >> s.last_activity_type;
       } else if (key == "settings")
         in >> s.settings.sound >> s.settings.brightness >> s.settings.focus_minutes;
-      else if (key == "boss") in >> s.boss.week >> s.boss.hp >> s.boss.max_hp >> s.boss.defeated;
+      else if (key == "volume")
+        in >> s.settings.volume[kSoundAlarm] >> s.settings.volume[kSoundTouch] >> s.settings.volume[kSoundMisc];
+      else if (key == "boss")
+        in >> s.boss.week >> s.boss.hp >> s.boss.max_hp >> s.boss.defeated;
       else if (key == "day") {
         int d = 0;
         DayLog l;
@@ -143,7 +164,7 @@ bool Game::deserialize(const std::string& text) {
         in >> d >> l.active_minutes >> l.activities >> l.first_activity_minute >> l.tasks_done >> l.pets >> l.coins >>
             l.quests_done >> l.vit_reminded >> l.perfect >> l.weighed >> l.checked_in >> l.weigh_reminded >>
             l.goals_closed >> glasses >> vits;
-        if (!(in >> l.activity_xp)) in.clear();  // older saves have no activity_xp
+        if (!(in >> l.activity_xp)) in.clear(); // older saves have no activity_xp
         l.glass_minutes = split(glasses);
         l.vit_minutes = split(vits);
         s.days[d] = l;
@@ -160,10 +181,10 @@ bool Game::deserialize(const std::string& text) {
     s.plan.start_day = s.weights.front().day;
     s.plan.start_kg = s.weights.front().kg;
   }
-  st = s;
+  state = s;
   events_.clear();
-  dirty = false;
+  needs_save = false;
   return true;
 }
 
-}  // namespace pet
+} // namespace pet

@@ -1,0 +1,244 @@
+# The screens (`src/ui/`)
+
+The UI is built with [LVGL 9.4](https://docs.lvgl.io/9.4/), a graphics library for small screens.
+The screen is round and 466 × 466 pixels; anything outside the circle can't be seen on the device.
+
+## Pages and overlays
+
+A **page** is one screen in the row you swipe through. An **overlay** is a full-screen pop-up
+that covers the pages until it's closed.
+
+```
+                     column 0    1          2       3      4       5
+  row 0 (swipe ←→):  Weigh-in  Activity   Tasks   HOME   Alarm   Settings
+  row 1 (swipe ↑):   Plan
+
+  Overlays: Progress (from Home's status line), New task (from Tasks), Alarm ringing (by itself)
+```
+
+The layout lives in [page_list.cpp](../../src/ui/page_list.cpp). Each page is one file in
+`src/ui/pages/`; each overlay is one file in `src/ui/overlays/`.
+
+## Anatomy of a page file
+
+Every page has the same four parts. Here is a cut-down version of
+[tasks.cpp](../../src/ui/pages/tasks.cpp):
+
+```cpp
+#include "ui/page.hpp"            // 1. one include gives you everything
+
+namespace ui {
+
+static lv_obj_t* s_summary;       // 2. widgets that refresh() changes later
+
+static void create(lv_obj_t* tile) {            // 3a. build the widgets, once
+  page_title(tile, "Tasks");
+  s_summary = label(tile, &lv_font_montserrat_16, colors::dim);
+  lv_obj_align(s_summary, LV_ALIGN_TOP_MID, 0, 76);
+
+  lv_obj_t* add = button(tile, LV_SYMBOL_PLUS " New task", colors::tasks, 200, 48);
+  lv_obj_align(add, LV_ALIGN_TOP_MID, 0, 326);
+  on_click(add, [] { open_overlay(new_task_overlay); });   // what a tap does
+}
+
+static void refresh() {                         // 3b. copy game data into the widgets, often
+  set_text(s_summary, "%d tasks", (int)game().tasks_today(now()).size());
+}
+
+const Page tasks_page = {                       // 4. tie it together
+    .name = "Tasks",
+    .create = create,
+    .refresh = refresh,
+};
+
+}  // namespace ui
+```
+
+- **`create(tile)`** runs once, when the device starts. `tile` is the page's 466 × 466 area.
+  Build everything here, including widgets that are only sometimes visible (hide them with `show(widget, false)`).
+- **`refresh()`** runs every second and straight after every tap, while the page is on screen or
+  next to it. It reads from the game and writes to the widgets. It must never change the game.
+- **`on_event(event)`** (optional) runs for every game event, whether the page is on screen or not.
+  Home uses it to make the cat react.
+- `static` in front of a variable or function means "only this file can see it", so every page
+  can have its own `create`, `refresh` and `s_summary` without clashing.
+
+## Adding a page
+
+1. **Copy** [pages/page_template.cpp](../../src/ui/pages/page_template.cpp) to
+   `src/ui/pages/my_page.cpp`. It's a small working page: a number, a progress bar and a button.
+2. At the bottom, **rename** `template_page` to `my_page` and change `.name`.
+3. In [page.hpp](../../src/ui/page.hpp), **declare** it next to the others:
+   ```cpp
+   extern const Page my_page;               // pages/my_page.cpp
+   ```
+4. In [page_list.cpp](../../src/ui/page_list.cpp), **give it a place**. For example, to put it
+   between Tasks and Home, shift the columns after it along by one:
+   ```cpp
+       {&tasks_page,        2,      0},
+       {&my_page,           3,      0},
+       {&home_page,         4,      0},
+       {&alarm_page,        5,      0},
+       {&settings_page,     6,      0},
+   ```
+   Or put it in row 1 under another page to reach it by swiping up.
+5. **Build** (`cmake --build build -j`). New files are found automatically, on the board too.
+   Try it in the simulator.
+
+The swipe directions and page dots are worked out from the layout for you. Columns must not have gaps.
+
+If you get `'my_page' was not declared in this scope`, step 3 is missing. If you get
+`multiple definition of template_page`, step 2 is missing.
+
+## Adding an overlay
+
+Same idea, with an `Overlay` instead of a `Page` (see [overlays/progress.cpp](../../src/ui/overlays/progress.cpp)):
+
+1. Create `src/ui/overlays/my_overlay.cpp` with `create(lv_obj_t* layer)` and `refresh()`.
+2. At the bottom:
+   ```cpp
+   const Overlay my_overlay = {
+       .name = "My overlay",
+       .create = create,
+       .refresh = refresh,
+       .on_open = on_open,       // optional: reset things each time it opens
+       .auto_close_ms = 10000,   // optional: close by itself after 10 s
+   };
+   ```
+3. Declare it in `page.hpp` (`extern const Overlay my_overlay;`) and add it to `kOverlays` in `page_list.cpp`.
+4. Open it from a button: `on_click(button, [] { open_overlay(my_overlay); });`
+   Close it with `close_overlay(my_overlay);`.
+
+The framework makes the black full-screen layer, hides and shows it, and only calls `refresh()`
+while it's open. Opening one overlay closes any other. An overlay with `.show_when` (like Alarm
+ringing) opens and closes by itself instead, following the game.
+
+## The toolkit
+
+Everything here is declared in [page.hpp](../../src/ui/page.hpp) and [widgets.hpp](../../src/ui/widgets.hpp).
+
+### Talking to the game
+| | |
+| :--- | :--- |
+| `game()` | The game. Call actions (`game().drink(now())`) and read data (`game().state.coins`). |
+| `now()` | The current time, to pass to the game. |
+| `hw()` | The device: `speech_begin()`, `calibrate_motion()`, `tone(...)`. |
+
+### Making widgets
+| Function | Makes |
+| :--- | :--- |
+| `label(parent, font, color, "text")` | Text. Fonts: `&lv_font_montserrat_14`, `_16`, `_20`, `_28`, `_48`. |
+| `button(parent, "text", color, w, h)` | A rounded button. Change its text with `set_text(button_label(b), ...)`. |
+| `button_fill(button, fill, text_color)` | Recolour a button (e.g. a "selected" look). |
+| `sprite(parent, "icon_heart", scale)` | A picture from `assets/sprites/`. Change it with `set_sprite`. |
+| `ring(parent, size, width, start, end, color)` / `page_ring(parent, color)` | A progress arc: `lv_arc_set_value(ring, 0..100)`. |
+| `bar(parent, w, h, color)` | A progress bar: `lv_bar_set_value(bar, 0..100, LV_ANIM_OFF)`. |
+| `make_switch(parent)` | An on/off switch: `set_switch(sw, on)`, `on_toggle(sw, ...)`. |
+| `backdrop(parent, diameter)` | A dark disc to sit a sprite on. |
+| `page_title(parent, "Title")` | The title at the top of a page. |
+| `container(parent)` | An invisible full-screen box, to show or hide a group of widgets together. |
+
+### Placing widgets
+Use LVGL directly: `lv_obj_align(widget, LV_ALIGN_CENTER, x, y)` puts the widget's centre `x`
+pixels right and `y` pixels down from the middle of its parent. Other anchors:
+`LV_ALIGN_TOP_MID`, `LV_ALIGN_BOTTOM_MID`, `LV_ALIGN_LEFT_MID`, `LV_ALIGN_TOP_LEFT`... (negative
+`x`/`y` go left/up). `lv_obj_center(widget)` centres it.
+
+Keep things within about 190 px of the centre, or the round screen will cut them off.
+
+### Changing widgets (in `refresh`)
+| | |
+| :--- | :--- |
+| `set_text(label, "%d of %d", a, b)` | printf-style text (only redraws if it changed) |
+| `set_text_color(label, colors::alert)` | text colour |
+| `show(widget, true/false)` | show or hide |
+| `colors::water`, `colors::dim`, ... | the palette, in `widgets.hpp` |
+
+### Reacting to touches
+Each takes a lambda (a small unnamed function, see the [C++ guide](Cpp_guide.md#lambdas)).
+**After it runs, the screen refreshes by itself**, so you never need to call refresh yourself.
+
+| | |
+| :--- | :--- |
+| `on_click(widget, [] { ... })` | a tap |
+| `on_click_and_repeat(widget, [] { ... })` | a tap, repeating while held: for `-`/`+` buttons |
+| `on_hold(widget, "Hold to delete", [] { ... })` | a long press; a quick tap shows the hint |
+| `on_stroke(widget, 140, [] { ... })` | a finger stroking 140 px across it (petting) |
+| `on_toggle(sw, [](bool on) { ... })` | a switch flipped |
+| `on_lv_event(widget, LV_EVENT_PRESSED, [] { ... })` | any other LVGL event |
+
+To use a variable inside the lambda, list it in the brackets: `[i] { tap_row(i); }`.
+
+### Moving around and feedback
+| | |
+| :--- | :--- |
+| `go_to(tasks_page)` / `go_home()` | change page |
+| `open_overlay(progress_overlay)` / `close_overlay(...)` | open or close an overlay |
+| `toast("Saved!")` | a pop-up message |
+| `toast_undo("Glass 2 of 8", [] { game().undo_drink(now()); })` | a pop-up with an Undo button |
+| `sound("reward")` | a sound effect (the list is in `sound.cpp`) |
+| `format("%d min", n)` | printf into a `std::string` |
+| `clock_text(minute)` / `date_text(day)` | `"17:05"` / `"3 Mar"` |
+
+## How refreshing works
+
+[ui.cpp](../../src/ui/ui.cpp) holds the machinery. `ui::update()` runs every second (from
+`app.cpp`), after every tap (from the `on_click`-style helpers) and when you change page:
+
+1. Take the game's new events. For each one, `show_notification` (`notifications.cpp`) shows its
+   pop-up and plays its sound, and every page's `on_event` gets a look.
+2. Refresh the pages: only the one on screen and its neighbours (you see those while swiping).
+   A page in row 1 is only refreshed while you're in its column.
+3. Refresh any open overlay, and keep the alarm sound going while the alarm rings.
+
+## Pop-ups and sounds for game events
+
+[notifications.cpp](../../src/ui/notifications.cpp) is a table with one line per event:
+
+```cpp
+    {EventType::LevelUp,     "Level up! Now level {value}",   "fanfare"},
+    {EventType::QuestDone,   "Quest done: {text}",            "reward"},
+    {EventType::Drank,       nullptr,                         "drink"},
+```
+
+Change the words or the sound there. `{value}` and `{text}` are filled in from the event (see
+`game/events.hpp` for what each event carries). `nullptr` means "none".
+
+Sound effects are short tunes of beeps in [sound.cpp](../../src/ui/sound.cpp). To use a real
+recording instead, put a WAV file named after the sound in `src/audio/` (e.g. `src/audio/fanfare.wav`).
+
+## Adding a setting
+
+[settings.cpp](../../src/ui/pages/settings.cpp) is a scrolling list. A `-`/`+` row takes three lines:
+
+```cpp
+static SettingRow s_bedtime;                                      // with the other widgets
+
+s_bedtime = stepper_row(s_list, "Bedtime", 15,                    // in create(): name, step
+                        [](int step) { game().set_bedtime(game().state.bedtime + step); });
+
+set_text(s_bedtime.value, "%s", clock_text(game().state.bedtime).c_str());   // in refresh()
+```
+
+The game needs the setting too: a field in `State` (saved in `save.cpp`) and a `set_bedtime()`
+function that keeps the value in range. See [Game.md](Game.md#how-to).
+
+## Sprites
+
+Sprites are PNG files in `assets/sprites/`. `art/` holds the finished art and wins over
+`placeholder/` when both have the same name. At build time `tools/png2c.py` turns them into C
+arrays. Refer to one by its file name without `.png`: `sprite(tile, "icon_heart", 2)`.
+
+The cat's sprites are named `cat_<mood>_s<body stage>`, e.g. `cat_happy_s2`. Build the name with
+`cat_sprite("happy", stage)`.
+
+## Seeing your page without clicking around
+
+The simulator can run a script and save screenshots. Coordinates are screen pixels (0..465):
+
+```bash
+./build/tamagotchi_sim --headless --fresh --save /tmp/test.txt --start "2026-12-14 10:30" \
+  --script "wait 500; drag 100 233 400 233 300; wait 800; tap 233 349; wait 300; shot newtask.bmp"
+```
+
+`drag 100 233 400 233 300` swipes right, which shows the page to the **left**. See the main README for all the commands.

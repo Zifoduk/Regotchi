@@ -1,0 +1,257 @@
+// Settings: a scrolling list of rows. Daily goals, the weight plan, and device options.
+//
+// Most rows are "stepper rows": a name on the left and  [-] value [+]  on the right.
+// To add one: make a static SettingRow, create it in create() with stepper_row(), and
+// set its value text in refresh().
+#include <functional>
+
+#include "ui/page.hpp"
+
+namespace ui {
+
+namespace balance = pet::balance;
+
+struct SettingRow {
+  lv_obj_t* row;
+  lv_obj_t* value; // the value text, e.g. "8 glasses"
+};
+
+// ============================================================ Widgets
+static lv_obj_t* s_list;
+static lv_obj_t* s_plan_heading;
+static SettingRow s_water, s_activity, s_vitamin;
+static SettingRow s_goal, s_pace, s_target_date;
+static lv_obj_t* s_plan_mode_button;
+static lv_obj_t* s_plan_note;
+static lv_obj_t* s_sound_switch;
+static SettingRow s_volume[pet::KSoundGroupCount];
+static SettingRow s_brightness, s_focus;
+
+// A grey row with `name` on the left. Put a control on its right yourself.
+static lv_obj_t* plain_row(lv_obj_t* list, const char* name) {
+  lv_obj_t* row = lv_obj_create(list);
+  lv_obj_remove_style_all(row);
+  lv_obj_set_size(row, 330, 52);
+  lv_obj_set_style_bg_color(row, colors::panel, 0);
+  lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(row, 14, 0);
+  lv_obj_set_style_pad_hor(row, 12, 0);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* name_label = label(row, &lv_font_montserrat_16, colors::text, name);
+  lv_obj_align(name_label, LV_ALIGN_LEFT_MID, 0, 0);
+  return row;
+}
+
+// A row with  [-] value [+]  on the right. Pressing - calls change(-step); + calls change(+step).
+static SettingRow stepper_row(lv_obj_t* list, const char* name, int step, std::function<void(int)> change) {
+  SettingRow r;
+  r.row = plain_row(list, name);
+  r.value = label(r.row, &lv_font_montserrat_16, colors::pink);
+  lv_obj_t* minus = button(r.row, LV_SYMBOL_MINUS, colors::accent, 40, 36);
+  lv_obj_align(minus, LV_ALIGN_RIGHT_MID, -136, 0);
+  on_click_and_repeat(minus, [change, step] { change(-step); });
+  lv_obj_t* plus = button(r.row, LV_SYMBOL_PLUS, colors::accent, 40, 36);
+  lv_obj_align(plus, LV_ALIGN_RIGHT_MID, 0, 0);
+  on_click_and_repeat(plus, [change, step] { change(+step); });
+  lv_obj_set_width(r.value, 92);
+  lv_obj_align(r.value, LV_ALIGN_RIGHT_MID, -42, 0);
+  return r;
+}
+
+static lv_obj_t* heading(const char* text) {
+  lv_obj_t* h = label(s_list, &lv_font_montserrat_14, colors::dim, text);
+  lv_obj_set_style_pad_top(h, 6, 0);
+  return h;
+}
+
+static lv_obj_t* hint(const char* text) {
+  return label(s_list, &lv_font_montserrat_14, colors::dim, text);
+}
+
+// The target date when none has been chosen yet: 12 weeks from today.
+static int target_day_or_default() {
+  int target = game().state.plan.target_day;
+  return target >= 0 ? target : pet::day_of(now()) + 12 * 7;
+}
+
+// ============================================================ Motion sensor calibration
+// Measured a moment after the tap, so the jolt of the finger has died away.
+static const uint32_t kCalibrateDelayMs = 2000;
+static bool s_calibrating = false;
+
+static void calibrate_now(lv_timer_t*) {
+  s_calibrating = false;
+  switch (hw().calibrate_motion()) {
+  case hal::Calibration::Ok:
+    game().focus_cancel(); // lying screen up: any trip running now was a misreading
+    update();
+    toast("Motion sensor calibrated");
+    sound("ok");
+    break;
+  case hal::Calibration::NotStill:
+    toast("I moved - lay me flat and try again");
+    break;
+  case hal::Calibration::NoSensor:
+    toast("No motion sensor found");
+    break;
+  }
+}
+
+static void start_calibration() {
+  if (s_calibrating) return;
+  s_calibrating = true;
+  toast("Lay me flat, screen up, and keep still...");
+  lv_timer_t* timer = lv_timer_create(calibrate_now, kCalibrateDelayMs, nullptr);
+  lv_timer_set_repeat_count(timer, 1); // run once
+}
+
+// ============================================================ Build
+
+static void create(lv_obj_t* tile) {
+  // A vertical list that scrolls up and down; swiping sideways still changes page.
+  s_list = lv_obj_create(tile);
+  lv_obj_remove_style_all(s_list);
+  lv_obj_set_size(s_list, kScreen, kScreen);
+  lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(s_list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_top(s_list, 44, 0);
+  lv_obj_set_style_pad_bottom(s_list, 90, 0);
+  lv_obj_set_style_pad_row(s_list, 8, 0);
+  lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_add_flag(s_list, LV_OBJ_FLAG_SCROLL_CHAIN_HOR);
+
+  lv_obj_t* title = label(s_list, &lv_font_montserrat_20, colors::pink, "Settings");
+  lv_obj_set_style_pad_bottom(title, 10, 0);
+
+  // ---- Daily goals
+  heading("Daily goals");
+  s_water = stepper_row(s_list, "Water", 1, [](int step) { game().set_water_goal(game().state.water_goal + step); });
+  s_activity = stepper_row(s_list, "Activity", balance::kActivityGoalStep,
+                           [](int step) { game().set_activity_goal(game().state.activity_goal + step); });
+  s_vitamin = stepper_row(s_list, "Vitamins at", balance::kVitaminStepMin, [](int step) {
+    if (game().state.vitamins.empty()) return;
+    game().set_vitamin_minute(0, game().state.vitamins[0].minute + step);
+  });
+
+  // ---- Weight plan
+  s_plan_heading = heading("Weight plan");
+  s_goal = stepper_row(s_list, "Goal", 1, [](int step) {
+    if (game().state.weights.empty()) {
+      toast("Your goal is set from your first weigh-in");
+      return;
+    }
+    game().set_weight_goal(game().state.goal_kg + step * 0.5f, now());
+  });
+  lv_obj_t* mode_row = plain_row(s_list, "Plan by");
+  s_plan_mode_button = button(mode_row, "", colors::accent, 150, 36);
+  lv_obj_align(s_plan_mode_button, LV_ALIGN_RIGHT_MID, 0, 0);
+  on_click(s_plan_mode_button, [] {
+    bool pace_mode = game().state.plan.mode == pet::PlanMode::Pace;
+    game().set_plan_mode(pace_mode ? pet::PlanMode::TargetDate : pet::PlanMode::Pace, now());
+  });
+  s_pace = stepper_row(s_list, "Pace", 1, [](int step) {
+    float pace = game().state.plan.pace > 0 ? game().state.plan.pace : balance::kDefaultPaceKgWeek;
+    game().set_plan_pace(pace + step * 0.1f, now());
+  });
+  s_target_date = stepper_row(s_list, "Reach goal", 7,
+                              [](int days) { game().set_plan_target_day(target_day_or_default() + days, now()); });
+  s_plan_note = hint("");
+
+  // ---- Device
+  heading("Sound");
+  lv_obj_t* sound_row = plain_row(s_list, "Sound");
+  s_sound_switch = make_switch(sound_row);
+  lv_obj_align(s_sound_switch, LV_ALIGN_RIGHT_MID, 0, 0);
+  on_toggle(s_sound_switch, [](bool on) { game().set_sound(on); });
+  static const char* const kVolumeNames[] = {"Alarm", "Touch", "Effects"};
+  for (int g = 0; g < pet::KSoundGroupCount; g++) {
+    pet::SoundGroup group = (pet::SoundGroup)g;
+    s_volume[g] = stepper_row(s_list, kVolumeNames[g], balance::kVolumeStep, [group](int step) {
+      game().set_volume(group, game().state.settings.volume[group] + step);
+      preview_sound(group);
+    });
+  }
+
+  // ---- Device
+  heading("Device");
+  s_brightness = stepper_row(s_list, "Brightness", 1,
+                             [](int step) { game().set_brightness(game().state.settings.brightness + step); });
+  s_focus = stepper_row(s_list, "Focus trip", balance::kFocusStep,
+                        [](int step) { game().set_focus_minutes(game().state.settings.focus_minutes + step); });
+  hint("Lay me face down to start a focus trip");
+  lv_obj_t* calibrate = button(s_list, "Calibrate motion", colors::accent, 220, 44);
+  on_click(calibrate, start_calibration);
+  hint("Lay me flat, screen up, then tap");
+
+  lv_obj_t* reset = button(s_list, "Hold to reset game", colors::alert, 220, 44);
+  lv_obj_set_style_margin_top(reset, 14, 0);
+  on_hold(reset, "Hold to start over with a new kitten", [] {
+    game().new_game(now());
+    toast("A new kitten has arrived");
+    go_home();
+  });
+}
+
+// ============================================================ Refresh
+
+static void refresh_plan() {
+  const pet::State& s = game().state;
+  pet::PlanInfo plan = game().plan(now());
+  if (s.weights.empty())
+    set_text(s_goal.value, "After 1st\nweigh-in");
+  else
+    set_text(s_goal.value, "%.1f kg", s.goal_kg);
+
+  bool pace_mode = s.plan.mode == pet::PlanMode::Pace;
+  set_text(button_label(s_plan_mode_button), pace_mode ? "Weekly pace" : "Target date");
+  show(s_pace.row, pace_mode);
+  show(s_target_date.row, !pace_mode);
+  set_text(s_pace.value, "%.1f kg/wk", s.plan.pace);
+  set_text(s_target_date.value, "%s", date_text(target_day_or_default()).c_str());
+
+  set_text_color(s_plan_note, colors::dim);
+  if (!plan.active) {
+    set_text(s_plan_note, "The plan starts at your first weigh-in");
+  } else if (pace_mode) {
+    set_text(s_plan_note, "Goal reached around %s", date_text(plan.goal_day).c_str());
+  } else if (plan.capped) {
+    set_text(s_plan_note, "Too fast: capped at %.1f kg/wk, done by %s", plan.pace, date_text(plan.goal_day).c_str());
+    set_text_color(s_plan_note, colors::gold);
+  } else {
+    set_text(s_plan_note, "That needs %.1f kg a week", plan.pace);
+  }
+}
+
+static void refresh() {
+  const pet::State& s = game().state;
+  set_text(s_water.value, "%d glasses", s.water_goal);
+  set_text(s_activity.value, "%d min", s.activity_goal);
+  set_text(s_vitamin.value, "%s", s.vitamins.empty() ? "-" : clock_text(s.vitamins[0].minute).c_str());
+  refresh_plan();
+  set_switch(s_sound_switch, s.settings.sound);
+  set_text(s_brightness.value, "%d / %d", s.settings.brightness, balance::kBrightnessLevels);
+  set_text(s_focus.value, "%d min", s.settings.focus_minutes);
+  for (int g = 0; g < pet::KSoundGroupCount; g++) {
+    int v = s.settings.volume[g];
+    if (v == 0)
+      set_text(s_volume[g].value, "off");
+    else
+      set_text(s_volume[g].value, "%d%%", v);
+  }
+}
+
+// Used by the Weight plan page's "Change plan" button.
+void settings_scroll_to_plan() {
+  lv_obj_update_layout(s_list); // make sure the rows have their final positions
+  lv_obj_scroll_to_y(s_list, lv_obj_get_y(s_plan_heading) - 70, LV_ANIM_OFF);
+}
+
+const Page settings_page = {
+    .name = "Settings",
+    .create = create,
+    .refresh = refresh,
+};
+
+} // namespace ui

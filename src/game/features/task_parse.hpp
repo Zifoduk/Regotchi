@@ -1,4 +1,6 @@
-// Turns a spoken task ("call mum tomorrow at five") into a title, a day and a time.
+// Voice tasks: turns a spoken task ("call mum tomorrow at five") into a title, a day and a time.
+// Used by the New task overlay (ui/overlays/new_task.cpp). It has no state, so it is a plain
+// function rather than part of Game. Tests for it are in tests/test_core.cpp.
 #pragma once
 #include <string>
 
