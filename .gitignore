@@ -1,0 +1,8 @@
+build/
+.cache/
+*.bmp
+sim_save.txt
+__pycache__/
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json

@@ -1,0 +1,145 @@
+// Save format: plain text, one record per line, "key values...".
+// Human-readable so a save file can be inspected or hand-edited while testing.
+// Free text (names, titles) is always the last field on its line.
+#include <cstdio>
+#include <sstream>
+
+#include "core/game.hpp"
+
+namespace pet {
+
+static constexpr int kSaveVersion = 1;
+
+static std::string join(const std::vector<int>& v) {
+  if (v.empty()) return "-";
+  std::string s;
+  for (size_t i = 0; i < v.size(); i++) s += (i ? "," : "") + std::to_string(v[i]);
+  return s;
+}
+
+static std::vector<int> split(const std::string& s) {
+  std::vector<int> v;
+  if (s == "-") return v;
+  std::stringstream ss(s);
+  std::string item;
+  while (std::getline(ss, item, ',')) v.push_back(std::stoi(item));
+  return v;
+}
+
+static std::string rest_of(std::istringstream& in) {
+  std::string r;
+  std::getline(in, r);
+  in.clear();  // an empty remainder is not an error
+  size_t p = r.find_first_not_of(' ');
+  return p == std::string::npos ? "" : r.substr(p);
+}
+
+std::string Game::serialize() const {
+  std::ostringstream o;
+  const State& s = st;
+  o << "version " << kSaveVersion << "\n";
+  o << "adopted " << s.adopted_at << "\n";
+  o << "last_day " << s.last_day << "\n";
+  o << "goals " << s.water_goal << " " << s.activity_goal << "\n";
+  o << "progress " << s.xp << " " << s.level << " " << s.coins << " " << s.bond << "\n";
+  const Streaks& k = s.streaks;
+  o << "streaks " << k.water << " " << k.vitamins << " " << k.activity << " " << k.tasks << " " << k.overall << " "
+    << k.best_overall << " " << k.freezes << "\n";
+  char buf[160];
+  std::snprintf(buf, sizeof buf, "body %.2f %.2f %.2f %d %d %d\n", s.start_kg, s.goal_kg, s.best_avg, s.shown_stage,
+                s.stage_step_day, s.milestones);
+  o << buf;
+  for (const WeightEntry& w : s.weights) {
+    std::snprintf(buf, sizeof buf, "weight %d %.2f\n", w.day, w.kg);
+    o << buf;
+  }
+  for (const Vitamin& v : s.vitamins) o << "vitamin " << v.minute << " " << v.name << "\n";
+  o << "next_task " << s.next_task_id << "\n";
+  for (const Task& t : s.tasks)
+    o << "task " << t.id << " " << t.day << " " << t.due_minute << " " << t.done_day << " " << t.reminded << " "
+      << t.title << "\n";
+  const Alarm& a = s.alarm;
+  o << "alarm " << a.enabled << " " << a.minute << " " << (int)a.days_mask << " " << a.snooze_until << " " << a.rang_at
+    << " " << a.last_fired_day << " " << a.ringing << "\n";
+  o << "focus " << s.focus.active << " " << s.focus.start << " " << s.focus.end << " " << s.focus.completed << "\n";
+  o << "boss " << s.boss.week << " " << s.boss.hp << " " << s.boss.max_hp << " " << s.boss.defeated << "\n";
+  for (const auto& [d, l] : s.days) {
+    o << "day " << d << " " << l.active_minutes << " " << l.activities << " " << l.first_activity_minute << " "
+      << l.tasks_done << " " << l.pets << " " << l.coins << " " << l.quests_done << " " << l.vit_reminded << " "
+      << l.perfect << " " << l.weighed << " " << l.checked_in << " " << l.weigh_reminded << " " << l.goals_closed
+      << " " << join(l.glass_minutes) << " " << join(l.vit_minutes) << "\n";
+  }
+  return o.str();
+}
+
+bool Game::deserialize(const std::string& text) {
+  State s;
+  bool saw_version = false;
+  try {
+    std::istringstream lines(text);
+    std::string line;
+    while (std::getline(lines, line)) {
+      if (line.empty()) continue;
+      std::istringstream in(line);
+      std::string key;
+      in >> key;
+      if (key == "version") {
+        int v = 0;
+        in >> v;
+        if (v != kSaveVersion) return false;
+        saw_version = true;
+      } else if (key == "adopted") in >> s.adopted_at;
+      else if (key == "last_day") in >> s.last_day;
+      else if (key == "goals") in >> s.water_goal >> s.activity_goal;
+      else if (key == "progress") in >> s.xp >> s.level >> s.coins >> s.bond;
+      else if (key == "streaks") {
+        Streaks& k = s.streaks;
+        in >> k.water >> k.vitamins >> k.activity >> k.tasks >> k.overall >> k.best_overall >> k.freezes;
+      } else if (key == "body")
+        in >> s.start_kg >> s.goal_kg >> s.best_avg >> s.shown_stage >> s.stage_step_day >> s.milestones;
+      else if (key == "weight") {
+        WeightEntry w;
+        in >> w.day >> w.kg;
+        s.weights.push_back(w);
+      } else if (key == "vitamin") {
+        Vitamin v;
+        in >> v.minute;
+        v.name = rest_of(in);
+        s.vitamins.push_back(v);
+      } else if (key == "next_task") in >> s.next_task_id;
+      else if (key == "task") {
+        Task t;
+        in >> t.id >> t.day >> t.due_minute >> t.done_day >> t.reminded;
+        t.title = rest_of(in);
+        s.tasks.push_back(t);
+      } else if (key == "alarm") {
+        Alarm& a = s.alarm;
+        int mask = 0;
+        in >> a.enabled >> a.minute >> mask >> a.snooze_until >> a.rang_at >> a.last_fired_day >> a.ringing;
+        a.days_mask = (uint8_t)mask;
+      } else if (key == "focus") in >> s.focus.active >> s.focus.start >> s.focus.end >> s.focus.completed;
+      else if (key == "boss") in >> s.boss.week >> s.boss.hp >> s.boss.max_hp >> s.boss.defeated;
+      else if (key == "day") {
+        int d = 0;
+        DayLog l;
+        std::string glasses, vits;
+        in >> d >> l.active_minutes >> l.activities >> l.first_activity_minute >> l.tasks_done >> l.pets >> l.coins >>
+            l.quests_done >> l.vit_reminded >> l.perfect >> l.weighed >> l.checked_in >> l.weigh_reminded >>
+            l.goals_closed >> glasses >> vits;
+        l.glass_minutes = split(glasses);
+        l.vit_minutes = split(vits);
+        s.days[d] = l;
+      }
+      if (in.fail()) return false;
+    }
+  } catch (...) {
+    return false;
+  }
+  if (!saw_version || s.water_goal <= 0) return false;
+  st = s;
+  events_.clear();
+  dirty = false;
+  return true;
+}
+
+}  // namespace pet

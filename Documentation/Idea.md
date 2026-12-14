@@ -1,0 +1,147 @@
+# Desk Tamagotchi: Product Idea
+
+## Main idea
+
+A circular desk Tamagotchi-style device with a pixel cat whose health, mood and body reflect the owner's real habits. Drink water and the cat is happy. Skip vitamins and it sulks. Your weight trend shapes the cat's body.
+
+## Components
+
+- Waveshare 1.75" round AMOLED touchscreen ESP32-S3 (466×466 display, touch, IMU, RTC, mic, speaker; check these against the board revision)
+- Case design is deferred for now
+
+## Features
+
+1. Sprite cat
+2. Tasks
+3. Water tracker
+4. Activities tracker
+5. Average weight tracker for weight loss (always on, cannot be disabled)
+6. Vitamin pill reminder
+7. Alarm
+8. Clock
+
+---
+
+## 1. Core loop: the cat reflects you
+
+| Cat stat | Driven by | Visible effect |
+| :--- | :--- | :--- |
+| Hydration | Water tracker | Droopy ears or dry tongue when low; shiny coat when full |
+| Energy | Activity tracker | Sleepy and sluggish or bouncy |
+| Health | Vitamins | Sniffles or sick sprite when doses are missed |
+| Mood | Tasks completed | Happy, neutral or grumpy face |
+| Body shape | Weight trend | Body size changes (Fat ↔ Fit sprites) |
+| Bond | Petting, daily check-ins | Hearts and purring, plus unlocks (see gamification) |
+
+**No death.** The cat can get sick, grumpy or sleepy, but it always recovers once you're back on track.
+
+### Weight (mandatory)
+
+Weight tracking is a core part of the product and cannot be turned off.
+
+- The cat's body follows your **7-day rolling average**, not a single weigh-in, so daily fluctuations don't swing it around.
+- There are **5 body stages** from round to athletic. The cat moves one stage at a time, with a short transformation animation.
+- Stages are measured relative to your **starting weight and goal weight**, so the cat shows progress toward your goal rather than an absolute number.
+- **Weigh-in cadence:** at least once a week, with a daily weigh-in optional. If you miss the weekly weigh-in, the cat holds up a scale and some stats decay faster until you log one.
+- **Milestones:** each kg (or 1% of body weight) lost triggers a celebration and a reward.
+
+## 2. Feature interactions
+
+- **Water:** tap the glass and the cat drinks. A long press undoes it. A tap on the desk (detected by the IMU) also logs a glass.
+- **Vitamins:** at reminder time the cat holds up a pill bottle, and one tap confirms it.
+- **Alarm:** the cat wakes you with a chiptune meow and stays sleepy until you pet it.
+- **Activity:** one-tap presets (walk, gym, yoga, run). The cat does the matching animation.
+- **Clock:** the idle screen is a watch face with the cat living in it. It has day and night cycles, and the cat sleeps at night.
+- **Round UI:** the outer ring shows progress arcs (water, tasks), with the cat in the centre. Swipe around the ring to switch features.
+
+## 3. Tasks
+
+- Tasks are added and edited from the **web config page** on your phone, since typing on a 1.75" screen is impractical.
+- The device shows a short daily list (3–5 items). Tap a task to complete it, and the cat celebrates.
+- Tasks can have an optional due time, and the cat reminds you when one is due.
+- Completed tasks feed the cat's Mood stat and the task progress ring.
+
+## 4. Gamification
+
+### Progression
+
+- **XP and levels:** every logged habit earns XP, and levels unlock items and features.
+- **Life stages:** kitten → young cat → adult → wise elder, reached over weeks of consistent use.
+- **Personality traits:** these develop from your habits. Lots of activity makes an "athletic" cat; perfect task days make a "tidy" cat. Each trait unlocks unique idle animations.
+- **Bond level:** grows with petting and daily check-ins. At higher bond levels the cat greets you, follows your finger and brings you gifts.
+
+### Currency and collection
+
+- **Fish coins:** earned from habits and spent in an in-device shop.
+- **Shop:** hats, collars, furniture, room backgrounds and treats.
+- **Room decoration:** the cat's home fills up over time, giving a visible sense of progress.
+- **Collectibles:** a fish encyclopedia, sticker album or toy collection, with common, rare and legendary rarity tiers.
+- **Mystery gift:** the cat sometimes brings you a surprise item. This variable reward is what keeps people checking in.
+
+### Daily and weekly goals
+
+- **Daily quests:** 3 small rotating goals, such as "drink 2 glasses before noon" or "finish a task before lunch".
+- **Perfect Day:** hitting every goal triggers a combo bonus, a special animation and double coins.
+- **Streaks:** per-habit streaks, plus an overall streak with fire effects.
+- **Streak freeze:** earn or buy one to protect a streak on a sick day. This stops one bad day from ending engagement.
+- **Weekly boss:** a pixel monster (for example the "Couch Goblin") whose HP drops as you complete habits. Defeat it by Sunday to win loot.
+- **Weekly report card:** on Sunday the cat presents your stats and a grade.
+
+### Weight-specific rewards
+
+- A milestone badge for each kg or % lost.
+- **Unlockable outfits** that only fit the cat in the fitter body stages, a visible reward for progress.
+- **"Best shape" trophy:** your lowest 7-day average is recorded on a wall plaque in the cat's room.
+
+### Surprise and delight
+
+- **Random events:** a stray kitten visits, a butterfly appears, it rains outside the window (linked to real weather).
+- **Cat dreams:** while the cat sleeps at night, a thought bubble shows a dream about the day's achievements.
+- **Photo album:** milestones automatically save a "photo" of the cat that you can browse later.
+- **Seasonal events:** Christmas, Halloween, the adoption birthday, plus limited-time items.
+- **Mini-games:** tilt-to-catch-fish (IMU) and tap rhythm, which earn treats.
+
+### Focus mode (Pomodoro)
+
+- Lay the device face down to start a focus timer. The cat goes on an **expedition** and comes back with loot when the timer ends.
+- Picking the device up early makes the cat come home empty-handed.
+
+### Social (later)
+
+- Friends' devices connect over Wi-Fi. Cats can visit each other, and friends can see each other's streaks.
+- Co-op weekly boss with a partner.
+
+### Comeback design
+
+- **No shame:** after missed days, the cat is happy to see you again and offers a "welcome back" bonus quest instead of a punishment.
+
+## 5. Hardware use
+
+- **IMU:** pick up to wake, shake to play, desk tap logs water, face down starts focus mode.
+- **RTC:** reminders and alarms work offline.
+- **Speaker:** chiptune sound effects and alarms.
+- **AMOLED:** dark always-on mode with a dim sleeping cat at night (black pixels use almost no power).
+- **Sprites:** drawn at 32×32 and shown at integer scale (×8–×10) so the edges stay crisp.
+
+## 6. Connectivity and companion
+
+- NTP time sync and a weather display.
+- A web config page hosted on the ESP32: goals, reminders, weight history, task list, CSV export and weekly charts.
+- Optional: Google Calendar or Todoist sync, and Home Assistant integration.
+
+## 7. MVP order
+
+1. Clock and idle cat animation (graphics pipeline)
+2. Water tracker and stats affecting the cat (core loop)
+3. Weight tracker and body stages (core, mandatory)
+4. Vitamin reminders and alarm (RTC and speaker)
+5. Wi-Fi web config page
+6. Tasks (managed from the web page, completed on the device)
+7. Activity tracker
+8. Gamification v1: XP, coins, streaks, daily quests, Perfect Day
+9. Gamification v2: shop, room, weekly boss, collectibles, focus expeditions
+10. Social features
+
+## 8. Sprite list needed
+
+Idle (2–4 frames), sleeping, eating, drinking, sad, sick, celebrating, pill time, the 5 body stages, activity variants (walk, gym, yoga, run), petting or purring, expedition leave and return, and a scale-holding sprite (weigh-in reminder).

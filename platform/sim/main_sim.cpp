@@ -1,0 +1,403 @@
+// Desktop simulator: the real app and UI running in an SDL2 window that
+// behaves like the round 466x466 AMOLED board.
+//
+//   ./build/tamagotchi_sim                 interactive window (see the key help printed at start)
+//   ./build/tamagotchi_sim --headless --script "wait 500; tap 233 300; shot out.bmp"
+//
+// Script commands (separated by ';'):
+//   wait MS | tap X Y | hold X Y MS | drag X1 Y1 X2 Y2 MS | key C | advance MINUTES | shot FILE | print
+#define SDL_MAIN_HANDLED
+#include <SDL.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "app.hpp"
+#include "lvgl.h"
+
+namespace {
+
+constexpr int W = 466;     // panel resolution
+constexpr int PAD = 28;    // bezel around the panel in the window
+constexpr int WIN = W + 2 * PAD;
+constexpr uint32_t kBezel = 0xFF3A3842, kOutside = 0xFF1E1D22;
+
+uint16_t g_fb[W * W];
+uint8_t g_brightness = 255;
+uint32_t g_ms = 0;         // LVGL tick
+double g_game_time = 0;    // local seconds
+double g_speed = 1;
+std::string g_save_path;
+SDL_AudioDeviceID g_audio = 0;
+int g_shot_count = 0;
+
+struct Pointer { int x = 0, y = 0; bool pressed = false; } g_ptr;
+
+class SimPlatform : public hal::Platform {
+ public:
+  pet::Time local_time() override { return (pet::Time)g_game_time; }
+  void set_brightness(uint8_t level) override { g_brightness = level; }
+
+  void tone(int hz, int ms) override {
+    if (!g_audio) return;
+    if (SDL_GetQueuedAudioSize(g_audio) > 22050 * 2 * 2) return;  // don't pile up more than 2 s
+    const int rate = 22050;
+    std::vector<int16_t> buf((size_t)(rate * ms / 1000));
+    for (size_t i = 0; i < buf.size(); i++) {
+      if (hz <= 0) { buf[i] = 0; continue; }
+      bool high = std::fmod((double)i * hz / rate, 1.0) < 0.5;  // square wave: chiptune flavour
+      double fade = std::min(1.0, (double)(buf.size() - i) / 200.0);
+      buf[i] = (int16_t)((high ? 1800 : -1800) * fade);
+    }
+    SDL_QueueAudio(g_audio, buf.data(), (Uint32)(buf.size() * 2));
+  }
+
+  bool load(std::string& out) override {
+    if (g_save_path.empty()) return false;
+    std::ifstream f(g_save_path);
+    if (!f) return false;
+    std::stringstream ss;
+    ss << f.rdbuf();
+    out = ss.str();
+    return true;
+  }
+
+  bool save(const std::string& data) override {
+    if (g_save_path.empty()) return true;
+    std::string tmp = g_save_path + ".tmp";
+    {
+      std::ofstream f(tmp, std::ios::trunc);
+      if (!(f << data)) return false;
+    }
+    return std::rename(tmp.c_str(), g_save_path.c_str()) == 0;
+  }
+};
+
+SimPlatform g_platform;
+
+// ------------------------------------------------------------------ LVGL glue
+
+uint32_t tick_cb() { return g_ms; }
+
+void flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
+  int w = lv_area_get_width(area);
+  const uint16_t* src = (const uint16_t*)px;
+  for (int y = area->y1; y <= area->y2; y++)
+    std::memcpy(&g_fb[y * W + area->x1], src + (size_t)(y - area->y1) * w, (size_t)w * 2);
+  lv_display_flush_ready(disp);
+}
+
+void read_cb(lv_indev_t*, lv_indev_data_t* data) {
+  data->point.x = (int32_t)g_ptr.x;
+  data->point.y = (int32_t)g_ptr.y;
+  data->state = g_ptr.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+void lvgl_setup() {
+  lv_init();
+  lv_tick_set_cb(tick_cb);
+  lv_display_t* disp = lv_display_create(W, W);
+  static uint8_t buf1[W * 80 * 2], buf2[W * 80 * 2];
+  lv_display_set_buffers(disp, buf1, buf2, sizeof buf1, LV_DISPLAY_RENDER_MODE_PARTIAL);
+  lv_display_set_flush_cb(disp, flush_cb);
+  lv_indev_t* indev = lv_indev_create();
+  lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_read_cb(indev, read_cb);
+}
+
+// ------------------------------------------------------------------ time, keys, screenshots
+
+void advance_game(double seconds) { g_game_time += seconds; }
+
+const char* speed_name() { return g_speed >= 600 ? "x600" : g_speed >= 60 ? "x60" : "x1"; }
+
+void save_bmp(const char* path) {
+  lv_refr_now(nullptr);
+  const int row = (W * 3 + 3) & ~3;
+  std::vector<uint8_t> px((size_t)row * W, 0);
+  const double r = W / 2.0;
+  for (int y = 0; y < W; y++) {
+    for (int x = 0; x < W; x++) {
+      uint8_t* p = &px[(size_t)(W - 1 - y) * row + x * 3];
+      double dx = x + 0.5 - r, dy = y + 0.5 - r;
+      if (dx * dx + dy * dy > r * r) {  // invisible on the round panel
+        p[0] = kOutside & 0xFF; p[1] = (kOutside >> 8) & 0xFF; p[2] = (kOutside >> 16) & 0xFF;
+        continue;
+      }
+      uint16_t c = g_fb[y * W + x];
+      int R = ((c >> 11) & 0x1F) * 255 / 31, G = ((c >> 5) & 0x3F) * 255 / 63, Bc = (c & 0x1F) * 255 / 31;
+      p[0] = (uint8_t)(Bc * g_brightness / 255);
+      p[1] = (uint8_t)(G * g_brightness / 255);
+      p[2] = (uint8_t)(R * g_brightness / 255);
+    }
+  }
+  uint8_t hdr[54] = {'B', 'M'};
+  auto put32 = [&](int off, uint32_t v) { std::memcpy(hdr + off, &v, 4); };
+  put32(2, 54 + (uint32_t)px.size());
+  put32(10, 54);
+  put32(14, 40);
+  put32(18, W);
+  put32(22, W);
+  hdr[26] = 1;
+  hdr[28] = 24;
+  put32(34, (uint32_t)px.size());
+  std::ofstream f(path, std::ios::binary);
+  f.write((const char*)hdr, 54);
+  f.write((const char*)px.data(), (std::streamsize)px.size());
+  std::printf("[sim] screenshot %s\n", path);
+}
+
+void handle_key(char c) {
+  switch (c) {
+    case 's': app_on_motion(hal::Motion::Shake); break;
+    case 't': app_on_motion(hal::Motion::DeskTap); break;
+    case 'f': app_on_motion(hal::Motion::FaceDown); break;
+    case 'u': app_on_motion(hal::Motion::PickUp); break;
+    case 'h': advance_game(3600); break;
+    case 'd': advance_game(86400); break;
+    case 'w': advance_game(7 * 86400); break;
+    case 'm':
+      g_speed = g_speed < 60 ? 60 : g_speed < 600 ? 600 : 1;
+      std::printf("[sim] game speed %s\n", speed_name());
+      break;
+    case 'n': app_debug_add_sample_task(); break;
+    case 'r': app_debug_reset(); break;
+    case 'p': app_debug_print_state(); break;
+    case 'x': {
+      char name[64];
+      std::snprintf(name, sizeof name, "screenshot_%d.bmp", ++g_shot_count);
+      save_bmp(name);
+      break;
+    }
+    default: break;
+  }
+}
+
+void print_help() {
+  std::printf(
+      "Tamagotchi simulator\n"
+      "  mouse         touch (click, drag to swipe pages, stroke the cat to pet)\n"
+      "  S / T         shake / tap the desk (logs a glass of water)\n"
+      "  F / U         lay face down (focus expedition) / pick up\n"
+      "  H / D / W     skip ahead 1 hour / 1 day / 1 week\n"
+      "  M             game speed x1 -> x60 -> x600\n"
+      "  N             add a sample task      P  print state\n"
+      "  R             reset to a new game    X  screenshot (BMP)\n"
+      "  Esc           quit (state is saved to %s)\n\n",
+      g_save_path.empty() ? "nowhere" : g_save_path.c_str());
+}
+
+// ------------------------------------------------------------------ headless
+
+void step(int ms) {
+  for (int t = 0; t < ms; t += 5) {
+    g_ms += 5;
+    g_game_time += 0.005 * g_speed;
+    app_loop();
+  }
+}
+
+int run_script(const std::string& script) {
+  std::stringstream all(script);
+  std::string cmd;
+  while (std::getline(all, cmd, ';')) {
+    std::istringstream in(cmd);
+    std::string op;
+    if (!(in >> op)) continue;
+    if (op == "wait") {
+      int ms = 0;
+      in >> ms;
+      step(ms);
+    } else if (op == "tap" || op == "hold") {
+      int ms = op == "tap" ? 60 : 0;
+      in >> g_ptr.x >> g_ptr.y;
+      if (op == "hold") in >> ms;
+      g_ptr.pressed = true;
+      step(ms);
+      g_ptr.pressed = false;
+      step(150);
+    } else if (op == "drag") {
+      int x1, y1, x2, y2, ms;
+      in >> x1 >> y1 >> x2 >> y2 >> ms;
+      g_ptr = {x1, y1, true};
+      step(30);
+      int n = std::max(1, ms / 10);
+      for (int i = 1; i <= n; i++) {
+        g_ptr.x = x1 + (x2 - x1) * i / n;
+        g_ptr.y = y1 + (y2 - y1) * i / n;
+        step(10);
+      }
+      g_ptr.pressed = false;
+      step(600);
+    } else if (op == "key") {
+      std::string k;
+      in >> k;
+      handle_key((char)std::tolower(k[0]));
+      step(50);
+    } else if (op == "advance") {
+      double minutes = 0;
+      in >> minutes;
+      advance_game(minutes * 60);
+      step(1100);  // let the game tick see the new time
+    } else if (op == "shot") {
+      std::string path;
+      in >> path;
+      save_bmp(path.c_str());
+    } else if (op == "print") {
+      app_debug_print_state();
+    } else {
+      std::fprintf(stderr, "[sim] unknown script command: %s\n", op.c_str());
+      return 1;
+    }
+  }
+  app_save_now();
+  return 0;
+}
+
+// ------------------------------------------------------------------ window
+
+SDL_Texture* make_mask(SDL_Renderer* r) {
+  SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, WIN, WIN, 32, SDL_PIXELFORMAT_ARGB8888);
+  uint32_t* p = (uint32_t*)s->pixels;
+  const double c = WIN / 2.0, rad = W / 2.0;
+  for (int y = 0; y < WIN; y++)
+    for (int x = 0; x < WIN; x++) {
+      double d = std::hypot(x + 0.5 - c, y + 0.5 - c);
+      p[y * (s->pitch / 4) + x] = d <= rad ? 0x00000000 : d <= rad + 5 ? kBezel : kOutside;
+    }
+  SDL_Texture* t = SDL_CreateTextureFromSurface(r, s);
+  SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+  SDL_FreeSurface(s);
+  return t;
+}
+
+int run_window(int zoom) {
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
+    std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+    return 1;
+  }
+  SDL_AudioSpec want{}, have{};
+  want.freq = 22050;
+  want.format = AUDIO_S16SYS;
+  want.channels = 1;
+  want.samples = 1024;
+  g_audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+  if (g_audio) SDL_PauseAudioDevice(g_audio, 0);
+
+  SDL_Window* win = SDL_CreateWindow("Tamagotchi sim", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, WIN * zoom,
+                                     WIN * zoom, 0);
+  SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+  if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+  SDL_RenderSetLogicalSize(ren, WIN, WIN);
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+  SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, W, W);
+  SDL_Texture* mask = make_mask(ren);
+
+  print_help();
+  uint32_t last = SDL_GetTicks(), last_title = 0;
+  bool running = true;
+  while (running) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+      switch (e.type) {
+        case SDL_QUIT: running = false; break;
+        case SDL_MOUSEMOTION:
+          g_ptr.x = e.motion.x - PAD;
+          g_ptr.y = e.motion.y - PAD;
+          break;
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+          if (e.button.button == SDL_BUTTON_LEFT) {
+            g_ptr.x = e.button.x - PAD;
+            g_ptr.y = e.button.y - PAD;
+            g_ptr.pressed = e.type == SDL_MOUSEBUTTONDOWN;
+          }
+          break;
+        case SDL_KEYDOWN:
+          if (e.key.repeat) break;
+          if (e.key.keysym.sym == SDLK_ESCAPE) running = false;
+          else if (e.key.keysym.sym < 128) handle_key((char)std::tolower((int)e.key.keysym.sym));
+          break;
+      }
+    }
+
+    uint32_t t = SDL_GetTicks();
+    uint32_t dt = t - last;
+    last = t;
+    g_ms += dt;
+    g_game_time += dt / 1000.0 * g_speed;
+    app_loop();
+
+    SDL_UpdateTexture(tex, nullptr, g_fb, W * 2);
+    SDL_SetTextureColorMod(tex, g_brightness, g_brightness, g_brightness);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderClear(ren);
+    SDL_Rect dst{PAD, PAD, W, W};
+    SDL_RenderCopy(ren, tex, nullptr, &dst);
+    SDL_RenderCopy(ren, mask, nullptr, nullptr);
+    SDL_RenderPresent(ren);
+
+    if (t - last_title > 500) {
+      last_title = t;
+      pet::Time gt = (pet::Time)g_game_time;
+      int y, mo, d, m = pet::minute_of_day(gt);
+      pet::date_of(gt, y, mo, d);
+      char title[96];
+      std::snprintf(title, sizeof title, "Tamagotchi sim  -  %04d-%02d-%02d %02d:%02d  (%s)", y, mo, d, m / 60, m % 60,
+                    speed_name());
+      SDL_SetWindowTitle(win, title);
+    }
+    SDL_Delay(4);
+  }
+  app_save_now();
+  SDL_Quit();
+  return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  bool headless = false, fresh = false;
+  std::string script, start;
+  int zoom = 1;
+  bool save_given = false;
+  for (int i = 1; i < argc; i++) {
+    std::string a = argv[i];
+    auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
+    if (a == "--headless") headless = true;
+    else if (a == "--script") script = next();
+    else if (a == "--start") start = next();
+    else if (a == "--save") { g_save_path = next(); save_given = true; }
+    else if (a == "--fresh") fresh = true;
+    else if (a == "--zoom") zoom = std::max(1, std::atoi(next().c_str()));
+    else if (a == "--speed") g_speed = std::atof(next().c_str());
+    else {
+      std::printf("usage: %s [--headless --script CMDS] [--start \"YYYY-MM-DD HH:MM\"] [--save FILE] [--fresh]"
+                  " [--zoom N] [--speed N]\n", argv[0]);
+      return a == "--help" ? 0 : 1;
+    }
+  }
+  if (!save_given && !headless) g_save_path = "sim_save.txt";
+  if (fresh && !g_save_path.empty()) std::remove(g_save_path.c_str());
+
+  int y, mo, d, h, mi;
+  if (!start.empty() && std::sscanf(start.c_str(), "%d-%d-%d %d:%d", &y, &mo, &d, &h, &mi) == 5) {
+    g_game_time = (double)pet::make_time(y, mo, d, h, mi);
+  } else {
+    std::time_t now = std::time(nullptr);
+    std::tm lt{};
+    localtime_r(&now, &lt);
+    g_game_time = (double)(now + lt.tm_gmtoff);
+  }
+
+  lvgl_setup();
+  app_init(g_platform);
+  if (headless) return run_script(script);
+  return run_window(zoom);
+}
