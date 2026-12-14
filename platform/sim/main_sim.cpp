@@ -3,9 +3,11 @@
 //
 //   ./build/tamagotchi_sim                 interactive window (see the key help printed at start)
 //   ./build/tamagotchi_sim --headless --script "wait 500; tap 233 300; shot out.bmp"
+//   python3 tools/sim_watch.py             rebuild + relaunch on every source change (hot reload)
 //
 // Script commands (separated by ';'):
 //   wait MS | tap X Y | hold X Y MS | drag X1 Y1 X2 Y2 MS | key C | advance MINUTES | shot FILE | print
+//   say TEXT   (the next voice recording hears TEXT instead of a canned phrase)
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 
@@ -19,6 +21,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "hal/audio_mixer.hpp"
 #include "lvgl.h"
 
 namespace {
@@ -34,28 +37,65 @@ uint32_t g_ms = 0;         // LVGL tick
 double g_game_time = 0;    // local seconds
 double g_speed = 1;
 std::string g_save_path;
+std::string g_session_path;  // --session: game clock, speed and window position survive a relaunch
+int g_win_x = SDL_WINDOWPOS_CENTERED, g_win_y = SDL_WINDOWPOS_CENTERED;
 SDL_AudioDeviceID g_audio = 0;
+hal::AudioMixer g_mixer(1800);
+
+void audio_callback(void*, Uint8* stream, int len) {
+  g_mixer.fill(reinterpret_cast<int16_t*>(stream), (size_t)len / sizeof(int16_t));
+}
 int g_shot_count = 0;
 
 struct Pointer { int x = 0, y = 0; bool pressed = false; } g_ptr;
+
+// Placeholder speech to text: there is no microphone backend yet, so a recording
+// "hears" the next canned phrase (or the text a script gave with `say`).
+std::string g_next_speech;
+int g_speech_index = 0;
+const char* const kCannedSpeech[] = {
+    "Call mum tomorrow at five", "Buy cat food", "Book the dentist at 9:30 tomorrow",
+    "Water the plants tonight", "Reply to emails at 3 pm",
+};
 
 class SimPlatform : public hal::Platform {
  public:
   pet::Time local_time() override { return (pet::Time)g_game_time; }
   void set_brightness(uint8_t level) override { g_brightness = level; }
 
-  void tone(int hz, int ms) override {
-    if (!g_audio) return;
-    if (SDL_GetQueuedAudioSize(g_audio) > 22050 * 2 * 2) return;  // don't pile up more than 2 s
-    const int rate = 22050;
-    std::vector<int16_t> buf((size_t)(rate * ms / 1000));
-    for (size_t i = 0; i < buf.size(); i++) {
-      if (hz <= 0) { buf[i] = 0; continue; }
-      bool high = std::fmod((double)i * hz / rate, 1.0) < 0.5;  // square wave: chiptune flavour
-      double fade = std::min(1.0, (double)(buf.size() - i) / 200.0);
-      buf[i] = (int16_t)((high ? 1800 : -1800) * fade);
+  hal::Calibration calibrate_motion() override {
+    std::printf("[sim] motion sensor calibrated (nothing to measure in the simulator)\n");
+    return hal::Calibration::Ok;
+  }
+
+  // The mixer runs on SDL's audio thread (audio_callback), so lock the device to talk to it.
+  // Before the device opens (app_init runs first) there is no audio thread yet: requests
+  // go straight to the mixer and play once it opens, e.g. an alarm still ringing at launch.
+  void tone(int hz, int ms) override { with_mixer([&] { g_mixer.add_tone(hz, ms); }); }
+  void play_clip(const int16_t* samples, size_t count, bool loop) override {
+    with_mixer([&] { g_mixer.play_clip(samples, count, loop); });
+  }
+  void stop_clip() override { with_mixer([] { g_mixer.stop_clip(); }); }
+
+  template <class F>
+  static void with_mixer(F f) {
+    if (g_audio) SDL_LockAudioDevice(g_audio);
+    f();
+    if (g_audio) SDL_UnlockAudioDevice(g_audio);
+  }
+
+  void speech_begin() override { std::printf("[sim] listening...\n"); }
+
+  bool speech_end(std::string& text) override {
+    if (!g_next_speech.empty()) {
+      text = g_next_speech;
+      g_next_speech.clear();
+    } else {
+      int n = (int)(sizeof kCannedSpeech / sizeof kCannedSpeech[0]);
+      text = kCannedSpeech[g_speech_index++ % n];
     }
-    SDL_QueueAudio(g_audio, buf.data(), (Uint32)(buf.size() * 2));
+    std::printf("[sim] heard \"%s\"\n", text.c_str());
+    return true;
   }
 
   bool load(std::string& out) override {
@@ -159,6 +199,7 @@ void handle_key(char c) {
     case 't': app_on_motion(hal::Motion::DeskTap); break;
     case 'f': app_on_motion(hal::Motion::FaceDown); break;
     case 'u': app_on_motion(hal::Motion::PickUp); break;
+    case 'g': advance_game(600); break;
     case 'h': advance_game(3600); break;
     case 'd': advance_game(86400); break;
     case 'w': advance_game(7 * 86400); break;
@@ -185,12 +226,39 @@ void print_help() {
       "  mouse         touch (click, drag to swipe pages, stroke the cat to pet)\n"
       "  S / T         shake / tap the desk (logs a glass of water)\n"
       "  F / U         lay face down (focus expedition) / pick up\n"
-      "  H / D / W     skip ahead 1 hour / 1 day / 1 week\n"
+      "  G / H / D / W skip ahead 10 min / 1 hour / 1 day / 1 week\n"
       "  M             game speed x1 -> x60 -> x600\n"
       "  N             add a sample task      P  print state\n"
+      "  (New task: hold the mic button; the simulator hears a canned phrase)\n"
       "  R             reset to a new game    X  screenshot (BMP)\n"
       "  Esc           quit (state is saved to %s)\n\n",
       g_save_path.empty() ? "nowhere" : g_save_path.c_str());
+}
+
+// ------------------------------------------------------------------ session (hot reload)
+
+// The watcher in tools/sim_watch.py restarts the simulator after every rebuild. The game itself is
+// in the save file; this keeps what is not: the (possibly skipped-ahead) clock, the speed, the window.
+void load_session() {
+  std::ifstream f(g_session_path);
+  double game_time = 0, real_time = 0, speed = 1;
+  int x = 0, y = 0;
+  if (!(f >> game_time >> real_time >> speed >> x >> y)) return;
+  double away = std::max(0.0, (double)std::time(nullptr) - real_time);  // time spent rebuilding
+  g_game_time = game_time + away * speed;
+  g_speed = speed;
+  g_win_x = x;
+  g_win_y = y;
+}
+
+void save_session(SDL_Window* win) {
+  if (g_session_path.empty()) return;
+  int x = g_win_x, y = g_win_y;
+  SDL_GetWindowPosition(win, &x, &y);
+  std::ofstream f(g_session_path, std::ios::trunc);
+  char buf[128];
+  std::snprintf(buf, sizeof buf, "%.3f %lld %g %d %d\n", g_game_time, (long long)std::time(nullptr), g_speed, x, y);
+  f << buf;
 }
 
 // ------------------------------------------------------------------ headless
@@ -249,6 +317,9 @@ int run_script(const std::string& script) {
       std::string path;
       in >> path;
       save_bmp(path.c_str());
+    } else if (op == "say") {
+      std::getline(in, g_next_speech);
+      g_next_speech.erase(0, g_next_speech.find_first_not_of(' '));
     } else if (op == "print") {
       app_debug_print_state();
     } else {
@@ -283,14 +354,15 @@ int run_window(int zoom) {
     return 1;
   }
   SDL_AudioSpec want{}, have{};
-  want.freq = 22050;
+  want.freq = hal::kAudioRate;
   want.format = AUDIO_S16SYS;
   want.channels = 1;
-  want.samples = 1024;
+  want.samples = 512;  // ~23 ms: how quickly a new sound or a stop is heard
+  want.callback = audio_callback;
   g_audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
   if (g_audio) SDL_PauseAudioDevice(g_audio, 0);
 
-  SDL_Window* win = SDL_CreateWindow("Tamagotchi sim", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, WIN * zoom,
+  SDL_Window* win = SDL_CreateWindow("Tamagotchi sim", g_win_x, g_win_y, WIN * zoom,
                                      WIN * zoom, 0);
   SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
   if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
@@ -356,6 +428,7 @@ int run_window(int zoom) {
     SDL_Delay(4);
   }
   app_save_now();
+  save_session(win);
   SDL_Quit();
   return 0;
 }
@@ -375,11 +448,12 @@ int main(int argc, char** argv) {
     else if (a == "--start") start = next();
     else if (a == "--save") { g_save_path = next(); save_given = true; }
     else if (a == "--fresh") fresh = true;
+    else if (a == "--session") g_session_path = next();
     else if (a == "--zoom") zoom = std::max(1, std::atoi(next().c_str()));
     else if (a == "--speed") g_speed = std::atof(next().c_str());
     else {
       std::printf("usage: %s [--headless --script CMDS] [--start \"YYYY-MM-DD HH:MM\"] [--save FILE] [--fresh]"
-                  " [--zoom N] [--speed N]\n", argv[0]);
+                  " [--zoom N] [--speed N] [--session FILE]\n", argv[0]);
       return a == "--help" ? 0 : 1;
     }
   }
@@ -395,6 +469,7 @@ int main(int argc, char** argv) {
     localtime_r(&now, &lt);
     g_game_time = (double)(now + lt.tm_gmtoff);
   }
+  if (!headless && !g_session_path.empty()) load_session();
 
   lvgl_setup();
   app_init(g_platform);

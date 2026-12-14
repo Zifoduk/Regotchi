@@ -44,20 +44,23 @@ Weight tracking is a core part of the product and cannot be turned off.
 - Stages are measured relative to your **starting weight and goal weight**, so the cat shows progress toward your goal rather than an absolute number.
 - **Weigh-in cadence:** at least once a week, with a daily weigh-in optional. If you miss the weekly weigh-in, the cat holds up a scale and some stats decay faster until you log one.
 - **Milestones:** each kg (or 1% of body weight) lost triggers a celebration and a reward.
+- **Weight-loss programme:** a calculated plan from your starting weight to your goal. Choose either a weekly pace (the goal date is worked out) or a target date (the pace is worked out, capped at a safe 1% of body weight a week). The plan page shows how much to lose by the end of this week, whether you're on track, ahead or behind, a chart of your average against the plan line, and how many weeks you've hit the target. Each week on target earns a reward.
 
 ## 2. Feature interactions
 
-- **Water:** tap the glass and the cat drinks. A long press undoes it. A tap on the desk (detected by the IMU) also logs a glass.
-- **Vitamins:** at reminder time the cat holds up a pill bottle, and one tap confirms it.
+- **Home first:** everyday actions happen on the main screen without swiping. Water and vitamins are one-tap buttons beside the cat, with an Undo toast in case of a mistaken tap.
+- **Water:** tap the water button and the cat drinks. A tap on the desk (detected by the IMU) also logs a glass.
+- **Vitamins:** at reminder time the vitamin button turns green and the cat holds up a pill bottle; one tap confirms it.
 - **Alarm:** the cat wakes you with a chiptune meow and stays sleepy until you pet it.
-- **Activity:** one-tap presets (walk, gym, yoga, run). The cat does the matching animation.
+- **Activity:** a live timer you run while you exercise (Walk, Weights, Dance, Other) with Pause, Resume and Finish. Minutes can't be typed in afterwards, so the activity is real. Discarding needs a hold so it can't happen by accident.
 - **Clock:** the idle screen is a watch face with the cat living in it. It has day and night cycles, and the cat sleeps at night.
-- **Round UI:** the outer ring shows progress arcs (water, tasks), with the cat in the centre. Swipe around the ring to switch features.
+- **Round UI:** the outer ring shows progress arcs (water, vitamins, activity, tasks), with the cat in the centre. Pages for doing things (Tasks, Activity, Weigh-in) are to the left of Home; settings and the alarm are to the right. Progress opens as a sheet from Home.
 
 ## 3. Tasks
 
-- Tasks are added and edited from the **web config page** on your phone, since typing on a 1.75" screen is impractical.
-- The device shows a short daily list (3–5 items). Tap a task to complete it, and the cat celebrates.
+- Tasks are added **by voice**: press + New task, hold the mic and say "call mum tomorrow at five". The device works out the title, day and time, and you confirm. The speech-to-text backend is still to be chosen (likely a Whisper server over Wi-Fi); the simulator uses canned phrases for now.
+- Longer editing can still happen on the web config page.
+- The device shows a short daily list (up to 4 items). Tap a task to complete it, and the cat celebrates.
 - Tasks can have an optional due time, and the cat reminds you when one is due.
 - Completed tasks feed the cat's Mood stat and the task progress ring.
 
@@ -136,7 +139,7 @@ Weight tracking is a core part of the product and cannot be turned off.
 3. Weight tracker and body stages (core, mandatory)
 4. Vitamin reminders and alarm (RTC and speaker)
 5. Wi-Fi web config page
-6. Tasks (managed from the web page, completed on the device)
+6. Tasks (added by voice, completed on the device)
 7. Activity tracker
 8. Gamification v1: XP, coins, streaks, daily quests, Perfect Day
 9. Gamification v2: shop, room, weekly boss, collectibles, focus expeditions

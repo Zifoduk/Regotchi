@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <sstream>
 
+#include "core/balance.hpp"
 #include "core/game.hpp"
 
 namespace pet {
@@ -62,12 +63,19 @@ std::string Game::serialize() const {
   o << "alarm " << a.enabled << " " << a.minute << " " << (int)a.days_mask << " " << a.snooze_until << " " << a.rang_at
     << " " << a.last_fired_day << " " << a.ringing << "\n";
   o << "focus " << s.focus.active << " " << s.focus.start << " " << s.focus.end << " " << s.focus.completed << "\n";
+  std::snprintf(buf, sizeof buf, "plan %d %.2f %d %d %.2f\n", (int)s.plan.mode, s.plan.pace, s.plan.target_day,
+                s.plan.start_day, s.plan.start_kg);
+  o << buf;
+  const ActivitySession& a2 = s.activity;
+  o << "activity " << a2.active << " " << a2.type << " " << a2.start << " " << a2.paused_at << " " << a2.paused_total
+    << " " << s.last_activity_type << "\n";
+  o << "settings " << s.settings.sound << " " << s.settings.brightness << " " << s.settings.focus_minutes << "\n";
   o << "boss " << s.boss.week << " " << s.boss.hp << " " << s.boss.max_hp << " " << s.boss.defeated << "\n";
   for (const auto& [d, l] : s.days) {
     o << "day " << d << " " << l.active_minutes << " " << l.activities << " " << l.first_activity_minute << " "
       << l.tasks_done << " " << l.pets << " " << l.coins << " " << l.quests_done << " " << l.vit_reminded << " "
       << l.perfect << " " << l.weighed << " " << l.checked_in << " " << l.weigh_reminded << " " << l.goals_closed
-      << " " << join(l.glass_minutes) << " " << join(l.vit_minutes) << "\n";
+      << " " << join(l.glass_minutes) << " " << join(l.vit_minutes) << " " << l.activity_xp << "\n";
   }
   return o.str();
 }
@@ -118,6 +126,15 @@ bool Game::deserialize(const std::string& text) {
         in >> a.enabled >> a.minute >> mask >> a.snooze_until >> a.rang_at >> a.last_fired_day >> a.ringing;
         a.days_mask = (uint8_t)mask;
       } else if (key == "focus") in >> s.focus.active >> s.focus.start >> s.focus.end >> s.focus.completed;
+      else if (key == "plan") {
+        int mode = 0;
+        in >> mode >> s.plan.pace >> s.plan.target_day >> s.plan.start_day >> s.plan.start_kg;
+        s.plan.mode = mode ? PlanMode::TargetDate : PlanMode::Pace;
+      } else if (key == "activity") {
+        ActivitySession& a = s.activity;
+        in >> a.active >> a.type >> a.start >> a.paused_at >> a.paused_total >> s.last_activity_type;
+      } else if (key == "settings")
+        in >> s.settings.sound >> s.settings.brightness >> s.settings.focus_minutes;
       else if (key == "boss") in >> s.boss.week >> s.boss.hp >> s.boss.max_hp >> s.boss.defeated;
       else if (key == "day") {
         int d = 0;
@@ -126,6 +143,7 @@ bool Game::deserialize(const std::string& text) {
         in >> d >> l.active_minutes >> l.activities >> l.first_activity_minute >> l.tasks_done >> l.pets >> l.coins >>
             l.quests_done >> l.vit_reminded >> l.perfect >> l.weighed >> l.checked_in >> l.weigh_reminded >>
             l.goals_closed >> glasses >> vits;
+        if (!(in >> l.activity_xp)) in.clear();  // older saves have no activity_xp
         l.glass_minutes = split(glasses);
         l.vit_minutes = split(vits);
         s.days[d] = l;
@@ -136,6 +154,12 @@ bool Game::deserialize(const std::string& text) {
     return false;
   }
   if (!saw_version || s.water_goal <= 0) return false;
+  // Saves from before the weight plan existed: start it at the first weigh-in.
+  if (s.plan.pace <= 0) s.plan.pace = balance::kDefaultPaceKgWeek;
+  if (s.plan.start_day < 0 && !s.weights.empty()) {
+    s.plan.start_day = s.weights.front().day;
+    s.plan.start_kg = s.weights.front().kg;
+  }
   st = s;
   events_.clear();
   dirty = false;

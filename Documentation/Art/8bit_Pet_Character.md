@@ -16,7 +16,7 @@
 | Anchor | The cat sits on the **bottom edge**: body from about y = 24 to y = 127, horizontally centred, with the tail reaching the right edge |
 | Headroom | The top ~24 px is free space for effects (sparkles, sweat drops, props) |
 | On the device | Shown at exactly **2×** (256 × 256 px) on a black, round 466 × 466 screen, on a dark plum backdrop disc |
-
+w
 ## Visual Characteristics & Texture
 
 * **Art Style:** Clean 8-bit pixel art inspired by classic handheld virtual pets.

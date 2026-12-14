@@ -8,8 +8,8 @@
 namespace pet {
 namespace B = balance;
 
-const ActivityPreset kActivityPresets[] = {{"Walk", 30}, {"Gym", 45}, {"Yoga", 20}, {"Run", 30}};
-const int kActivityPresetCount = sizeof(kActivityPresets) / sizeof(kActivityPresets[0]);
+const char* const kActivityTypes[] = {"Walk", "Weights", "Dance", "Other"};
+const int kActivityTypeCount = sizeof(kActivityTypes) / sizeof(kActivityTypes[0]);
 
 static const char* const kBossNames[] = {"Couch Goblin", "Snack Slime", "Sofa Dragon", "Snooze Ghost"};
 const char* boss_name(int week) { return kBossNames[((week % 4) + 4) % 4]; }
@@ -34,6 +34,8 @@ void Game::new_game(Time now) {
   st.water_goal = B::kWaterGoalGlasses;
   st.activity_goal = B::kActivityGoalMin;
   st.vitamins.push_back({"Multivitamin", B::kDefaultVitaminMin});
+  st.plan.pace = B::kDefaultPaceKgWeek;
+  st.settings.focus_minutes = B::kFocusMinutes;
   update_boss(st.last_day);
   events_.clear();
   dirty = true;
@@ -220,6 +222,12 @@ void Game::close_day(int d) {
   } else {
     s.overall = 0;
   }
+
+  // The last day of a plan week: reward keeping to the plan.
+  if (st.plan.start_day >= 0 && d > st.plan.start_day && (d - st.plan.start_day) % 7 == 6 && plan_week_met(d)) {
+    reward(d, B::kRewardPlanWeek.xp, B::kRewardPlanWeek.coins, B::kRewardPlanWeek.damage);
+    emit(EventType::PlanWeekMet, (d - st.plan.start_day) / 7 + 1);
+  }
 }
 
 // ------------------------------------------------------------------ tick
@@ -278,6 +286,14 @@ void Game::tick(Time now) {
     emit(EventType::AlarmStopped);
   }
 
+  ActivitySession& act = st.activity;
+  if (act.active && act.paused_at != 0 && now - act.paused_at >= B::kActivityAutoFinishPausedMin * kMinute) {
+    activity_finish(now);  // a forgotten pause: keep what was done
+  } else if (act.active && act.paused_at == 0 && activity_elapsed(now) >= B::kActivityMaxMinutes * 60) {
+    act.paused_at = now;
+    emit(EventType::ActivityCapped, B::kActivityMaxMinutes);
+  }
+
   if (st.focus.active && now >= st.focus.end) {
     st.focus.active = false;
     st.focus.completed++;
@@ -326,26 +342,214 @@ void Game::take_vitamin(int index, Time now) {
   check_goals(now);
 }
 
-void Game::log_activity(int preset, Time now) {
-  tick(now);
-  if (preset < 0 || preset >= kActivityPresetCount) return;
+int Game::next_vitamin(Time now) const {
+  const DayLog& l = day(day_of(now));
+  int best = -1;
+  for (size_t i = 0; i < st.vitamins.size(); i++) {
+    bool taken = i < l.vit_minutes.size() && l.vit_minutes[i] >= 0;
+    if (!taken && (best < 0 || st.vitamins[i].minute < st.vitamins[best].minute)) best = (int)i;
+  }
+  return best;
+}
+
+bool Game::vitamin_due(Time now) const {
+  int i = next_vitamin(now);
+  return i >= 0 && day_minute(now) >= st.vitamins[i].minute;
+}
+
+int Game::take_next_vitamin(Time now) {
+  int i = next_vitamin(now);
+  if (i >= 0) take_vitamin(i, now);
+  return i;
+}
+
+void Game::undo_vitamin(int index, Time now) {
+  if (index < 0 || index >= (int)st.vitamins.size()) return;
   int d = day_of(now);
   DayLog& l = log(d);
-  l.active_minutes += kActivityPresets[preset].minutes;
+  if (l.vit_minutes[index] < 0) return;
+  l.vit_minutes[index] = -1;
+  reward(d, -B::kRewardVitamin.xp, -B::kRewardVitamin.coins, -B::kRewardVitamin.damage);
+  emit(EventType::VitaminUndone, index, st.vitamins[index].name);
+}
+
+// ------------------------------------------------------------------ activity timer
+
+int Game::activity_elapsed(Time now) const {
+  const ActivitySession& a = st.activity;
+  if (!a.active) return 0;
+  Time end = a.paused_at ? a.paused_at : now;
+  Time secs = end - a.start - a.paused_total;
+  if (secs < 0) secs = 0;
+  if (secs > B::kActivityMaxMinutes * 60) secs = B::kActivityMaxMinutes * 60;
+  return (int)secs;
+}
+
+void Game::activity_start(int type, Time now) {
+  if (st.activity.active || type < 0 || type >= kActivityTypeCount) return;
+  st.activity = ActivitySession{};
+  st.activity.active = true;
+  st.activity.type = type;
+  st.activity.start = now;
+  st.last_activity_type = type;
+  emit(EventType::ActivityStarted, type, kActivityTypes[type]);
+}
+
+void Game::activity_pause(Time now) {
+  if (!activity_running()) return;
+  st.activity.paused_at = now;
+  emit(EventType::ActivityPaused);
+}
+
+void Game::activity_resume(Time now) {
+  ActivitySession& a = st.activity;
+  if (!a.active || a.paused_at == 0) return;
+  if (activity_elapsed(now) >= B::kActivityMaxMinutes * 60) return;  // at the cap: finish instead
+  a.paused_total += now - a.paused_at;
+  a.paused_at = 0;
+  emit(EventType::ActivityResumed);
+}
+
+int Game::activity_finish(Time now) {
+  if (!st.activity.active) return 0;
+  const ActivitySession a = st.activity;
+  int minutes = activity_elapsed(now) / 60;
+  st.activity = ActivitySession{};
+  if (minutes < B::kActivityMinMinutes) {
+    emit(EventType::ActivityTooShort);
+    return 0;
+  }
+  int d = day_of(a.start);  // a session counts for the day it started
+  DayLog& l = log(d);
+  l.active_minutes += minutes;
   l.activities++;
-  if (l.first_activity_minute < 0) l.first_activity_minute = day_minute(now);
-  reward(d, B::kRewardActivity.xp, B::kRewardActivity.coins, B::kRewardActivity.damage);
-  emit(EventType::ActivityLogged, preset, kActivityPresets[preset].name);
+  if (l.first_activity_minute < 0) l.first_activity_minute = day_minute(a.start);
+  int xp = std::min(minutes * B::kActivityXpPerMinute, std::max(0, B::kActivityXpDailyCap - l.activity_xp));
+  l.activity_xp += xp;
+  reward(d, xp, minutes / B::kActivityMinutesPerCoin, minutes * B::kActivityDamagePerMinute);
+  emit(EventType::ActivityLogged, minutes, kActivityTypes[a.type]);
   check_goals(now);
+  return minutes;
+}
+
+void Game::activity_discard(Time) {
+  if (!st.activity.active) return;
+  st.activity = ActivitySession{};
+  emit(EventType::ActivityDiscarded);
+}
+
+int Game::active_minutes_today(Time now) const {
+  int d = day_of(now);
+  int m = day(d).active_minutes;
+  if (st.activity.active && day_of(st.activity.start) == d) m += activity_elapsed(now) / 60;
+  return m;
+}
+
+float Game::avg7_at(int d, bool* has_data, float* mean_day) const {
+  float sum = 0, last = 0, days = 0;
+  int n = 0, last_day = d;
+  bool any = false;
+  for (const WeightEntry& w : st.weights) {
+    if (w.day > d) break;
+    any = true;
+    last = w.kg;
+    last_day = w.day;
+    if (w.day > d - 7) { sum += w.kg; days += (float)w.day; n++; }
+  }
+  if (has_data) *has_data = any;
+  if (mean_day) *mean_day = n ? days / (float)n : (float)last_day;
+  return n ? sum / (float)n : last;  // no entry this week: the most recent one before it
 }
 
 float Game::avg7(int d) const {
-  float sum = 0;
-  int n = 0;
-  for (const WeightEntry& w : st.weights)
-    if (w.day > d - 7 && w.day <= d) { sum += w.kg; n++; }
-  if (n) return sum / (float)n;
-  return st.weights.empty() ? 0.f : st.weights.back().kg;
+  bool has = false;
+  float a = avg7_at(d, &has);
+  return has ? a : (st.weights.empty() ? 0.f : st.weights.back().kg);
+}
+
+// ------------------------------------------------------------------ weight plan
+
+static float plan_pace(const State& st, bool* capped) {
+  const WeightPlan& p = st.plan;
+  float max_pace = std::max(B::kMinPaceKgWeek, p.start_kg * B::kMaxPaceFraction);
+  float to_lose = std::max(0.f, p.start_kg - st.goal_kg);
+  float pace = p.pace;
+  if (p.mode == PlanMode::TargetDate) {
+    int days = p.target_day - p.start_day;
+    pace = days > 0 ? to_lose / ((float)days / 7.f) : max_pace;
+  }
+  bool over = pace > max_pace + 1e-4f;
+  if (capped) *capped = over;
+  return std::clamp(pace, B::kMinPaceKgWeek, max_pace);
+}
+
+float Game::plan_kg_at(float d) const {
+  if (st.plan.start_day < 0) return 0;
+  float pace = plan_pace(st, nullptr);
+  float kg = st.plan.start_kg - pace * (d - (float)st.plan.start_day) / 7.f;
+  return std::max(st.goal_kg, std::min(st.plan.start_kg, kg));
+}
+
+bool Game::plan_week_met(int end_day) const {
+  bool has = false;
+  float at = 0;
+  float a = avg7_at(end_day, &has, &at);
+  return has && a <= plan_kg_at(at) + B::kPlanToleranceKg;
+}
+
+PlanInfo Game::plan(Time now) const {
+  PlanInfo p;
+  const WeightPlan& wp = st.plan;
+  if (wp.start_day < 0 || st.weights.empty()) return p;
+  int d = day_of(now);
+  p.active = true;
+  p.mode = wp.mode;
+  p.pace = plan_pace(st, &p.capped);
+  float to_lose = std::max(0.f, wp.start_kg - st.goal_kg);
+  p.goal_day = wp.start_day + (int)std::ceil(to_lose / p.pace * 7.f);
+  p.planned_today = plan_kg_at(d);
+  float at = (float)d;
+  float a = avg7_at(d, nullptr, &at);
+  p.diff = a - plan_kg_at(at);
+  p.status = p.diff > B::kPlanToleranceKg ? -1 : p.diff < -B::kPlanToleranceKg ? 1 : 0;
+  int week = std::max(0, (d - wp.start_day) / 7);
+  p.week_end_day = wp.start_day + week * 7 + 6;
+  p.week_target = plan_kg_at(p.week_end_day);
+  for (int end = wp.start_day + 6; end < d; end += 7) {
+    bool has = false;
+    avg7_at(end, &has);
+    if (!has) continue;
+    p.weeks_total++;
+    p.weeks_met += plan_week_met(end);
+  }
+  return p;
+}
+
+void Game::restart_plan(Time now) {
+  int d = day_of(now);
+  st.plan.start_day = d;
+  st.plan.start_kg = st.weights.empty() ? 0.f : avg7(d);
+  dirty = true;
+}
+
+void Game::set_plan_mode(PlanMode mode, Time now) {
+  if (st.plan.mode == mode) return;
+  if (mode == PlanMode::TargetDate && st.plan.target_day < 0) {
+    PlanInfo p = plan(now);  // start from the date the current pace reaches
+    st.plan.target_day = p.active ? p.goal_day : day_of(now) + 12 * 7;
+  }
+  st.plan.mode = mode;
+  restart_plan(now);
+}
+
+void Game::set_plan_pace(float kg_per_week, Time now) {
+  st.plan.pace = std::max(B::kMinPaceKgWeek, std::round(kg_per_week * 20.f) / 20.f);
+  restart_plan(now);
+}
+
+void Game::set_plan_target_day(int d, Time now) {
+  st.plan.target_day = std::max(day_of(now) + 7, d);
+  restart_plan(now);
 }
 
 WeightInfo Game::weight(Time now) const {
@@ -391,6 +595,7 @@ void Game::log_weight(float kg, Time now) {
     st.start_kg = kg;
     st.goal_kg = std::round(kg * B::kDefaultGoalFraction * 10.f) / 10.f;
     st.best_avg = kg;
+    restart_plan(now);
   }
   DayLog& l = log(d);
   if (!l.weighed) {
@@ -412,9 +617,10 @@ void Game::log_weight(float kg, Time now) {
   check_goals(now);
 }
 
-void Game::set_weight_goal(float kg) {
+void Game::set_weight_goal(float kg, Time now) {
   if (kg < 20.f || kg > 400.f) return;
-  st.goal_kg = kg;
+  st.goal_kg = std::round(kg * 10.f) / 10.f;
+  if (st.plan.start_day >= 0) restart_plan(now);
   dirty = true;
 }
 
@@ -443,6 +649,25 @@ void Game::complete_task(int id, Time now) {
   }
 }
 
+void Game::undo_task(int id, Time now) {
+  for (Task& t : st.tasks) {
+    if (t.id != id || t.done_day == -1) continue;
+    DayLog& l = log(t.done_day);
+    l.tasks_done = std::max(0, l.tasks_done - 1);
+    reward(day_of(now), -B::kRewardTask.xp, -B::kRewardTask.coins, -B::kRewardTask.damage);
+    t.done_day = -1;
+    emit(EventType::TaskUndone, id, t.title);
+    return;
+  }
+}
+
+const Task* Game::next_task(Time now) const {
+  int d = day_of(now);
+  for (const Task* t : tasks_today(now))
+    if (t->done_day == -1 && (t->day == d || t->day == -1 || t->day < d)) return t;
+  return nullptr;
+}
+
 void Game::pet(Time now) {
   int d = day_of(now);
   DayLog& l = log(d);
@@ -465,14 +690,20 @@ void Game::focus_start(Time now) {
   if (st.focus.active) return;
   st.focus.active = true;
   st.focus.start = now;
-  st.focus.end = now + B::kFocusMinutes * kMinute;
-  emit(EventType::FocusStarted, B::kFocusMinutes);
+  st.focus.end = now + st.settings.focus_minutes * kMinute;
+  emit(EventType::FocusStarted, st.settings.focus_minutes);
 }
 
 void Game::focus_abort(Time) {
   if (!st.focus.active) return;
   st.focus.active = false;
   emit(EventType::FocusFailed);
+}
+
+void Game::focus_cancel() {
+  if (!st.focus.active) return;
+  st.focus.active = false;
+  dirty = true;
 }
 
 void Game::alarm_dismiss(Time) {
@@ -494,6 +725,42 @@ void Game::set_alarm(bool enabled, int minute) {
   if (minute != st.alarm.minute) st.alarm.last_fired_day = -1;
   st.alarm.enabled = enabled;
   st.alarm.minute = minute;
+  dirty = true;
+}
+
+void Game::set_alarm_days(uint8_t mask) {
+  st.alarm.days_mask = mask & 0x7F;
+  dirty = true;
+}
+
+void Game::set_water_goal(int glasses) {
+  st.water_goal = clampi(glasses, B::kWaterGoalMin, B::kWaterGoalMax);
+  dirty = true;
+}
+
+void Game::set_activity_goal(int minutes) {
+  st.activity_goal = clampi(minutes, B::kActivityGoalMinSetting, B::kActivityGoalMaxSetting);
+  dirty = true;
+}
+
+void Game::set_vitamin_minute(int index, int minute) {
+  if (index < 0 || index >= (int)st.vitamins.size()) return;
+  st.vitamins[index].minute = ((minute % (24 * 60)) + 24 * 60) % (24 * 60);
+  dirty = true;
+}
+
+void Game::set_focus_minutes(int minutes) {
+  st.settings.focus_minutes = clampi(minutes, B::kFocusMinSetting, B::kFocusMaxSetting);
+  dirty = true;
+}
+
+void Game::set_sound(bool on) {
+  st.settings.sound = on;
+  dirty = true;
+}
+
+void Game::set_brightness(int level) {
+  st.settings.brightness = clampi(level, 1, B::kBrightnessLevels);
   dirty = true;
 }
 
@@ -536,7 +803,7 @@ Stats Game::stats(Time now) const {
   s.hydration = clampi((int)std::lround(100.f - 25.f * behind), 0, 100);
 
   // Energy: today's movement plus half of yesterday's.
-  float moved = (float)l.active_minutes + 0.5f * (float)day(d - 1).active_minutes;
+  float moved = (float)active_minutes_today(now) + 0.5f * (float)day(d - 1).active_minutes;
   s.energy = clampi((int)std::lround(20.f + 80.f * moved / (float)std::max(1, st.activity_goal)), 0, 100);
 
   // Health: missed vitamin doses over the last week.
@@ -574,6 +841,7 @@ bool Game::is_night(Time now) const {
 }
 
 Mood Game::mood(Time now) const {
+  if (activity_running()) return Mood::Active;
   if (is_night(now) && !st.alarm.ringing) return Mood::Sleep;
   Stats s = stats(now);
   int lowest = std::min({s.hydration, s.energy, s.health, s.mood});

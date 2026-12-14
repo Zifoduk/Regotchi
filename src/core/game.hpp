@@ -20,9 +20,11 @@ struct Stats {
 };
 
 enum class EventType {
-  Drank, UndidDrink, PillTaken, ActivityLogged, WeightLogged, TaskDone, Petted, Played,
+  Drank, UndidDrink, PillTaken, VitaminUndone, WeightLogged, TaskDone, TaskUndone, Petted, Played,
+  ActivityStarted, ActivityPaused, ActivityResumed, ActivityLogged, ActivityDiscarded, ActivityTooShort,
+  ActivityCapped,
   LevelUp, QuestDone, PerfectDay, StreakFreezeUsed, StreakFreezeEarned,
-  WeightMilestone, StageChanged, NewBestShape, BossDefeated, NewBoss,
+  WeightMilestone, StageChanged, NewBestShape, PlanWeekMet, BossDefeated, NewBoss,
   VitaminDue, AlarmRinging, AlarmStopped, TaskDue, WeighInDue,
   FocusStarted, FocusDone, FocusFailed, NewDay,
 };
@@ -40,6 +42,7 @@ struct DayLog {
   int active_minutes = 0;
   int activities = 0;
   int first_activity_minute = -1;
+  int activity_xp = 0;             // XP earned from activity today (capped)
   int tasks_done = 0;
   int pets = 0;
   int coins = 0;                   // coins earned today (for Perfect Day doubling)
@@ -85,6 +88,32 @@ struct Streaks {
 struct Focus { bool active = false; Time start = 0, end = 0; int completed = 0; };
 struct Boss { int week = -1; int hp = 0; int max_hp = 0; int defeated = 0; };
 
+// A live activity timer. Paused time is not counted.
+struct ActivitySession {
+  bool active = false;
+  int type = 0;
+  Time start = 0;
+  Time paused_at = 0;     // 0 while running
+  Time paused_total = 0;  // seconds spent paused before the current pause
+};
+
+enum class PlanMode { Pace, TargetDate };
+
+// The weight-loss programme: a straight line from the start weight to the goal.
+struct WeightPlan {
+  PlanMode mode = PlanMode::Pace;
+  float pace = 0;           // kg per week the user chose (Pace mode)
+  int target_day = -1;      // game day the user chose (TargetDate mode)
+  int start_day = -1;       // -1 = no plan yet (starts at the first weigh-in)
+  float start_kg = 0;
+};
+
+struct Settings {
+  bool sound = true;
+  int brightness = 4;       // 1..balance::kBrightnessLevels
+  int focus_minutes = 25;
+};
+
 struct Quest { int kind; const char* text; bool done; };
 
 struct WeightInfo {
@@ -95,9 +124,23 @@ struct WeightInfo {
   int days_since = -1;
 };
 
-struct ActivityPreset { const char* name; int minutes; };
-extern const ActivityPreset kActivityPresets[];
-extern const int kActivityPresetCount;
+struct PlanInfo {
+  bool active = false;
+  PlanMode mode = PlanMode::Pace;
+  float pace = 0;            // effective kg/week after the safety cap
+  bool capped = false;       // the chosen date needed an unsafe pace
+  int goal_day = -1;         // day the line reaches the goal
+  float planned_today = 0;   // where the line is today
+  float diff = 0;            // 7-day average minus the plan line (negative = ahead)
+  int status = 0;            // -1 behind, 0 on track, +1 ahead
+  int week_end_day = -1;
+  float week_target = 0;     // plan line at the end of this plan week
+  int weeks_total = 0;       // completed plan weeks with data
+  int weeks_met = 0;
+};
+
+extern const char* const kActivityTypes[];
+extern const int kActivityTypeCount;
 const char* boss_name(int week);
 
 // Saved state. Public so the UI and tests can read it; change it through Game.
@@ -112,11 +155,15 @@ struct State {
   std::vector<WeightEntry> weights;   // one per day, oldest first
   float start_kg = 0, goal_kg = 0, best_avg = 0;
   int shown_stage = 0, stage_step_day = -1, milestones = 0;
+  WeightPlan plan;
   std::vector<Task> tasks;
   int next_task_id = 1;
   Alarm alarm;
   Focus focus;
   Boss boss;
+  ActivitySession activity;
+  int last_activity_type = 0;
+  Settings settings;
   std::map<int, DayLog> days;
 };
 
@@ -128,25 +175,61 @@ class Game {
   std::string serialize() const;
   bool deserialize(const std::string& text);  // false on unknown/broken data
 
-  // Call about once a second: day rollover, reminders, alarm, focus timer.
+  // Call about once a second: day rollover, reminders, alarm, timers.
   void tick(Time now);
 
-  // ---- actions (each may queue events)
+  // ---- water and vitamins
   void drink(Time now);
   bool undo_drink(Time now);
   void take_vitamin(int index, Time now);
-  void log_activity(int preset, Time now);
+  int take_next_vitamin(Time now);           // index taken, or -1 if all are taken
+  void undo_vitamin(int index, Time now);
+  int next_vitamin(Time now) const;          // first untaken dose, -1 if none
+  bool vitamin_due(Time now) const;          // an untaken dose's time has come
+
+  // ---- activity timer
+  void activity_start(int type, Time now);
+  void activity_pause(Time now);
+  void activity_resume(Time now);
+  int activity_finish(Time now);             // minutes saved (0 if too short)
+  void activity_discard(Time now);
+  int activity_elapsed(Time now) const;      // seconds, pauses excluded
+  bool activity_running() const { return st.activity.active && st.activity.paused_at == 0; }
+
+  // ---- weight
   void log_weight(float kg, Time now);
+  void set_weight_goal(float kg, Time now);
+  void set_plan_mode(PlanMode mode, Time now);
+  void set_plan_pace(float kg_per_week, Time now);
+  void set_plan_target_day(int day, Time now);
+  // 7-day average as of that day. mean_day: the average date of the weigh-ins it covers
+  // (the average lags behind today, so compare it with the plan line at that date).
+  float avg7_at(int day, bool* has_data = nullptr, float* mean_day = nullptr) const;
+  float plan_kg_at(float day) const;  // the plan line
+
+  // ---- tasks
   int add_task(const std::string& title, int day, int due_minute);
   void complete_task(int id, Time now);
+  void undo_task(int id, Time now);
+
+  // ---- the cat
   void pet(Time now);
   void play(Time now);
   void focus_start(Time now);
   void focus_abort(Time now);
+  void focus_cancel();  // quietly, no event: the trip was started by mistake
+
+  // ---- alarm and settings
   void alarm_dismiss(Time now);
   void alarm_snooze(Time now);
   void set_alarm(bool enabled, int minute);
-  void set_weight_goal(float kg);
+  void set_alarm_days(uint8_t mask);
+  void set_water_goal(int glasses);
+  void set_activity_goal(int minutes);
+  void set_vitamin_minute(int index, int minute);
+  void set_focus_minutes(int minutes);
+  void set_sound(bool on);
+  void set_brightness(int level);
 
   // ---- queries
   Stats stats(Time now) const;
@@ -155,10 +238,13 @@ class Game {
   LifeStage life_stage(Time now) const;
   int bond_level() const;
   WeightInfo weight(Time now) const;
+  PlanInfo plan(Time now) const;
   std::vector<Quest> quests(Time now) const;
   std::vector<const Task*> tasks_today(Time now) const;
+  const Task* next_task(Time now) const;     // first open task today, nullptr if none
   int xp_for_next_level() const;
   int vitamins_taken(Time now) const;
+  int active_minutes_today(Time now) const;  // includes a running session started today
   int daily_goals_met(int day) const;
   const DayLog& day(int d) const;  // empty log if nothing happened that day
 
@@ -175,10 +261,12 @@ class Game {
   void close_day(int d);
   void update_stage(Time now);
   void update_boss(int d);
+  void restart_plan(Time now);
   float avg7(int d) const;
   bool quest_done(int kind, int d) const;
   std::vector<int> quest_kinds(int d) const;
   bool perfect(int d) const;
+  bool plan_week_met(int end_day) const;
 };
 
 }  // namespace pet

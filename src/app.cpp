@@ -43,7 +43,9 @@ void app_loop() {
 
   uint32_t idle = lv_display_get_inactive_time(nullptr);
   bool night = s_game.is_night(s_hw->local_time());
-  uint8_t level = 255;
+  static const uint8_t kLevels[] = {100, 160, 210, 255};  // Settings > Brightness 1..4
+  int setting = s_game.st.settings.brightness;
+  uint8_t level = kLevels[(setting < 1 ? 1 : setting > 4 ? 4 : setting) - 1];
   if (s_game.st.alarm.ringing) level = 255;
   else if (idle > kDimAfterMs) level = night ? 16 : 70;  // AMOLED always-on: dim, never fully off
   if (level != s_brightness) {

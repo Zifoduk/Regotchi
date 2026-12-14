@@ -7,6 +7,8 @@
 
 #include "core/balance.hpp"
 #include "core/game.hpp"
+#include "core/task_parse.hpp"
+#include "hal/audio_mixer.hpp"
 
 using namespace pet;
 
@@ -54,11 +56,17 @@ static Game fresh(Time now = at(0, 9)) {
   return g;
 }
 
+// Time an activity: start at hour:00 and finish `minutes` later.
+static int move(Game& g, int d, int hour, int minutes, int type = 0) {
+  g.activity_start(type, at(d, hour));
+  return g.activity_finish(at(d, hour) + minutes * kMinute);
+}
+
 // Do every daily goal on a given day.
 static void perfect_day(Game& g, int d) {
   for (int i = 0; i < g.st.water_goal; i++) g.drink(at(d, 10 + i % 8));
   g.take_vitamin(0, at(d, 9, 30));
-  g.log_activity(0, at(d, 18));
+  move(g, d, 18, 30);
 }
 
 // ------------------------------------------------------------------ time
@@ -136,7 +144,9 @@ TEST(drinking_rewards_and_undo) {
 TEST(level_up) {
   Game g = fresh();
   g.take_events();
-  for (int i = 0; i < 10; i++) g.log_activity(1, at(0, 12));
+  for (int i = 0; i < 10; i++) g.drink(at(0, 12));
+  g.take_vitamin(0, at(0, 12));
+  move(g, 0, 13, 90);
   CHECK(g.st.level >= 2);
   CHECK(g.st.xp < g.xp_for_next_level());
 }
@@ -295,11 +305,207 @@ TEST(weekly_boss) {
   int hp0 = g.st.boss.hp;
   g.drink(at(0, 9));
   CHECK_EQ(g.st.boss.hp, hp0 - balance::kRewardGlass.damage);
-  for (int i = 0; i < 40; i++) g.log_activity(0, at(0, 12));
+  for (int h = 10; h < 20; h++) move(g, 0, h, 59);
   CHECK_EQ(g.st.boss.hp, 0);
   CHECK_EQ(g.st.boss.defeated, 1);
   g.tick(at(3, 8));  // Monday: a new boss
   CHECK_EQ(g.st.boss.hp, balance::kBossHp);
+}
+
+
+// ------------------------------------------------------------------ activity timer
+
+TEST(activity_timer_excludes_pauses) {
+  Game g = fresh(at(0, 8));
+  g.activity_start(1, at(0, 9));
+  CHECK(g.activity_running());
+  CHECK(g.mood(at(0, 9, 5)) == Mood::Active);
+  g.activity_pause(at(0, 9, 10));
+  CHECK_EQ(g.activity_elapsed(at(0, 9, 20)), 600);  // paused time doesn't count
+  g.activity_resume(at(0, 9, 20));
+  CHECK_EQ(g.active_minutes_today(at(0, 9, 30)), 20);
+  CHECK_EQ(g.activity_finish(at(0, 9, 30)), 20);
+  CHECK(!g.st.activity.active);
+  CHECK_EQ(g.day(day_of(at(0, 9))).active_minutes, 20);
+  CHECK_EQ(g.st.last_activity_type, 1);
+}
+
+TEST(activity_too_short_and_discard) {
+  Game g = fresh(at(0, 8));
+  g.take_events();
+  g.activity_start(0, at(0, 9));
+  CHECK_EQ(g.activity_finish(at(0, 9) + 40), 0);
+  CHECK(has_event(g.take_events(), EventType::ActivityTooShort));
+  g.activity_start(0, at(0, 10));
+  g.activity_discard(at(0, 10, 30));
+  CHECK_EQ(g.day(day_of(at(0, 10))).active_minutes, 0);
+  CHECK(!g.st.activity.active);
+}
+
+TEST(activity_forgotten_pause_auto_finishes) {
+  Game g = fresh(at(0, 8));
+  g.activity_start(0, at(0, 9));
+  g.activity_pause(at(0, 9, 25));
+  g.tick(at(0, 9, 54));
+  CHECK(g.st.activity.active);
+  g.tick(at(0, 9, 55));
+  CHECK(!g.st.activity.active);
+  CHECK_EQ(g.day(day_of(at(0, 9))).active_minutes, 25);
+}
+
+TEST(activity_caps_at_four_hours) {
+  Game g = fresh(at(0, 8));
+  g.activity_start(0, at(0, 9));
+  g.tick(at(0, 13, 1));
+  CHECK(!g.activity_running());
+  CHECK_EQ(g.activity_elapsed(at(0, 14)), 240 * 60);
+  g.activity_resume(at(0, 13, 2));  // can't resume past the cap
+  CHECK(!g.activity_running());
+  CHECK_EQ(g.activity_finish(at(0, 13, 3)), 240);
+}
+
+TEST(activity_counts_for_its_start_day_and_caps_xp) {
+  Game g = fresh(at(0, 8));
+  g.activity_start(0, at(1, 3, 30));  // 03:30 still belongs to day 0
+  g.activity_finish(at(1, 4, 30));
+  CHECK_EQ(g.day(day_of(at(0, 12))).active_minutes, 60);
+  move(g, 0, 20, 60);
+  CHECK_EQ(g.day(day_of(at(0, 12))).activity_xp, balance::kActivityXpDailyCap);
+}
+
+// ------------------------------------------------------------------ vitamins, undo, settings
+
+TEST(next_vitamin_and_undo) {
+  Game g = fresh(at(0, 8));
+  g.st.vitamins.push_back({"Vitamin D", 8 * 60});
+  CHECK_EQ(g.next_vitamin(at(0, 8, 30)), 1);  // the earliest untaken dose
+  CHECK(g.vitamin_due(at(0, 8, 30)));
+  CHECK_EQ(g.take_next_vitamin(at(0, 8, 30)), 1);
+  CHECK(!g.vitamin_due(at(0, 8, 40)));
+  CHECK_EQ(g.take_next_vitamin(at(0, 8, 40)), 0);  // early taps count
+  CHECK_EQ(g.take_next_vitamin(at(0, 8, 41)), -1);
+  int coins = g.st.coins;
+  g.undo_vitamin(0, at(0, 8, 42));
+  CHECK_EQ(g.vitamins_taken(at(0, 9)), 1);
+  CHECK(g.st.coins < coins);
+}
+
+TEST(task_undo_and_next_task) {
+  Game g = fresh();
+  int d = day_of(at(0, 9));
+  int a = g.add_task("Call mum", d, 17 * 60);
+  int b = g.add_task("Buy cat food", -1, -1);
+  CHECK_EQ(g.next_task(at(0, 9))->id, a);  // timed tasks first
+  g.complete_task(a, at(0, 10));
+  CHECK_EQ(g.next_task(at(0, 10))->id, b);
+  g.undo_task(a, at(0, 10));
+  CHECK_EQ(g.day(d).tasks_done, 0);
+  CHECK_EQ(g.next_task(at(0, 10))->id, a);
+}
+
+TEST(settings_are_clamped) {
+  Game g = fresh();
+  g.set_water_goal(100);
+  CHECK_EQ(g.st.water_goal, balance::kWaterGoalMax);
+  g.set_activity_goal(1);
+  CHECK_EQ(g.st.activity_goal, balance::kActivityGoalMinSetting);
+  g.set_vitamin_minute(0, -15);
+  CHECK_EQ(g.st.vitamins[0].minute, 24 * 60 - 15);
+  g.set_brightness(9);
+  CHECK_EQ(g.st.settings.brightness, balance::kBrightnessLevels);
+  g.set_focus_minutes(10);
+  g.focus_start(at(0, 10));
+  CHECK_EQ(g.st.focus.end - g.st.focus.start, 10 * kMinute);
+}
+
+// ------------------------------------------------------------------ weight plan
+
+TEST(plan_starts_at_first_weigh_in) {
+  Game g = fresh(at(0, 8));
+  CHECK(!g.plan(at(0, 8)).active);
+  g.log_weight(100, at(0, 8));
+  PlanInfo p = g.plan(at(0, 8));
+  CHECK(p.active);
+  CHECK(std::fabs(p.pace - 0.5f) < 0.001f);
+  CHECK_EQ(p.goal_day, day_of(at(0, 8)) + 140);  // 10 kg at 0.5 kg/week = 20 weeks
+  CHECK(std::fabs(g.plan_kg_at(day_of(at(14, 8))) - 99.f) < 0.01f);
+}
+
+TEST(plan_target_date_is_capped_for_safety) {
+  Game g = fresh(at(0, 8));
+  g.log_weight(100, at(0, 8));
+  g.set_plan_mode(PlanMode::TargetDate, at(0, 8));
+  g.set_plan_target_day(day_of(at(0, 8)) + 28, at(0, 8));  // 10 kg in 4 weeks: too fast
+  PlanInfo p = g.plan(at(0, 8));
+  CHECK(p.capped);
+  CHECK(std::fabs(p.pace - 1.0f) < 0.001f);  // 1 % of 100 kg
+  g.set_plan_target_day(day_of(at(0, 8)) + 200, at(0, 8));
+  CHECK(!g.plan(at(0, 8)).capped);
+}
+
+TEST(plan_status_and_weekly_reward) {
+  Game g = fresh(at(0, 8));
+  g.log_weight(100, at(0, 8));
+  g.take_events();
+  for (int d = 1; d <= 6; d++) g.log_weight(99.0f, at(d, 8));  // well ahead of 0.5 kg/week
+  CHECK_EQ(g.plan(at(6, 9)).status, 1);
+  g.tick(at(7, 8));  // plan week 1 ends on day 6
+  CHECK(has_event(g.take_events(), EventType::PlanWeekMet));
+  PlanInfo p = g.plan(at(7, 9));
+  CHECK_EQ(p.weeks_total, 1);
+  CHECK_EQ(p.weeks_met, 1);
+  for (int d = 7; d <= 13; d++) g.log_weight(101.0f, at(d, 8));
+  CHECK_EQ(g.plan(at(13, 9)).status, -1);
+}
+
+// Weighing in once a week, exactly on the plan line, must count as on target: the 7-day
+// average only holds last week's weigh-in, so it is compared with the line at that date.
+TEST(plan_weekly_weigh_ins_on_the_line_are_met) {
+  Game g = fresh(at(0, 8));
+  g.log_weight(100, at(0, 8));
+  for (int w = 1; w <= 4; w++) {
+    g.log_weight(100.f - 0.5f * (float)w, at(7 * w, 8));
+    CHECK_EQ(g.plan(at(7 * w + 3, 9)).status, 0);
+  }
+  PlanInfo p = g.plan(at(28, 9));
+  CHECK_EQ(p.weeks_total, 4);
+  CHECK_EQ(p.weeks_met, 4);
+  // Daily weigh-ins on a fast plan: the average lags the line by days, still on track.
+  Game f = fresh(at(0, 8));
+  f.log_weight(100, at(0, 8));
+  f.set_plan_pace(1.0f, at(0, 9));
+  for (int d = 1; d <= 20; d++) f.log_weight(100.f - (float)d / 7.f, at(d, 8));
+  CHECK_EQ(f.plan(at(20, 9)).status, 0);
+  CHECK_EQ(f.plan(at(20, 9)).weeks_met, 2);
+}
+
+// ------------------------------------------------------------------ spoken tasks
+
+TEST(parse_spoken_tasks) {
+  ParsedTask a = parse_task("Call mum tomorrow at five");
+  CHECK(a.title == "Call mum");
+  CHECK_EQ(a.day_offset, 1);
+  CHECK_EQ(a.minute, 17 * 60);
+  ParsedTask b = parse_task("remind me to book the dentist at 9:30 tomorrow");
+  CHECK(b.title == "Book the dentist");
+  CHECK_EQ(b.minute, 9 * 60 + 30);
+  ParsedTask c = parse_task("Buy 5 apples");
+  CHECK(c.title == "Buy 5 apples");
+  CHECK_EQ(c.minute, -1);
+  CHECK_EQ(c.day_offset, -1);
+  ParsedTask d = parse_task("water the plants tonight at eight");
+  CHECK(d.title == "Water the plants");
+  CHECK_EQ(d.minute, 20 * 60);
+  CHECK_EQ(d.day_offset, 0);
+  ParsedTask e = parse_task("reply to emails at 3 pm");
+  CHECK_EQ(e.minute, 15 * 60);
+  CHECK(e.title == "Reply to emails");
+  ParsedTask f = parse_task("gym at seven thirty in the morning");
+  CHECK_EQ(f.minute, 7 * 60 + 30);
+  CHECK(f.title == "Gym");
+  ParsedTask h = parse_task("lunch with Sam at noon.");
+  CHECK_EQ(h.minute, 12 * 60);
+  CHECK(h.title == "Lunch with Sam");
 }
 
 // ------------------------------------------------------------------ save
@@ -311,6 +517,10 @@ TEST(save_round_trip) {
   g.add_task("Water the plants", day_of(at(0, 8)), 18 * 60);
   g.set_alarm(true, 6 * 60 + 45);
   g.pet(at(0, 19));
+  g.activity_start(2, at(0, 20));
+  g.activity_pause(at(0, 20, 10));
+  g.set_plan_mode(PlanMode::TargetDate, at(0, 20));
+  g.set_sound(false);
   std::string text = g.serialize();
   Game h;
   CHECK(h.deserialize(text));
@@ -319,8 +529,62 @@ TEST(save_round_trip) {
   CHECK(h.st.tasks[0].title == "Water the plants");
   CHECK(h.st.vitamins[0].name == "Multivitamin");
   CHECK_EQ(h.stats(at(0, 20)).hydration, g.stats(at(0, 20)).hydration);
+  CHECK(h.st.activity.active);
+  CHECK_EQ(h.activity_elapsed(at(0, 21)), 600);
+  CHECK(h.st.plan.mode == PlanMode::TargetDate);
+  CHECK(!h.st.settings.sound);
   CHECK(!h.deserialize("garbage"));
   CHECK(!h.deserialize("version 999\n"));
+}
+
+TEST(audio_mixer_tones_and_clips) {
+  hal::AudioMixer m(1000);
+  std::vector<int16_t> out(hal::kAudioRate);
+  CHECK(m.idle());
+
+  // A 10 ms tone is 220 samples of square wave, then silence.
+  m.add_tone(1000, 10);
+  CHECK(!m.idle());
+  m.fill(out.data(), 300);
+  CHECK_EQ(out[0], 1000);
+  CHECK_EQ(out[12], -1000);  // 11.025 samples per half cycle at 1 kHz
+  CHECK(m.idle());
+  CHECK_EQ(out[220], 0);
+
+  // A clip plays once at tone loudness (reference RMS 8192) and mixes over a tone.
+  const int16_t clip[] = {8192, -8192, 4096};
+  m.play_clip(clip, 3, false);
+  m.fill(out.data(), 4);
+  CHECK_EQ(out[0], 1000);
+  CHECK_EQ(out[1], -1000);
+  CHECK_EQ(out[2], 500);
+  CHECK_EQ(out[3], 0);
+  CHECK(m.idle());
+
+  // A rest is silence that still takes its time.
+  m.add_tone(0, 1);
+  m.fill(out.data(), 21);
+  CHECK_EQ(out[0], 0);
+  CHECK(!m.idle());
+  m.fill(out.data(), 1);
+  CHECK(m.idle());
+
+  // A looping clip repeats until stopped.
+  m.play_clip(clip, 3, true);
+  m.fill(out.data(), 7);
+  CHECK_EQ(out[3], 1000);
+  CHECK_EQ(out[6], 1000);
+  CHECK(!m.idle());
+  m.stop_clip();
+  CHECK(m.idle());
+
+  // The mix is clamped rather than wrapping around.
+  hal::AudioMixer loud(30000);
+  const int16_t peak[] = {32767};
+  loud.play_clip(peak, 1, false);
+  loud.add_tone(500, 100);
+  loud.fill(out.data(), 1);
+  CHECK_EQ(out[0], 32767);
 }
 
 int main() {

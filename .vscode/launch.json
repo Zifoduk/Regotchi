@@ -2,6 +2,26 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "Simulator (hot reload)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/tools/sim_watch.py",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Simulator (hot reload, new game)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/tools/sim_watch.py",
+      "args": ["--fresh"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
       "name": "Simulator",
       "type": "cppdbg",
       "request": "launch",

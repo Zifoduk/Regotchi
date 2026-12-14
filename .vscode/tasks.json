@@ -7,6 +7,13 @@
       "command": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build -j",
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "sim: hot reload",
+      "type": "shell",
+      "command": "python3 tools/sim_watch.py",
+      "problemMatcher": ["$gcc"],
+      "presentation": { "panel": "dedicated", "clear": true }
     }
   ]
 }

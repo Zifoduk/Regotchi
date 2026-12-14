@@ -20,6 +20,7 @@ add_library(pet_core STATIC
   src/core/time_util.cpp
   src/core/game.cpp
   src/core/save.cpp
+  src/core/task_parse.cpp
 )
 target_include_directories(pet_core PUBLIC src)
 target_compile_options(pet_core PRIVATE -Wall -Wextra)
@@ -59,14 +60,25 @@ if(BUILD_SIM)
   target_include_directories(sprites PUBLIC ${GEN_DIR})
   target_link_libraries(sprites PUBLIC lvgl)
 
+  # ---------------------------------------------------------------- sound clips
+  file(GLOB AUDIO_WAVS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/audio/*.wav)
+  add_custom_command(
+    OUTPUT ${GEN_DIR}/clips.c ${GEN_DIR}/clips.h
+    COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/wav2c.py --out ${GEN_DIR}
+    DEPENDS ${AUDIO_WAVS} ${CMAKE_SOURCE_DIR}/tools/wav2c.py
+    COMMENT "Converting sound clips")
+  add_library(clips STATIC ${GEN_DIR}/clips.c)
+  target_include_directories(clips PUBLIC ${GEN_DIR})
+
   # ---------------------------------------------------------------- app + UI
   add_library(pet_app STATIC
     src/app.cpp
     src/ui/ui.cpp
     src/ui/ui_home.cpp
     src/ui/ui_pages.cpp
+    src/ui/ui_overlays.cpp
   )
-  target_link_libraries(pet_app PUBLIC pet_core lvgl sprites)
+  target_link_libraries(pet_app PUBLIC pet_core lvgl sprites clips)
   target_compile_options(pet_app PRIVATE -Wall -Wextra)
 
   # ---------------------------------------------------------------- simulator
