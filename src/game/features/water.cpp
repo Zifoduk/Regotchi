@@ -58,4 +58,4 @@ void Game::tick_water(Time now) {
   emit(EventType::WaterDue, state.water_goal - today.glasses());
 }
 
-}  // namespace pet
+} // namespace pet

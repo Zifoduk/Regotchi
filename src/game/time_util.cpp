@@ -5,22 +5,34 @@
 namespace pet {
 
 // Division that rounds down, also for negative numbers (plain / rounds towards zero).
-static Time floor_div(Time a, Time b) { return (a >= 0) ? a / b : -((-a + b - 1) / b); }
+static Time floor_div(Time a, Time b) {
+  return (a >= 0) ? a / b : -((-a + b - 1) / b);
+}
 
-int day_of(Time t) { return (int)floor_div(t - balance::kDayStartHour * kHour, kDay); }
+int day_of(Time t) {
+  return (int)floor_div(t - balance::kDayStartHour * kHour, kDay);
+}
 
-int minute_of_day(Time t) { return (int)((t - floor_div(t, kDay) * kDay) / kMinute); }
+int minute_of_day(Time t) {
+  return (int)((t - floor_div(t, kDay) * kDay) / kMinute);
+}
 
 int day_minute(Time t) {
   return (int)((t - day_start(day_of(t))) / kMinute) + balance::kDayStartHour * 60;
 }
 
 // 1970-01-01 was a Thursday (weekday 3 with Monday = 0).
-int weekday_of_day(int day) { return (int)(((day + 3) % 7 + 7) % 7); }
+int weekday_of_day(int day) {
+  return (int)(((day + 3) % 7 + 7) % 7);
+}
 
-int week_of_day(int day) { return (int)floor_div(day + 3, 7); }
+int week_of_day(int day) {
+  return (int)floor_div(day + 3, 7);
+}
 
-Time day_start(int day) { return (Time)day * kDay + balance::kDayStartHour * kHour; }
+Time day_start(int day) {
+  return (Time)day * kDay + balance::kDayStartHour * kHour;
+}
 
 int wrap_minute(int minute) {
   const int kMinutesPerDay = 24 * 60;
@@ -55,4 +67,4 @@ void date_of(Time t, int& year, int& month, int& day) {
   year = (int)(yoe + era * 400 + (month <= 2));
 }
 
-}  // namespace pet
+} // namespace pet

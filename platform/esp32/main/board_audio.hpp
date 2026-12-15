@@ -11,4 +11,4 @@ void audio_clip(const int16_t* samples, size_t count, bool loop, int volume);
 void audio_clip_stop();
 void audio_set_volume(int percent);
 
-}  // namespace board
+} // namespace board

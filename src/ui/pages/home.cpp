@@ -28,37 +28,37 @@ static const int kClockDrift[][2] = {{0, 0}, {-28, 6}, {24, 12}, {-14, 18}, {30,
 
 // ============================================================ Widgets
 static lv_obj_t* s_tile;
-static lv_obj_t* s_full_face;  // everything hidden on the always-on face: rings, buttons, chip, status
-static lv_obj_t* s_rings[4];  // water, vitamins, activity, tasks
-static lv_obj_t* s_activity_chevrons; // chase along the activity ring while a session runs
+static lv_obj_t* s_full_face;          // everything hidden on the always-on face: rings, buttons, chip, status
+static lv_obj_t* s_rings[4];           // water, vitamins, activity, tasks
+static lv_obj_t* s_activity_chevrons;  // chase along the activity ring while a session runs
 static const float kChaseSpeed = 0.5f; // the activity ring's chevrons: half the usual speed
 static lv_obj_t* s_time;
 static lv_obj_t* s_date;
-static lv_obj_t* s_chip;          // "Next: Call mum 17:00" or the activity timer
-static lv_obj_t* s_chip_done;     // the tick beside a task chip: completes that task
+static lv_obj_t* s_chip;      // "Next: Call mum 17:00" or the activity timer
+static lv_obj_t* s_chip_done; // the tick beside a task chip: completes that task
 static lv_obj_t* s_cat;
-static lv_obj_t* s_icon;          // small icon next to the cat: Zz, thermometer, scale, glass...
-static lv_obj_t* s_away_text;     // shown instead of the cat during a focus expedition
-static lv_obj_t* s_status;        // "Kitten - Lv 1 - 3 coins >"
+static lv_obj_t* s_icon;      // small icon next to the cat: Zz, thermometer, scale, glass...
+static lv_obj_t* s_away_text; // shown instead of the cat during a focus expedition
+static lv_obj_t* s_status;    // "Kitten - Lv 1 - 3 coins >"
 static lv_obj_t* s_water_button;
 static lv_obj_t* s_water_text;
 static lv_obj_t* s_vitamin_button;
 static lv_obj_t* s_vitamin_text;
 
 // ============================================================ Page state
-static const char* s_icon_name = nullptr;    // which icon is showing (the scale and dumbbell are tappable)
-static const Page* s_chip_opens = nullptr;   // the page the chip opens
-static int s_chip_task_id = 0;               // the task the chip shows (0 = none)
+static const char* s_icon_name = nullptr;  // which icon is showing (the scale and dumbbell are tappable)
+static const Page* s_chip_opens = nullptr; // the page the chip opens
+static int s_chip_task_id = 0;             // the task the chip shows (0 = none)
 
 // A short "reaction" (a mood and icon) shown instead of the cat's resting mood.
 static const char* s_reaction_mood = nullptr;
 static const char* s_reaction_icon = nullptr;
 static uint32_t s_reaction_until = 0;
 
-static int s_clock_spot = 0;  // which kClockDrift spot the clock is at
+static int s_clock_spot = 0; // which kClockDrift spot the clock is at
 
 static bool s_hopping = false;
-static int s_breath = 0;  // 0 or kSpriteScale: the idle up-down "breathing"
+static int s_breath = 0; // 0 or kSpriteScale: the idle up-down "breathing"
 
 // ============================================================ Animations
 
@@ -68,7 +68,9 @@ static void react(const char* mood, const char* icon, uint32_t ms) {
   s_reaction_until = lv_tick_get() + ms;
 }
 
-static void set_y_offset(void* widget, int32_t y) { lv_obj_set_style_translate_y((lv_obj_t*)widget, y, 0); }
+static void set_y_offset(void* widget, int32_t y) {
+  lv_obj_set_style_translate_y((lv_obj_t*)widget, y, 0);
+}
 
 // The cat jumps up `height` pixels and falls back.
 static void hop(int height) {
@@ -79,7 +81,7 @@ static void hop(int height) {
   lv_anim_set_exec_cb(&a, set_y_offset);
   lv_anim_set_values(&a, 0, -height);
   lv_anim_set_duration(&a, 160);
-  lv_anim_set_reverse_duration(&a, 200);  // then back down
+  lv_anim_set_reverse_duration(&a, 200); // then back down
   lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
   lv_anim_set_completed_cb(&a, [](lv_anim_t*) { s_hopping = false; });
   lv_anim_start(&a);
@@ -190,7 +192,7 @@ static void create(lv_obj_t* tile) {
   s_cat = sprite(tile, "cat_idle_s0", kSpriteScale);
   lv_obj_align(s_cat, LV_ALIGN_CENTER, 0, 30);
   lv_obj_add_flag(s_cat, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_remove_flag(s_cat, LV_OBJ_FLAG_SCROLL_CHAIN);  // a stroke pets the cat instead of changing page
+  lv_obj_remove_flag(s_cat, LV_OBJ_FLAG_SCROLL_CHAIN); // a stroke pets the cat instead of changing page
   on_stroke(s_cat, 140, pet_the_cat);
   on_lv_event(s_cat, LV_EVENT_SHORT_CLICKED, [] {
     hop(16);
@@ -201,7 +203,7 @@ static void create(lv_obj_t* tile) {
   s_chip = button(s_full_face, "", colors::tasks, 220, 30);
   lv_obj_t* chip_text = button_label(s_chip);
   lv_obj_set_style_text_font(chip_text, &lv_font_montserrat_14, 0);
-  lv_label_set_long_mode(chip_text, LV_LABEL_LONG_MODE_DOTS);  // "..." if too long
+  lv_label_set_long_mode(chip_text, LV_LABEL_LONG_MODE_DOTS); // "..." if too long
   lv_obj_set_width(chip_text, 200);
   lv_obj_align(s_chip, LV_ALIGN_TOP_MID, 0, 124);
   on_click(s_chip, [] {
@@ -240,7 +242,7 @@ static void create(lv_obj_t* tile) {
   lv_obj_align(s_status, LV_ALIGN_BOTTOM_MID, 0, -40);
   on_click(s_status, [] { open_overlay(progress_overlay); });
 
-  lv_obj_move_foreground(s_full_face);  // the chip and buttons sit above the cat's (mostly empty) picture
+  lv_obj_move_foreground(s_full_face); // the chip and buttons sit above the cat's (mostly empty) picture
   lv_timer_create(breathe, 700, nullptr);
 }
 
@@ -248,20 +250,26 @@ static void create(lv_obj_t* tile) {
 
 static const char* mood_name(pet::Mood mood) {
   switch (mood) {
-    case pet::Mood::Happy: return "happy";
-    case pet::Mood::Active: return "active";
-    case pet::Mood::Sleep: return "sleep";
-    case pet::Mood::Sad: return "sad";
-    case pet::Mood::Sick: return "sick";
-    case pet::Mood::Thirsty:
-      return "thirsty";
-    case pet::Mood::Heavy:
-      return "heavy";
-    case pet::Mood::Unwell:
-      return "unwell";
-    case pet::Mood::Restless:
-      return "restless";
-    default: return "idle";
+  case pet::Mood::Happy:
+    return "happy";
+  case pet::Mood::Active:
+    return "active";
+  case pet::Mood::Sleep:
+    return "sleep";
+  case pet::Mood::Sad:
+    return "sad";
+  case pet::Mood::Sick:
+    return "sick";
+  case pet::Mood::Thirsty:
+    return "thirsty";
+  case pet::Mood::Heavy:
+    return "heavy";
+  case pet::Mood::Unwell:
+    return "unwell";
+  case pet::Mood::Restless:
+    return "restless";
+  default:
+    return "idle";
   }
 }
 
@@ -377,7 +385,7 @@ static void refresh_buttons() {
   set_flashing(s_vitamin_button, left.vitamin);
 
   int next = g.next_vitamin(t);
-  if (next < 0) {  // all taken
+  if (next < 0) { // all taken
     set_text(s_vitamin_text, LV_SYMBOL_OK);
     button_fill(s_vitamin_button, lv_color_mix(colors::vitamins, colors::panel, 70), colors::text);
   } else if (g.vitamin_due(t)) {
@@ -427,8 +435,10 @@ static void refresh_cat() {
   if (icon) {
     set_sprite(s_icon, icon);
     bool tappable = name == "icon_scale" || name == "icon_dumbbell"; // tap to go and weigh in, or to move
-    if (tappable) lv_obj_add_flag(s_icon, LV_OBJ_FLAG_CLICKABLE);
-    else lv_obj_remove_flag(s_icon, LV_OBJ_FLAG_CLICKABLE);
+    if (tappable)
+      lv_obj_add_flag(s_icon, LV_OBJ_FLAG_CLICKABLE);
+    else
+      lv_obj_remove_flag(s_icon, LV_OBJ_FLAG_CLICKABLE);
     show(s_icon, true);
   } else {
     show(s_icon, false);
@@ -453,32 +463,50 @@ static void refresh() {
 static void on_event(const pet::Event& event) {
   using pet::EventType;
   switch (event.type) {
-    case EventType::Drank: react("happy", "icon_glass", 2200); hop(12); break;
-    case EventType::PillTaken: react("happy", "icon_pill", 2200); hop(12); break;
-    case EventType::ActivityLogged: react("happy", "icon_sparkle", 3000); hop(20); break;
-    case EventType::TaskDone:
-      react("happy", "icon_check", kTaskDoneReactionMs);
-      hop(20);
-      spawn_heart();
-      break;
-    case EventType::WeightLogged: react("happy", "icon_scale", 2200); break;
-    case EventType::Played: react("happy", "icon_heart", 2000); hop(24); spawn_heart(); break;
-    // Big moments: sparkles and a big hop.
-    case EventType::LevelUp:
-    case EventType::QuestDone:
-    case EventType::PerfectDay:
-    case EventType::WeightMilestone:
-    case EventType::NewBestShape:
-    case EventType::StageChanged:
-    case EventType::PlanWeekMet:
-    case EventType::BossDefeated:
-    case EventType::FocusDone:
-      react("happy", "icon_sparkle", 3000);
-      hop(24);
-      break;
-    case EventType::FocusFailed:
-    case EventType::ActivityDiscarded: react("sad", nullptr, 2500); break;
-    default: break;
+  case EventType::Drank:
+    react("happy", "icon_glass", 2200);
+    hop(12);
+    break;
+  case EventType::PillTaken:
+    react("happy", "icon_pill", 2200);
+    hop(12);
+    break;
+  case EventType::ActivityLogged:
+    react("happy", "icon_sparkle", 3000);
+    hop(20);
+    break;
+  case EventType::TaskDone:
+    react("happy", "icon_check", kTaskDoneReactionMs);
+    hop(20);
+    spawn_heart();
+    break;
+  case EventType::WeightLogged:
+    react("happy", "icon_scale", 2200);
+    break;
+  case EventType::Played:
+    react("happy", "icon_heart", 2000);
+    hop(24);
+    spawn_heart();
+    break;
+  // Big moments: sparkles and a big hop.
+  case EventType::LevelUp:
+  case EventType::QuestDone:
+  case EventType::PerfectDay:
+  case EventType::WeightMilestone:
+  case EventType::NewBestShape:
+  case EventType::StageChanged:
+  case EventType::PlanWeekMet:
+  case EventType::BossDefeated:
+  case EventType::FocusDone:
+    react("happy", "icon_sparkle", 3000);
+    hop(24);
+    break;
+  case EventType::FocusFailed:
+  case EventType::ActivityDiscarded:
+    react("sad", nullptr, 2500);
+    break;
+  default:
+    break;
   }
 }
 
@@ -490,4 +518,4 @@ const Page home_page = {
     .background = "view_4",
 };
 
-}  // namespace ui
+} // namespace ui

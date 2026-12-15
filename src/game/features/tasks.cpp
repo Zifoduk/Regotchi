@@ -6,7 +6,7 @@
 
 namespace pet {
 
-static const int kNoTime = 99999;  // sorts tasks without a time after the ones with a time
+static const int kNoTime = 99999; // sorts tasks without a time after the ones with a time
 
 int Game::add_task(const std::string& title, int d, int due_minute) {
   Task task;
@@ -105,4 +105,4 @@ void Game::tick_tasks(Time now) {
   }
 }
 
-}  // namespace pet
+} // namespace pet

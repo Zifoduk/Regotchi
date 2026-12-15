@@ -12,7 +12,9 @@ const char* life_stage_name(LifeStage stage) {
   return kNames[(int)stage];
 }
 
-static int percent(float value) { return std::clamp((int)std::lround(value), 0, 100); }
+static int percent(float value) {
+  return std::clamp((int)std::lround(value), 0, 100);
+}
 
 // ------------------------------------------------------------ affection
 
@@ -32,7 +34,9 @@ void Game::play(Time now) {
   check_goals(now);
 }
 
-int Game::bond_level() const { return state.bond / balance::kBondPerLevel + 1; }
+int Game::bond_level() const {
+  return state.bond / balance::kBondPerLevel + 1;
+}
 
 // ------------------------------------------------------------ stats
 
@@ -134,4 +138,4 @@ LifeStage Game::life_stage(Time now) const {
   return LifeStage::Elder;
 }
 
-}  // namespace pet
+} // namespace pet

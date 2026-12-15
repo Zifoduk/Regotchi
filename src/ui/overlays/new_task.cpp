@@ -11,10 +11,10 @@ static const char* const kDayChoices[] = {"Today", "Tomorrow", "No date"};
 
 // ============================================================ Widgets
 static lv_obj_t* s_listen_view;
-static lv_obj_t* s_mic_text;      // "Hold to talk" / "Listening..."
+static lv_obj_t* s_mic_text; // "Hold to talk" / "Listening..."
 static lv_obj_t* s_review_view;
-static lv_obj_t* s_heard;         // what the microphone heard
-static lv_obj_t* s_title;         // the task title that will be saved
+static lv_obj_t* s_heard; // what the microphone heard
+static lv_obj_t* s_title; // the task title that will be saved
 static lv_obj_t* s_day_button;
 static lv_obj_t* s_time_button;
 
@@ -22,7 +22,7 @@ static lv_obj_t* s_time_button;
 static bool s_recording = false;
 static std::string s_transcript;
 static pet::ParsedTask s_task;
-static int s_day_choice = 0;  // index into kDayChoices
+static int s_day_choice = 0; // index into kDayChoices
 
 static void show_listening(bool listening) {
   show(s_listen_view, listening);
@@ -36,7 +36,7 @@ static void start_recording() {
 }
 
 static void stop_recording() {
-  if (!s_recording) return;  // RELEASED and PRESS_LOST can both arrive
+  if (!s_recording) return; // RELEASED and PRESS_LOST can both arrive
   s_recording = false;
   std::string text;
   if (!hw().speech_end(text) || text.empty()) {
@@ -46,9 +46,12 @@ static void stop_recording() {
   s_transcript = text;
   s_task = pet::parse_task(text);
   if (s_task.title.empty()) s_task.title = text;
-  if (s_task.day_offset == 1) s_day_choice = 1;                               // tomorrow
-  else if (s_task.day_offset == 0 || s_task.minute >= 0) s_day_choice = 0;    // today
-  else s_day_choice = 2;                                                     // no date
+  if (s_task.day_offset == 1)
+    s_day_choice = 1; // tomorrow
+  else if (s_task.day_offset == 0 || s_task.minute >= 0)
+    s_day_choice = 0; // today
+  else
+    s_day_choice = 2; // no date
   show_listening(false);
 }
 
@@ -80,10 +83,10 @@ static lv_obj_t* mic_icon(lv_obj_t* parent, lv_color_t color) {
     lv_obj_align(r, LV_ALIGN_TOP_MID, x, y);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
   };
-  rectangle(18, 32, 0, 0, 9);   // capsule
-  rectangle(4, 9, 0, 42, 0);    // stem
-  rectangle(20, 4, 0, 50, 2);   // base
-  lv_obj_t* cradle = lv_arc_create(box);  // the U shape round the capsule
+  rectangle(18, 32, 0, 0, 9);            // capsule
+  rectangle(4, 9, 0, 42, 0);             // stem
+  rectangle(20, 4, 0, 50, 2);            // base
+  lv_obj_t* cradle = lv_arc_create(box); // the U shape round the capsule
   lv_obj_set_size(cradle, 34, 34);
   lv_obj_align(cradle, LV_ALIGN_TOP_MID, 0, 10);
   lv_arc_set_bg_angles(cradle, 0, 180);
@@ -105,14 +108,14 @@ static void create_listen_view(lv_obj_t* layer) {
   lv_obj_set_style_bg_color(mic, colors::alert, LV_STATE_PRESSED);
   lv_obj_set_style_shadow_width(mic, 0, 0);
   lv_obj_align(mic, LV_ALIGN_CENTER, 0, -10);
-  lv_obj_remove_flag(mic, LV_OBJ_FLAG_SCROLL_CHAIN);  // a long hold must not turn into a swipe
+  lv_obj_remove_flag(mic, LV_OBJ_FLAG_SCROLL_CHAIN); // a long hold must not turn into a swipe
   lv_obj_t* icon = mic_icon(mic, colors::ink);
   lv_obj_align(icon, LV_ALIGN_CENTER, 0, -18);
   s_mic_text = label(mic, &lv_font_montserrat_16, colors::ink, "Hold to talk");
   lv_obj_align(s_mic_text, LV_ALIGN_CENTER, 0, 34);
   on_lv_event(mic, LV_EVENT_PRESSED, start_recording);
   on_lv_event(mic, LV_EVENT_RELEASED, stop_recording);
-  on_lv_event(mic, LV_EVENT_PRESS_LOST, stop_recording);  // finger slid off the button
+  on_lv_event(mic, LV_EVENT_PRESS_LOST, stop_recording); // finger slid off the button
 
   lv_obj_t* example = label(s_listen_view, &lv_font_montserrat_14, colors::dim, "e.g. \"Call mum tomorrow at five\"");
   lv_obj_align(example, LV_ALIGN_CENTER, 0, 96);
@@ -131,10 +134,10 @@ static void create_review_view(lv_obj_t* layer) {
 
   s_day_button = button(s_review_view, "", colors::tasks, 150, 44);
   lv_obj_align(s_day_button, LV_ALIGN_CENTER, -80, 24);
-  on_click(s_day_button, [] { s_day_choice = (s_day_choice + 1) % 3; });  // Today -> Tomorrow -> No date
+  on_click(s_day_button, [] { s_day_choice = (s_day_choice + 1) % 3; }); // Today -> Tomorrow -> No date
   s_time_button = button(s_review_view, "", colors::tasks, 150, 44);
   lv_obj_align(s_time_button, LV_ALIGN_CENTER, 80, 24);
-  on_click(s_time_button, [] { s_task.minute = -1; });  // a tap clears the time; say it again to set one
+  on_click(s_time_button, [] { s_task.minute = -1; }); // a tap clears the time; say it again to set one
 
   lv_obj_t* retry = button(s_review_view, LV_SYMBOL_REFRESH " Retry", colors::tasks, 140, 52);
   lv_obj_align(retry, LV_ALIGN_CENTER, -76, 96);
@@ -189,4 +192,4 @@ const Overlay new_task_overlay = {
     .on_close = on_close,
 };
 
-}  // namespace ui
+} // namespace ui

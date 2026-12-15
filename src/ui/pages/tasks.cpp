@@ -16,14 +16,14 @@ enum Group { kDone, kLate, kToDo, kGroups };
 static const char* const kGroupNames[kGroups] = {"Done", "Late", "To do"};
 
 // ============================================================ Widgets
-static lv_obj_t* s_summary;            // "1 of 3 done - streak 2"
-static lv_obj_t* s_empty;              // shown when there are no tasks
-static lv_obj_t* s_list;               // the scrolling list: headings and rows
-static lv_obj_t* s_headings[kGroups];  // "Done", "Late", "To do", each with a line under it
-static lv_obj_t* s_rows[kRows];        // one button per task
-static lv_obj_t* s_more;               // "v 2 more" at the bottom of the list
-static lv_obj_t* s_up;                 // a small "^" at the top of the list
-static int s_row_task_id[kRows];       // which task each row shows (0 = none)
+static lv_obj_t* s_summary;           // "1 of 3 done - streak 2"
+static lv_obj_t* s_empty;             // shown when there are no tasks
+static lv_obj_t* s_list;              // the scrolling list: headings and rows
+static lv_obj_t* s_headings[kGroups]; // "Done", "Late", "To do", each with a line under it
+static lv_obj_t* s_rows[kRows];       // one button per task
+static lv_obj_t* s_more;              // "v 2 more" at the bottom of the list
+static lv_obj_t* s_up;                // a small "^" at the top of the list
+static int s_row_task_id[kRows];      // which task each row shows (0 = none)
 
 // ============================================================ Page state
 static int s_seen_next_task_id = 0; // game().state.next_task_id last refresh: a change means a task was added
@@ -207,4 +207,4 @@ const Page tasks_page = {
     .background = "view_3",
 };
 
-}  // namespace ui
+} // namespace ui

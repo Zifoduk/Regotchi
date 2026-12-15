@@ -14,4 +14,4 @@ pet::Time clock_now();
 // Sets the RTC and the running clock.
 bool clock_set(pet::Time t);
 
-}  // namespace board
+} // namespace board

@@ -9,7 +9,7 @@ void Game::take_vitamin(int index, Time now) {
   if (index < 0 || index >= (int)state.vitamins.size()) return;
   int d = day_of(now);
   DayLog& today = edit_day(d);
-  if (today.took_vitamin(index)) return;  // already taken today
+  if (today.took_vitamin(index)) return; // already taken today
   today.vit_minutes[index] = day_minute(now);
   give_reward(d, balance::kRewardVitamin);
   emit(EventType::PillTaken, index, state.vitamins[index].name);
@@ -76,4 +76,4 @@ void Game::tick_vitamins(Time now) {
   }
 }
 
-}  // namespace pet
+} // namespace pet

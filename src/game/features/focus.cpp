@@ -40,4 +40,4 @@ void Game::tick_focus(Time now) {
   emit(EventType::FocusDone, balance::kRewardFocus.coins);
 }
 
-}  // namespace pet
+} // namespace pet

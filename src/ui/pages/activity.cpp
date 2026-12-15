@@ -11,7 +11,6 @@ namespace ui {
 
 static const int kTypeButtons = 4;
 
-
 // ============================================================ Widgets
 static lv_obj_t* s_ring; // today's minutes against the goal
 

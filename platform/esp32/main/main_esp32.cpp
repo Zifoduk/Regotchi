@@ -47,7 +47,7 @@ class BoardPlatform : public hal::Platform {
   pet::Time local_time() override { return board::clock_now(); }
 
   void set_brightness(uint8_t level) override {
-    int percent = (level * 100 + 254) / 255;  // round up so a dim level never becomes 0 (off)
+    int percent = (level * 100 + 254) / 255; // round up so a dim level never becomes 0 (off)
     bsp_display_brightness_set(percent);
   }
 
@@ -81,8 +81,10 @@ class BoardPlatform : public hal::Platform {
       ok = nvs_get_blob(h, kNvsKey, out.data(), &len) == ESP_OK;
     }
     nvs_close(h);
-    if (ok) ESP_LOGI(TAG, "loaded save (%u bytes)", (unsigned)len);
-    else ESP_LOGI(TAG, "no save found");
+    if (ok)
+      ESP_LOGI(TAG, "loaded save (%u bytes)", (unsigned)len);
+    else
+      ESP_LOGI(TAG, "no save found");
     return ok;
   }
 
@@ -100,17 +102,22 @@ BoardPlatform g_platform;
 
 // ------------------------------------------------------------------ motion
 
-struct MotionEvent { hal::Motion m; uint32_t at_ms; };
+struct MotionEvent {
+  hal::Motion m;
+  uint32_t at_ms;
+};
 QueueHandle_t g_motion_queue;
 
-uint32_t now_ms() { return (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS); }
+uint32_t now_ms() {
+  return (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+}
 
-void on_motion(hal::Motion m) {  // IMU task
+void on_motion(hal::Motion m) { // IMU task
   MotionEvent e{m, now_ms()};
   xQueueSend(g_motion_queue, &e, 0);
 }
 
-void handle_motion() {  // main loop, LVGL locked
+void handle_motion() { // main loop, LVGL locked
   MotionEvent e;
   while (xQueueReceive(g_motion_queue, &e, 0) == pdTRUE) app_on_motion(e.m);
 }
@@ -129,7 +136,9 @@ struct Perf {
 void perf_event(lv_event_t* e) {
   int64_t t = esp_timer_get_time();
   switch (lv_event_get_code(e)) {
-  case LV_EVENT_RENDER_START: g_perf.frame_start = t; break;
+  case LV_EVENT_RENDER_START:
+    g_perf.frame_start = t;
+    break;
   case LV_EVENT_RENDER_READY: {
     int64_t d = t - g_perf.frame_start;
     g_perf.frames++;
@@ -142,9 +151,14 @@ void perf_event(lv_event_t* e) {
     g_perf.pixels += (uint32_t)lv_area_get_size(a);
     break;
   }
-  case LV_EVENT_FLUSH_WAIT_START: g_perf.wait_start = t; break;
-  case LV_EVENT_FLUSH_WAIT_FINISH: g_perf.wait_us += t - g_perf.wait_start; break;
-  default: break;
+  case LV_EVENT_FLUSH_WAIT_START:
+    g_perf.wait_start = t;
+    break;
+  case LV_EVENT_FLUSH_WAIT_FINISH:
+    g_perf.wait_us += t - g_perf.wait_start;
+    break;
+  default:
+    break;
   }
 }
 
@@ -158,7 +172,7 @@ void perf_reset() {
   g_perf.window_start = esp_timer_get_time();
 }
 
-void perf_report() {  // main loop, LVGL locked
+void perf_report() { // main loop, LVGL locked
   if (!g_perf.on) return;
   int64_t t = esp_timer_get_time();
   if (t - g_perf.window_start < 1000000) return;
@@ -188,7 +202,9 @@ void swipe(int dx, int dy) {
 
 // ------------------------------------------------------------------ USB console
 
-struct Command { char text[64]; };
+struct Command {
+  char text[64];
+};
 QueueHandle_t g_command_queue;
 
 void console_task(void*) {
@@ -214,7 +230,7 @@ void console_start() {
     ESP_LOGW(TAG, "USB console input unavailable");
     return;
   }
-  usb_serial_jtag_vfs_use_driver();  // printf goes through the same driver
+  usb_serial_jtag_vfs_use_driver(); // printf goes through the same driver
   g_command_queue = xQueueCreate(4, sizeof(Command));
   xTaskCreate(console_task, "console", 3072, nullptr, 3, nullptr);
 }
@@ -225,7 +241,7 @@ void print_help() {
       "vol N | mem | perf | swipe left|right|up|down\n");
 }
 
-void run_command(const char* s) {  // main loop, LVGL locked
+void run_command(const char* s) { // main loop, LVGL locked
   int y, mo, d, h, mi, sec = 0, v;
   if (std::sscanf(s, "time %d-%d-%d %d:%d:%d", &y, &mo, &d, &h, &mi, &sec) >= 5) {
     board::clock_set(pet::make_time(y, mo, d, h, mi) + sec);
@@ -253,7 +269,7 @@ void run_command(const char* s) {  // main loop, LVGL locked
     perf_reset();
     g_perf.on = !was_on;
   } else if (!std::strcmp(s, "swipe left")) {
-    swipe(1, 0);  // finger moves left: the page to the right comes in
+    swipe(1, 0); // finger moves left: the page to the right comes in
   } else if (!std::strcmp(s, "swipe right")) {
     swipe(-1, 0);
   } else if (!std::strcmp(s, "swipe up")) {
@@ -297,7 +313,7 @@ void init_nvs() {
   ESP_ERROR_CHECK(err);
 }
 
-}  // namespace
+} // namespace
 
 extern "C" void app_main(void) {
   init_nvs();
@@ -309,7 +325,7 @@ extern "C" void app_main(void) {
     return;
   }
   board::audio_init();
-  board::wifi_start();  // after the display, so the panel gets its internal RAM first
+  board::wifi_start(); // after the display, so the panel gets its internal RAM first
 
   bsp_display_lock(-1);
   app_init(g_platform);
@@ -321,7 +337,7 @@ extern "C" void app_main(void) {
 
   for (;;) {
     bsp_display_lock(-1);
-    app_update();  // not app_loop(): the board package's LVGL task already runs LVGL (and draws)
+    app_update(); // not app_loop(): the board package's LVGL task already runs LVGL (and draws)
     handle_motion();
     handle_commands();
     handle_time();

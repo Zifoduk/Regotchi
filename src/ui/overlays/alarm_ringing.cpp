@@ -18,7 +18,7 @@ static void create(lv_obj_t* layer) {
   s_cat = sprite(layer, "cat_sleep_s0", kSpriteScale);
   lv_obj_align(s_cat, LV_ALIGN_CENTER, 0, 10);
   lv_obj_add_flag(s_cat, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_remove_flag(s_cat, LV_OBJ_FLAG_SCROLL_CHAIN);  // keep the stroke on the cat
+  lv_obj_remove_flag(s_cat, LV_OBJ_FLAG_SCROLL_CHAIN); // keep the stroke on the cat
   on_stroke(s_cat, 200, [] {
     if (!game().state.alarm.ringing) return;
     game().alarm_dismiss(now());
@@ -43,7 +43,9 @@ static void refresh() {
   set_sprite(s_cat, cat_sprite("sleep", game().state.shown_stage));
 }
 
-static bool alarm_is_ringing() { return game().state.alarm.ringing; }
+static bool alarm_is_ringing() {
+  return game().state.alarm.ringing;
+}
 
 const Overlay alarm_ringing_overlay = {
     .name = "Alarm ringing",
@@ -52,4 +54,4 @@ const Overlay alarm_ringing_overlay = {
     .show_when = alarm_is_ringing,
 };
 
-}  // namespace ui
+} // namespace ui

@@ -12,17 +12,19 @@ static const uint32_t kShowWithUndoMs = 4000;
 
 struct Message {
   std::string text;
-  std::function<void()> undo;  // empty if there is no Undo button
+  std::function<void()> undo; // empty if there is no Undo button
 };
 
-static lv_obj_t* s_toast = nullptr;        // the pink pill
+static lv_obj_t* s_toast = nullptr; // the pink pill
 static lv_obj_t* s_text = nullptr;
 static lv_obj_t* s_undo_button = nullptr;
-static std::deque<Message> s_waiting;      // messages not shown yet
-static std::function<void()> s_undo;       // what Undo does for the message on screen
-static uint32_t s_hide_at = 0;             // when the message on screen goes away
+static std::deque<Message> s_waiting; // messages not shown yet
+static std::function<void()> s_undo;  // what Undo does for the message on screen
+static uint32_t s_hide_at = 0;        // when the message on screen goes away
 
-static bool on_screen() { return !lv_obj_has_flag(s_toast, LV_OBJ_FLAG_HIDDEN); }
+static bool on_screen() {
+  return !lv_obj_has_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
+}
 
 static void show_next() {
   if (s_waiting.empty()) {
@@ -48,13 +50,17 @@ static void add(Message message) {
   if (!on_screen() || s_hide_at == 0) show_next();
 }
 
-void toast(const std::string& text) { add({text, nullptr}); }
-void toast_undo(const std::string& text, std::function<void()> undo) { add({text, std::move(undo)}); }
+void toast(const std::string& text) {
+  add({text, nullptr});
+}
+void toast_undo(const std::string& text, std::function<void()> undo) {
+  add({text, std::move(undo)});
+}
 
 void toast_init() {
   s_toast = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(s_toast);
-  lv_obj_set_size(s_toast, LV_SIZE_CONTENT, LV_SIZE_CONTENT);  // as big as the text
+  lv_obj_set_size(s_toast, LV_SIZE_CONTENT, LV_SIZE_CONTENT); // as big as the text
   lv_obj_set_style_max_width(s_toast, 320, 0);
   lv_obj_set_style_bg_color(s_toast, colors::pink, 0);
   lv_obj_set_style_bg_opa(s_toast, LV_OPA_COVER, 0);
@@ -62,9 +68,9 @@ void toast_init() {
   lv_obj_set_style_pad_hor(s_toast, 16, 0);
   lv_obj_set_style_pad_ver(s_toast, 8, 0);
   lv_obj_set_style_pad_column(s_toast, 10, 0);
-  lv_obj_set_flex_flow(s_toast, LV_FLEX_FLOW_ROW);  // text and Undo button side by side
+  lv_obj_set_flex_flow(s_toast, LV_FLEX_FLOW_ROW); // text and Undo button side by side
   lv_obj_set_flex_align(s_toast, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_align(s_toast, LV_ALIGN_TOP_MID, 0, 40);  // over the clock/title, never over the cat
+  lv_obj_align(s_toast, LV_ALIGN_TOP_MID, 0, 40); // over the clock/title, never over the cat
 
   s_text = label(s_toast, &lv_font_montserrat_16, colors::ink);
   lv_label_set_long_mode(s_text, LV_LABEL_LONG_MODE_WRAP);
@@ -87,9 +93,11 @@ void toast_init() {
   show(s_toast, false);
 
   // Ten times a second: hide the message when its time is up.
-  lv_timer_create([](lv_timer_t*) {
-    if (on_screen() && lv_tick_get() >= s_hide_at) show_next();
-  }, 100, nullptr);
+  lv_timer_create(
+      [](lv_timer_t*) {
+        if (on_screen() && lv_tick_get() >= s_hide_at) show_next();
+      },
+      100, nullptr);
 }
 
-}  // namespace ui
+} // namespace ui

@@ -11,12 +11,14 @@ const int kActivityTypeCount = sizeof(kActivityTypes) / sizeof(kActivityTypes[0]
 
 static const int kMaxSeconds = balance::kActivityMaxMinutes * 60;
 
-bool Game::activity_running() const { return state.activity.active && state.activity.paused_at == 0; }
+bool Game::activity_running() const {
+  return state.activity.active && state.activity.paused_at == 0;
+}
 
 int Game::activity_elapsed(Time now) const {
   const ActivitySession& session = state.activity;
   if (!session.active) return 0;
-  Time end = session.paused_at != 0 ? session.paused_at : now;  // while paused, the clock stands still
+  Time end = session.paused_at != 0 ? session.paused_at : now; // while paused, the clock stands still
   Time seconds = end - session.start - session.paused_total;
   return (int)std::clamp<Time>(seconds, 0, kMaxSeconds);
 }
@@ -40,7 +42,7 @@ void Game::activity_pause(Time now) {
 void Game::activity_resume(Time now) {
   ActivitySession& session = state.activity;
   if (!session.active || session.paused_at == 0) return;
-  if (activity_elapsed(now) >= kMaxSeconds) return;  // at the cap: the user has to finish instead
+  if (activity_elapsed(now) >= kMaxSeconds) return; // at the cap: the user has to finish instead
   session.paused_total += now - session.paused_at;
   session.paused_at = 0;
   emit(EventType::ActivityResumed);
@@ -48,7 +50,7 @@ void Game::activity_resume(Time now) {
 
 int Game::activity_finish(Time now) {
   if (!state.activity.active) return 0;
-  const ActivitySession session = state.activity;  // a copy: we clear the real one next
+  const ActivitySession session = state.activity; // a copy: we clear the real one next
   int minutes = activity_elapsed(now) / 60;
   state.activity = ActivitySession{};
   if (minutes < balance::kActivityMinMinutes) {
@@ -56,7 +58,7 @@ int Game::activity_finish(Time now) {
     return 0;
   }
 
-  int d = day_of(session.start);  // a session counts for the day it started
+  int d = day_of(session.start); // a session counts for the day it started
   DayLog& log = edit_day(d);
   log.active_minutes += minutes;
   log.activities++;
@@ -113,11 +115,11 @@ void Game::tick_activity(Time now) {
   if (!session.active) return;
   bool paused = session.paused_at != 0;
   if (paused && now - session.paused_at >= balance::kActivityAutoFinishPausedMin * kMinute) {
-    activity_finish(now);  // paused and forgotten: keep what was done
+    activity_finish(now); // paused and forgotten: keep what was done
   } else if (!paused && activity_elapsed(now) >= kMaxSeconds) {
-    session.paused_at = now;  // running for hours: pause it and let the user decide
+    session.paused_at = now; // running for hours: pause it and let the user decide
     emit(EventType::ActivityCapped, balance::kActivityMaxMinutes);
   }
 }
 
-}  // namespace pet
+} // namespace pet

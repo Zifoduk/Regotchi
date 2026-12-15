@@ -15,8 +15,8 @@ struct Word {
   bool used = false; // consumed as part of a day or time
 };
 
-const char* const kNumbers[] = {"zero", "one", "two",   "three",  "four", "five",  "six",
-                                "seven", "eight", "nine", "ten", "eleven", "twelve"};
+const char* const kNumbers[] = {"zero",  "one",   "two",  "three", "four",   "five",  "six",
+                                "seven", "eight", "nine", "ten",   "eleven", "twelve"};
 
 int number_word(const std::string& w) {
   for (int i = 0; i <= 12; i++)
@@ -62,7 +62,7 @@ bool read_clock(const std::string& w, int& hour, int& minute, int& ampm) {
   return hour <= 23 && minute <= 59;
 }
 
-}  // namespace
+} // namespace
 
 ParsedTask parse_task(const std::string& text) {
   std::vector<Word> words;
@@ -78,16 +78,41 @@ ParsedTask parse_task(const std::string& text) {
   }
 
   ParsedTask out;
-  int hour = -1, minute = 0, ampm = 0;  // ampm: 0 unknown, 1 am, 2 pm
+  int hour = -1, minute = 0, ampm = 0; // ampm: 0 unknown, 1 am, 2 pm
   bool tonight = false;
   const size_t n = words.size();
   for (size_t i = 0; i < n; i++) {
     Word& w = words[i];
-    if (w.low == "today") { out.day_offset = 0; w.used = true; continue; }
-    if (w.low == "tonight") { out.day_offset = 0; tonight = true; w.used = true; continue; }
-    if (w.low == "tomorrow") { out.day_offset = 1; w.used = true; continue; }
-    if (w.low == "noon" || w.low == "midday") { hour = 12; minute = 0; ampm = 2; w.used = true; continue; }
-    if (w.low == "midnight") { hour = 0; minute = 0; ampm = 1; w.used = true; continue; }
+    if (w.low == "today") {
+      out.day_offset = 0;
+      w.used = true;
+      continue;
+    }
+    if (w.low == "tonight") {
+      out.day_offset = 0;
+      tonight = true;
+      w.used = true;
+      continue;
+    }
+    if (w.low == "tomorrow") {
+      out.day_offset = 1;
+      w.used = true;
+      continue;
+    }
+    if (w.low == "noon" || w.low == "midday") {
+      hour = 12;
+      minute = 0;
+      ampm = 2;
+      w.used = true;
+      continue;
+    }
+    if (w.low == "midnight") {
+      hour = 0;
+      minute = 0;
+      ampm = 1;
+      w.used = true;
+      continue;
+    }
     if ((w.low == "am" || w.low == "pm" || w.low == "a.m" || w.low == "p.m") && hour >= 0) {
       ampm = w.low[0] == 'p' ? 2 : 1;
       w.used = true;
@@ -112,7 +137,7 @@ ParsedTask parse_task(const std::string& text) {
       if (ap) ampm = ap;
       w.used = t.used = true;
       size_t next = (after_at ? i + 1 : i) + 1;
-      if (next < n && minute_word(words[next].low) >= 0) {  // "five thirty", "five o'clock"
+      if (next < n && minute_word(words[next].low) >= 0) { // "five thirty", "five o'clock"
         minute = minute_word(words[next].low);
         words[next].used = true;
       }
@@ -121,16 +146,19 @@ ParsedTask parse_task(const std::string& text) {
   }
 
   if (hour >= 0) {
-    if (ampm == 2 && hour < 12) hour += 12;
-    else if (ampm == 1 && hour == 12) hour = 0;
-    else if (ampm == 0 && (tonight ? hour < 12 : hour >= 1 && hour <= 6)) hour += 12;
+    if (ampm == 2 && hour < 12)
+      hour += 12;
+    else if (ampm == 1 && hour == 12)
+      hour = 0;
+    else if (ampm == 0 && (tonight ? hour < 12 : hour >= 1 && hour <= 6))
+      hour += 12;
     out.minute = hour * 60 + minute;
     if (out.day_offset < 0) out.day_offset = 0;
   }
 
   // Drop filler at the start and dangling prepositions at the end.
   static const char* const kLeads[][3] = {{"remind", "me", "to"}, {"i", "need", "to"}, {"i", "have", "to"},
-                                          {"i", "must", ""}, {"add", "", ""}, {"to", "", ""}};
+                                          {"i", "must", ""},      {"add", "", ""},     {"to", "", ""}};
   std::vector<Word*> rest;
   for (Word& w : words)
     if (!w.used) rest.push_back(&w);
@@ -150,4 +178,4 @@ ParsedTask parse_task(const std::string& text) {
   return out;
 }
 
-}  // namespace pet
+} // namespace pet

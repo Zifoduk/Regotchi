@@ -7,17 +7,17 @@
 namespace ui {
 
 // ============================================================ Widgets
-static lv_obj_t* s_value;   // "70.2"
-static lv_obj_t* s_banner;  // "Weigh-in due!" / "Logged today"
-static lv_obj_t* s_info;    // 7-day average, kg lost, goal, body stage
+static lv_obj_t* s_value;  // "70.2"
+static lv_obj_t* s_banner; // "Weigh-in due!" / "Logged today"
+static lv_obj_t* s_info;   // 7-day average, kg lost, goal, body stage
 
 // ============================================================ Page state
-static float s_kg = 0;           // the weight on screen
-static bool s_changed = false;   // the user has pressed - or + since the last weigh-in
+static float s_kg = 0;         // the weight on screen
+static bool s_changed = false; // the user has pressed - or + since the last weigh-in
 
 static void step(int tenths) {
   if (s_kg <= 0) s_kg = 70.f;
-  s_kg = std::round((s_kg + tenths * 0.1f) * 10.f) / 10.f;  // keep it to one decimal place
+  s_kg = std::round((s_kg + tenths * 0.1f) * 10.f) / 10.f; // keep it to one decimal place
   s_changed = true;
 }
 
@@ -58,7 +58,7 @@ static void refresh() {
   pet::Game& g = game();
   pet::Time t = now();
   pet::WeightInfo w = g.weight(t);
-  if (!s_changed) s_kg = w.has_data ? w.latest : 70.f;  // start from the last weigh-in
+  if (!s_changed) s_kg = w.has_data ? w.latest : 70.f; // start from the last weigh-in
   set_text(s_value, "%.1f", s_kg);
 
   if (!w.has_data) {
@@ -71,8 +71,10 @@ static void refresh() {
     set_text(s_banner, "Weigh-in due! (%d days)", w.days_since);
   } else {
     set_text_color(s_banner, colors::vitamins);
-    if (g.day(pet::day_of(t)).weighed) set_text(s_banner, LV_SYMBOL_OK " Logged today");
-    else set_text(s_banner, "Next weigh-in in %d days", pet::balance::kWeighInIntervalDays - w.days_since);
+    if (g.day(pet::day_of(t)).weighed)
+      set_text(s_banner, LV_SYMBOL_OK " Logged today");
+    else
+      set_text(s_banner, "Next weigh-in in %d days", pet::balance::kWeighInIntervalDays - w.days_since);
   }
   set_text(s_info, "7-day avg %.1f kg  -  lost %.1f kg\nGoal %.1f kg  -  body stage %d / %d", w.avg7, w.lost, w.goal,
            w.shown_stage + 1, pet::balance::kBodyStages);
@@ -85,4 +87,4 @@ const Page weigh_in_page = {
     .background = "view_1",
 };
 
-}  // namespace ui
+} // namespace ui

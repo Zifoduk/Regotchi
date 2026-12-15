@@ -10,7 +10,7 @@
 #include <memory>
 
 #include "game/time_util.hpp"
-#include "sprites.h" // generated from assets/sprites/ by tools/png2c.py
+#include "sprites.h"                                // generated from assets/sprites/ by tools/png2c.py
 #include "src/misc/cache/instance/lv_image_cache.h" // lv_image_cache_drop(), not in lvgl.h
 #include "ui/page.hpp"
 
@@ -219,16 +219,16 @@ static void ring_draw_begin(lv_event_t* e) {
   lv_obj_get_coords(arc, &coords);
   int32_t cx = (coords.x1 + coords.x2) / 2, cy = (coords.y1 + coords.y2) / 2;
   int32_t pad = lv_obj_get_style_pad_left(arc, LV_PART_MAIN);
-  int32_t width = LV_MAX(lv_obj_get_style_arc_width(arc, LV_PART_MAIN),
-                         lv_obj_get_style_arc_width(arc, LV_PART_INDICATOR));
+  int32_t width =
+      LV_MAX(lv_obj_get_style_arc_width(arc, LV_PART_MAIN), lv_obj_get_style_arc_width(arc, LV_PART_INDICATOR));
   int32_t outer = LV_MIN(lv_area_get_width(&coords), lv_area_get_height(&coords)) / 2 - pad;
   int32_t rotation = lv_arc_get_rotation(arc);
   lv_area_t box = sweep_box(cx, cy, LV_MAX(outer - width, 0), outer, lv_arc_get_bg_angle_start(arc) + rotation,
                             lv_arc_get_bg_angle_end(arc) + rotation);
   lv_area_increase(&box, width / 2 + 2, width / 2 + 2); // the rounded ends stick out half a width
   s_saved_clip = layer->_clip_area;
-  lv_area_t clip = {LV_MAX(box.x1, s_saved_clip.x1), LV_MAX(box.y1, s_saved_clip.y1),
-                    LV_MIN(box.x2, s_saved_clip.x2), LV_MIN(box.y2, s_saved_clip.y2)};
+  lv_area_t clip = {LV_MAX(box.x1, s_saved_clip.x1), LV_MAX(box.y1, s_saved_clip.y1), LV_MIN(box.x2, s_saved_clip.x2),
+                    LV_MIN(box.y2, s_saved_clip.y2)};
   if (clip.x1 > clip.x2 || clip.y1 > clip.y2) {
     lv_event_stop_processing(e); // nothing of the ring in the area being redrawn
     return;
@@ -380,10 +380,10 @@ void set_flashing(lv_obj_t* widget, bool flashing) {
 // ------------------------------------------------------------ Chevrons along a ring
 // One chevron is the brightest, the one behind it half lit, the rest faint. Each step moves the
 // brightest one along. Only the chevrons whose brightness changes redraw.
-constexpr int kChevronSpacing = 48;    // pixels between chevrons, along the ring
-constexpr int kChaseStepMs = 110;      // time each chevron stays the brightest
-constexpr int kChevronLength = 4;      // from the middle to the tip, along the ring (pixels)
-constexpr int kChevronHalfWidth = 4;   // across the ring: fits inside a 12 px ring
+constexpr int kChevronSpacing = 48;  // pixels between chevrons, along the ring
+constexpr int kChaseStepMs = 110;    // time each chevron stays the brightest
+constexpr int kChevronLength = 4;    // from the middle to the tip, along the ring (pixels)
+constexpr int kChevronHalfWidth = 4; // across the ring: fits inside a 12 px ring
 constexpr lv_opa_t kChevronDim = LV_OPA_30;
 constexpr lv_opa_t kChevronTrail = LV_OPA_60; // the one just behind the brightest
 
@@ -420,7 +420,7 @@ lv_obj_t* ring_chevrons(lv_obj_t* parent, lv_obj_t* ring) {
   for (int i = 0; i < count; i++) {
     float rad = start * 3.14159265f / 180.0f + sweep * (i + 0.5f) / count;
     float nx = std::cos(rad), ny = std::sin(rad); // outwards (y points down, angles go clockwise)
-    float tx = -ny, ty = nx;                       // along the ring, clockwise
+    float tx = -ny, ty = nx;                      // along the ring, clockwise
     lv_point_precise_t* p = points + i * 3;
     p[0] = {(lv_value_precise_t)(mid - tx * kChevronLength + nx * kChevronHalfWidth),
             (lv_value_precise_t)(mid - ty * kChevronLength + ny * kChevronHalfWidth)};

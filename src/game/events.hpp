@@ -12,59 +12,59 @@ namespace pet {
 // Each event can carry a number (value) and a piece of text (text); the comment says which.
 enum class EventType {
   // ---- Water and vitamins
-  Drank,                // value = glasses today
-  WaterDue,             // value = glasses still to drink today (the hourly reminder)
-  UndidDrink,           // value = glasses today
-  PillTaken,            // value = vitamin index, text = vitamin name
-  VitaminUndone,        // value = vitamin index, text = vitamin name
-  VitaminDue,           // value = vitamin index, text = vitamin name
+  Drank,         // value = glasses today
+  WaterDue,      // value = glasses still to drink today (the hourly reminder)
+  UndidDrink,    // value = glasses today
+  PillTaken,     // value = vitamin index, text = vitamin name
+  VitaminUndone, // value = vitamin index, text = vitamin name
+  VitaminDue,    // value = vitamin index, text = vitamin name
 
   // ---- Weight
-  WeightLogged,         // value = kg x 10
+  WeightLogged, // value = kg x 10
   WeighInDue,
-  WeightMilestone,      // value = whole kg lost so far
-  NewBestShape,         // value = 7-day average x 10
-  StageChanged,         // value = new body stage
-  PlanWeekMet,          // value = plan week number
+  WeightMilestone, // value = whole kg lost so far
+  NewBestShape,    // value = 7-day average x 10
+  StageChanged,    // value = new body stage
+  PlanWeekMet,     // value = plan week number
 
   // ---- Tasks
-  TaskDone,             // value = task id, text = title
-  TaskUndone,           // value = task id, text = title
-  TaskDue,              // value = task id, text = title
+  TaskDone,   // value = task id, text = title
+  TaskUndone, // value = task id, text = title
+  TaskDue,    // value = task id, text = title
 
   // ---- The cat
-  Petted,               // value = pets today
-  Played,               // value = pets today
+  Petted, // value = pets today
+  Played, // value = pets today
 
   // ---- Activity timer
-  ActivityStarted,      // value = type, text = type name
+  ActivityStarted, // value = type, text = type name
   ActivityPaused,
   ActivityResumed,
-  ActivityLogged,       // value = minutes saved, text = type name
+  ActivityLogged, // value = minutes saved, text = type name
   ActivityDiscarded,
   ActivityTooShort,
-  ActivityCapped,       // value = the cap in minutes
-  ActivityDue,          // value = minutes still to do today (the daily reminder)
+  ActivityCapped, // value = the cap in minutes
+  ActivityDue,    // value = minutes still to do today (the daily reminder)
 
   // ---- Rewards
-  LevelUp,              // value = new level
-  QuestDone,            // value = quest slot, text = quest text
-  PerfectDay,           // value = bonus coins
-  StreakFreezeUsed,     // value = the streak that was saved
-  StreakFreezeEarned,   // value = freezes now held
-  BossDefeated,         // value = week, text = boss name
-  NewBoss,              // value = week, text = boss name
+  LevelUp,            // value = new level
+  QuestDone,          // value = quest slot, text = quest text
+  PerfectDay,         // value = bonus coins
+  StreakFreezeUsed,   // value = the streak that was saved
+  StreakFreezeEarned, // value = freezes now held
+  BossDefeated,       // value = week, text = boss name
+  NewBoss,            // value = week, text = boss name
 
   // ---- Alarm
   AlarmRinging,
   AlarmStopped,
 
   // ---- Focus expedition
-  FocusStarted,         // value = minutes
-  FocusDone,            // value = coins earned
+  FocusStarted, // value = minutes
+  FocusDone,    // value = coins earned
   FocusFailed,
 
-  NewDay,               // value = the new game day
+  NewDay, // value = the new game day
 };
 
 struct Event {
@@ -73,4 +73,4 @@ struct Event {
   std::string text;
 };
 
-}  // namespace pet
+} // namespace pet

@@ -10,12 +10,14 @@ namespace pet {
 
 const char* boss_name(int week) {
   static const char* const kNames[] = {"Couch Goblin", "Snack Slime", "Sofa Dragon", "Snooze Ghost"};
-  int index = ((week % 4) + 4) % 4;  // 0..3, also for negative weeks
+  int index = ((week % 4) + 4) % 4; // 0..3, also for negative weeks
   return kNames[index];
 }
 
 // Level n -> n+1 costs 100 * n XP.
-int Game::xp_for_next_level() const { return balance::kXpPerLevelStep * state.level; }
+int Game::xp_for_next_level() const {
+  return balance::kXpPerLevelStep * state.level;
+}
 
 void Game::give_reward(int d, balance::Reward reward) {
   DayLog& day_log = edit_day(d);
@@ -45,7 +47,7 @@ void Game::take_back_reward(int d, balance::Reward reward) {
 void Game::damage_boss(int d, int damage) {
   update_weekly_boss(d);
   Boss& boss = state.boss;
-  if (boss.hp == 0) return;  // already beaten this week
+  if (boss.hp == 0) return; // already beaten this week
   if (damage > 0) {
     boss.hp = std::max(0, boss.hp - damage);
     if (boss.hp == 0) {
@@ -68,4 +70,4 @@ void Game::update_weekly_boss(int d) {
   emit(EventType::NewBoss, week, boss_name(week));
 }
 
-}  // namespace pet
+} // namespace pet

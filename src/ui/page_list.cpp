@@ -17,13 +17,8 @@ namespace ui {
 
 const std::vector<PagePlace> kPageLayout = {
     // page              column  row
-    {&weigh_in_page,     0,      0},
-    {&weight_plan_page,  0,      1},
-    {&activity_page,     1,      0},
-    {&tasks_page,        2,      0},
-    {&home_page,         3,      0},
-    {&alarm_page,        4,      0},
-    {&settings_page,     5,      0},
+    {&weigh_in_page, 0, 0}, {&weight_plan_page, 0, 1}, {&activity_page, 1, 0}, {&tasks_page, 2, 0},
+    {&home_page, 3, 0},     {&alarm_page, 4, 0},       {&settings_page, 5, 0},
 };
 
 // Overlays stack in this order: later ones are drawn above earlier ones.
@@ -34,4 +29,4 @@ const std::vector<const Overlay*> kOverlays = {
     &alarm_ringing_overlay,
 };
 
-}  // namespace ui
+} // namespace ui

@@ -26,9 +26,8 @@ enum QuestKind {
 };
 
 const char* const kQuestText[kQuestKindCount] = {
-    "Drink 2 glasses before noon", "Hit your water goal",  "Take vitamins before 10:00",
-    "Log an activity",             "Move for 45 minutes",  "Finish 2 tasks",
-    "Pet the cat 3 times",         "Log your weight",
+    "Drink 2 glasses before noon", "Hit your water goal", "Take vitamins before 10:00", "Log an activity",
+    "Move for 45 minutes",         "Finish 2 tasks",      "Pet the cat 3 times",        "Log your weight",
 };
 
 const int kQuestsPerDay = 3;
@@ -45,7 +44,7 @@ bool all_vitamins_taken(const State& state, const DayLog& log) {
   return true;
 }
 
-}  // namespace
+} // namespace
 
 // ------------------------------------------------------------ daily goals
 
@@ -59,7 +58,9 @@ int Game::daily_goals_met(int d) const {
   return met;
 }
 
-bool Game::is_perfect_day(int d) const { return daily_goals_met(d) == 4; }
+bool Game::is_perfect_day(int d) const {
+  return daily_goals_met(d) == 4;
+}
 
 // ------------------------------------------------------------ quests
 
@@ -68,13 +69,13 @@ bool Game::is_perfect_day(int d) const { return daily_goals_met(d) == 4; }
 std::vector<int> Game::quest_kinds(int d) const {
   std::vector<int> pool;
   for (int kind = 0; kind < kQuestKindCount; kind++) {
-    if (kind == kVitaminsEarly && state.vitamins.empty()) continue;  // impossible without vitamins
+    if (kind == kVitaminsEarly && state.vitamins.empty()) continue; // impossible without vitamins
     pool.push_back(kind);
   }
   uint32_t seed = (uint32_t)d * 2654435761u + 12345u;
   std::vector<int> picked;
   while ((int)picked.size() < kQuestsPerDay && !pool.empty()) {
-    seed = seed * 1664525u + 1013904223u;  // a simple pseudo-random number generator
+    seed = seed * 1664525u + 1013904223u; // a simple pseudo-random number generator
     size_t i = (seed >> 16) % pool.size();
     picked.push_back(pool[i]);
     pool.erase(pool.begin() + (long)i);
@@ -85,24 +86,30 @@ std::vector<int> Game::quest_kinds(int d) const {
 bool Game::quest_is_done(int kind, int d) const {
   const DayLog& log = day(d);
   switch (kind) {
-    case kWaterBeforeNoon: {
-      int before_noon = 0;
-      for (int minute : log.glass_minutes)
-        if (minute < 12 * 60) before_noon++;
-      return before_noon >= 2;
-    }
-    case kWaterGoal: return log.glasses() >= state.water_goal;
-    case kVitaminsEarly: {
-      if (state.vitamins.empty()) return false;
-      for (int i = 0; i < (int)state.vitamins.size(); i++)
-        if (!log.took_vitamin(i) || log.vit_minutes[i] >= 10 * 60) return false;
-      return true;
-    }
-    case kAnyActivity: return log.activities >= 1;
-    case kMove45: return log.active_minutes >= 45;
-    case kTwoTasks: return log.tasks_done >= 2;
-    case kPetThreeTimes: return log.pets >= 3;
-    case kWeighIn: return log.weighed;
+  case kWaterBeforeNoon: {
+    int before_noon = 0;
+    for (int minute : log.glass_minutes)
+      if (minute < 12 * 60) before_noon++;
+    return before_noon >= 2;
+  }
+  case kWaterGoal:
+    return log.glasses() >= state.water_goal;
+  case kVitaminsEarly: {
+    if (state.vitamins.empty()) return false;
+    for (int i = 0; i < (int)state.vitamins.size(); i++)
+      if (!log.took_vitamin(i) || log.vit_minutes[i] >= 10 * 60) return false;
+    return true;
+  }
+  case kAnyActivity:
+    return log.activities >= 1;
+  case kMove45:
+    return log.active_minutes >= 45;
+  case kTwoTasks:
+    return log.tasks_done >= 2;
+  case kPetThreeTimes:
+    return log.pets >= 3;
+  case kWeighIn:
+    return log.weighed;
   }
   return false;
 }
@@ -130,7 +137,7 @@ void Game::check_goals(Time now) {
 
   std::vector<int> kinds = quest_kinds(d);
   for (int slot = 0; slot < (int)kinds.size(); slot++) {
-    if (bit_is_set(today.quests_done, slot)) continue;  // already rewarded
+    if (bit_is_set(today.quests_done, slot)) continue; // already rewarded
     if (!quest_is_done(kinds[slot], d)) continue;
     set_bit(today.quests_done, slot);
     give_reward(d, balance::kRewardQuest);
@@ -139,7 +146,7 @@ void Game::check_goals(Time now) {
 
   if (!today.perfect && is_perfect_day(d)) {
     today.perfect = true;
-    int bonus = today.coins;  // Perfect Day doubles the day's coins
+    int bonus = today.coins; // Perfect Day doubles the day's coins
     give_reward(d, {balance::kRewardPerfectDay.xp, bonus, balance::kRewardPerfectDay.damage});
     emit(EventType::PerfectDay, bonus);
   }
@@ -170,13 +177,13 @@ void Game::close_day(int d) {
       emit(EventType::StreakFreezeEarned, streaks.freezes);
     }
   } else if (streaks.overall > 0 && streaks.freezes > 0) {
-    streaks.freezes--;  // a missed day, but a freeze keeps the streak alive
+    streaks.freezes--; // a missed day, but a freeze keeps the streak alive
     emit(EventType::StreakFreezeUsed, streaks.overall);
   } else {
     streaks.overall = 0;
   }
 
-  reward_plan_week(d);  // features/weight_plan.cpp
+  reward_plan_week(d); // features/weight_plan.cpp
 }
 
-}  // namespace pet
+} // namespace pet

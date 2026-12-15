@@ -42,7 +42,7 @@ struct DayLog {
   bool weighed = false;
   bool checked_in = false; // the user did something today (gives bond)
   bool weigh_reminded = false;
-  bool goals_closed = false; // streaks already worked out for this day
+  bool goals_closed = false;      // streaks already worked out for this day
   uint32_t water_reminded = 0;    // bits: the hours (9 = 09:00 ...) we already reminded about water
   bool activity_reminded = false; // the daily activity reminder has gone off
 

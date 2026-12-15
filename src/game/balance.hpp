@@ -6,37 +6,37 @@
 namespace pet::balance {
 
 // ---- Time
-constexpr int kDayStartHour = 4;     // a "day" runs 04:00 -> 04:00, so late nights count
+constexpr int kDayStartHour = 4; // a "day" runs 04:00 -> 04:00, so late nights count
 constexpr int kNightStartMin = 23 * 60;
 constexpr int kNightEndMin = 7 * 60;
-constexpr int kQuietStartMin = 22 * 60;  // quiet hours 22:00 -> 09:00: no reminders and no sound but the alarm
+constexpr int kQuietStartMin = 22 * 60; // quiet hours 22:00 -> 09:00: no reminders and no sound but the alarm
 constexpr int kQuietEndMin = 9 * 60;
 
 // ---- Water
-constexpr int kWaterGoalGlasses = 8;          // 8 x 250 ml = 2 litres
-constexpr int kWaterRampStartMin = 8 * 60;    // expected intake ramps up 08:00 ...
-constexpr int kWaterRampEndMin = 21 * 60;     // ... to the full goal by 21:00
-constexpr int kWaterRewardExtra = 4;          // glasses past the goal that earn the bonus reward
-constexpr int kWaterReminderStartMin = 9 * 60;  // a reminder on every hour from 09:00 until the goal is met
-constexpr int kWaterIgnoredMin = 15;          // no glass this long after a reminder: the cat is thirsty
+constexpr int kWaterGoalGlasses = 8;           // 8 x 250 ml = 2 litres
+constexpr int kWaterRampStartMin = 8 * 60;     // expected intake ramps up 08:00 ...
+constexpr int kWaterRampEndMin = 21 * 60;      // ... to the full goal by 21:00
+constexpr int kWaterRewardExtra = 4;           // glasses past the goal that earn the bonus reward
+constexpr int kWaterReminderStartMin = 9 * 60; // a reminder on every hour from 09:00 until the goal is met
+constexpr int kWaterIgnoredMin = 15;           // no glass this long after a reminder: the cat is thirsty
 
 // ---- Activity (only counted by timing it live)
-constexpr int kActivityGoalMin = 30;          // active minutes per day
-constexpr int kActivityMinMinutes = 1;        // shorter sessions are not saved
-constexpr int kActivityMaxMinutes = 240;      // a session auto-pauses at 4 h
-constexpr int kActivityAutoFinishPausedMin = 30;  // a forgotten pause finishes the session
+constexpr int kActivityGoalMin = 30;             // active minutes per day
+constexpr int kActivityMinMinutes = 1;           // shorter sessions are not saved
+constexpr int kActivityMaxMinutes = 240;         // a session auto-pauses at 4 h
+constexpr int kActivityAutoFinishPausedMin = 30; // a forgotten pause finishes the session
 constexpr int kActivityXpPerMinute = 1;
 constexpr int kActivityMinutesPerCoin = 5;
 constexpr int kActivityDamagePerMinute = 1;
-constexpr int kActivityXpDailyCap = 90;       // activity XP per day stops here
-constexpr int kDefaultActivityReminderMin = 18 * 60;  // reminder if the goal isn't met yet; changeable in Settings
-constexpr int kActivityIgnoredMin = 60;       // no timer running this long after the reminder: the cat is restless
+constexpr int kActivityXpDailyCap = 90;              // activity XP per day stops here
+constexpr int kDefaultActivityReminderMin = 18 * 60; // reminder if the goal isn't met yet; changeable in Settings
+constexpr int kActivityIgnoredMin = 60; // no timer running this long after the reminder: the cat is restless
 
 // ---- Vitamins
-constexpr int kVitaminGraceMin = 120;         // a dose counts as missed 2 h after its time
-constexpr int kHealthPerMissedDose = 20;      // health lost per missed dose (last 7 days)
+constexpr int kVitaminGraceMin = 120;    // a dose counts as missed 2 h after its time
+constexpr int kHealthPerMissedDose = 20; // health lost per missed dose (last 7 days)
 constexpr int kDefaultVitaminMin = 9 * 60;
-constexpr int kVitaminIgnoredMin = 60;        // a dose untaken this long after its reminder: the cat feels unwell
+constexpr int kVitaminIgnoredMin = 60; // a dose untaken this long after its reminder: the cat feels unwell
 
 // ---- Weight
 constexpr float kDefaultGoalFraction = 0.90f; // default goal = 90 % of the first weigh-in
@@ -50,10 +50,10 @@ constexpr int kBodyStages = 5;                // 0 = starting shape ... 4 = goal
 // ---- Weight-loss plan
 constexpr float kDefaultPaceKgWeek = 0.5f;
 constexpr float kMinPaceKgWeek = 0.1f;
-constexpr float kMaxPaceFraction = 0.01f;     // never plan faster than 1 % of body weight a week
-constexpr float kPlanToleranceKg = 0.3f;      // within this of the plan line counts as on track
-constexpr int kTrendDays = 21;                // the trend is fitted to the weigh-ins of the last 3 weeks
-constexpr int kTrendMinSpanDays = 7;          // ...and needs weigh-ins at least a week apart
+constexpr float kMaxPaceFraction = 0.01f; // never plan faster than 1 % of body weight a week
+constexpr float kPlanToleranceKg = 0.3f;  // within this of the plan line counts as on track
+constexpr int kTrendDays = 21;            // the trend is fitted to the weigh-ins of the last 3 weeks
+constexpr int kTrendMinSpanDays = 7;      // ...and needs weigh-ins at least a week apart
 
 // ---- Mood thresholds (0-100 stats)
 constexpr int kSickHealth = 40;
@@ -62,25 +62,27 @@ constexpr int kSadMinimum = 15;
 constexpr int kHappyAverage = 75;
 
 // ---- Rewards: {xp, coins, boss damage}
-struct Reward { int xp, coins, damage; };
+struct Reward {
+  int xp, coins, damage;
+};
 constexpr Reward kRewardGlass{5, 1, 5};
 constexpr Reward kRewardBonusGlass{8, 2, 8}; // each glass past the goal (up to kWaterRewardExtra of them)
 constexpr Reward kRewardVitamin{10, 2, 10};
 constexpr Reward kRewardTask{15, 3, 15};
 constexpr Reward kRewardWeighIn{10, 2, 15};
 constexpr Reward kRewardQuest{25, 10, 0};
-constexpr Reward kRewardPerfectDay{50, 0, 40};   // plus the day's coins again (double coins)
+constexpr Reward kRewardPerfectDay{50, 0, 40}; // plus the day's coins again (double coins)
 constexpr Reward kRewardMilestone{50, 25, 0};
 constexpr Reward kRewardFocus{30, 15, 25};
 constexpr Reward kRewardBoss{100, 50, 0};
-constexpr Reward kRewardPlanWeek{40, 20, 30};  // a plan week ending on target
+constexpr Reward kRewardPlanWeek{40, 20, 30}; // a plan week ending on target
 
-constexpr int kXpPerLevelStep = 100;   // level n -> n+1 costs 100 * n XP
-constexpr int kCoinsPerLevel = 20;     // level-up bonus = 20 * new level
+constexpr int kXpPerLevelStep = 100; // level n -> n+1 costs 100 * n XP
+constexpr int kCoinsPerLevel = 20;   // level-up bonus = 20 * new level
 
 // ---- Streaks
-constexpr int kGoalsForStreakDay = 3;  // of 4 daily goals (water, vitamins, activity, tasks)
-constexpr int kFreezeEveryDays = 7;    // earn a streak freeze every 7-day streak
+constexpr int kGoalsForStreakDay = 3; // of 4 daily goals (water, vitamins, activity, tasks)
+constexpr int kFreezeEveryDays = 7;   // earn a streak freeze every 7-day streak
 constexpr int kMaxFreezes = 2;
 
 // ---- Weekly boss
@@ -88,16 +90,16 @@ constexpr int kBossHp = 500;
 
 // ---- Bond
 constexpr int kBondPerPet = 1;
-constexpr int kMaxPetsPerDay = 10;     // only the first 10 pets a day add bond
+constexpr int kMaxPetsPerDay = 10; // only the first 10 pets a day add bond
 constexpr int kBondPerCheckIn = 2;
 constexpr int kBondPerLevel = 50;
 
 // ---- Focus expedition
-constexpr int kFocusMinutes = 25;  // default; changeable in Settings
+constexpr int kFocusMinutes = 25; // default; changeable in Settings
 
 // ---- Alarm
 constexpr int kSnoozeMinutes = 9;
-constexpr int kAlarmRingMaxMin = 10;   // stops ringing by itself after 10 minutes
+constexpr int kAlarmRingMaxMin = 10; // stops ringing by itself after 10 minutes
 
 // ---- Life stages (days since adoption)
 constexpr int kKittenDays = 7;
@@ -118,16 +120,16 @@ constexpr int kBrightnessLevels = 4;
 constexpr int kVolumeStep = 10;
 
 // ---- Screen (AMOLED burn-in and power)
-constexpr int kScreenDimAfterSec = 20;      // untouched this long: dim, and show the always-on face
-constexpr int kScreenHomeAfterSec = 60;     // untouched this long: go back to Home
-constexpr int kScreenOffAfterMin = 10;      // untouched this long at night: the panel goes fully off
-constexpr int kScreenDimLevelDay = 70;      // brightness (of 255) while dimmed by day ...
-constexpr int kScreenDimLevelNight = 16;    // ... and at night
-constexpr int kPixelShiftPx = 3;            // the dimmed screen moves up to this far from centre ...
-constexpr int kPixelShiftEveryMin = 1;      // ... one step this often, so no pixel shows the same thing all day
-constexpr int kDefaultBrightness = 3;       // Settings > Brightness for a new game (of kBrightnessLevels)
+constexpr int kScreenDimAfterSec = 20;   // untouched this long: dim, and show the always-on face
+constexpr int kScreenHomeAfterSec = 60;  // untouched this long: go back to Home
+constexpr int kScreenOffAfterMin = 10;   // untouched this long at night: the panel goes fully off
+constexpr int kScreenDimLevelDay = 70;   // brightness (of 255) while dimmed by day ...
+constexpr int kScreenDimLevelNight = 16; // ... and at night
+constexpr int kPixelShiftPx = 3;         // the dimmed screen moves up to this far from centre ...
+constexpr int kPixelShiftEveryMin = 1;   // ... one step this often, so no pixel shows the same thing all day
+constexpr int kDefaultBrightness = 3;    // Settings > Brightness for a new game (of kBrightnessLevels)
 
 // ---- History kept on the device
 constexpr int kKeepDays = 60;
 
-}  // namespace pet::balance
+} // namespace pet::balance

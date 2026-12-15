@@ -23,9 +23,9 @@ namespace ui {
 
 // ============================================================ Widgets
 // Widgets that refresh() changes. Widgets that never change (titles, hints) don't need one.
-static lv_obj_t* s_glasses;    // a big number
-static lv_obj_t* s_message;    // a line of text under it
-static lv_obj_t* s_bar;        // a progress bar
+static lv_obj_t* s_glasses; // a big number
+static lv_obj_t* s_message; // a line of text under it
+static lv_obj_t* s_bar;     // a progress bar
 
 // ============================================================ Page state
 // Anything the page remembers between taps that isn't part of the game.
@@ -55,9 +55,9 @@ static void create(lv_obj_t* tile) {
   lv_obj_t* drink = button(tile, "Drink", colors::water, 160, 52);
   lv_obj_align(drink, LV_ALIGN_CENTER, 0, 90);
   on_click(drink, [] {
-    game().drink(now());   // call the game: it updates the state and gives rewards
-    s_taps++;              // something only this page remembers
-    toast("Cheers!");      // a pop-up message
+    game().drink(now()); // call the game: it updates the state and gives rewards
+    s_taps++;            // something only this page remembers
+    toast("Cheers!");    // a pop-up message
   });
 }
 
@@ -67,7 +67,7 @@ static void refresh() {
   const pet::DayLog& today = game().day(pet::day_of(now()));
   int goal = game().state.water_goal;
 
-  set_text(s_glasses, "%d", today.glasses());  // printf-style: %d = a whole number
+  set_text(s_glasses, "%d", today.glasses()); // printf-style: %d = a whole number
   set_text(s_message, "of %d glasses  -  %d taps here", goal, s_taps);
   lv_bar_set_value(s_bar, 100 * today.glasses() / goal, LV_ANIM_OFF);
   set_text_color(s_message, today.glasses() >= goal ? colors::vitamins : colors::dim);
@@ -87,4 +87,4 @@ const Page template_page = {
     .on_event = on_event,
 };
 
-}  // namespace ui
+} // namespace ui

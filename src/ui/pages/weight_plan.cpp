@@ -8,14 +8,14 @@
 
 namespace ui {
 
-static const int kChartDays = 42;     // six weeks on screen
-static const int kForecastDays = 21;  // three of them still to come
+static const int kChartDays = 42;    // six weeks on screen
+static const int kForecastDays = 21; // three of them still to come
 static const int kChartWidth = 290, kChartHeight = 112, kChartPad = 10;
-static const int kAxisLabels = 3;  // kg labels at the top, middle and bottom division lines
+static const int kAxisLabels = 3; // kg labels at the top, middle and bottom division lines
 
 // ============================================================ Widgets
-static lv_obj_t* s_empty;  // shown before the first weigh-in
-static lv_obj_t* s_body;   // everything else, shown once there is a plan
+static lv_obj_t* s_empty; // shown before the first weigh-in
+static lv_obj_t* s_body;  // everything else, shown once there is a plan
 static lv_obj_t* s_pace;
 static lv_obj_t* s_status;
 static lv_obj_t* s_chart;
@@ -24,7 +24,7 @@ static lv_chart_series_t* s_average_line;
 static lv_chart_series_t* s_trend_line;
 static lv_chart_series_t* s_required_line;
 static lv_chart_cursor_t* s_today_marker;
-static lv_obj_t* s_kg_labels[kAxisLabels];  // top to bottom
+static lv_obj_t* s_kg_labels[kAxisLabels]; // top to bottom
 static lv_obj_t* s_first_date;
 static lv_obj_t* s_today_label;
 static lv_obj_t* s_last_date;
@@ -54,19 +54,19 @@ static void create(lv_obj_t* tile) {
 
   s_chart = lv_chart_create(s_body);
   lv_obj_set_size(s_chart, kChartWidth, kChartHeight);
-  lv_obj_align(s_chart, LV_ALIGN_TOP_MID, 28, 128);  // off centre, to leave room for the kg labels
+  lv_obj_align(s_chart, LV_ALIGN_TOP_MID, 28, 128); // off centre, to leave room for the kg labels
   lv_chart_set_type(s_chart, LV_CHART_TYPE_LINE);
   lv_chart_set_point_count(s_chart, kChartDays);
   lv_chart_set_div_line_count(s_chart, kAxisLabels, 0);
-  lv_obj_set_style_bg_opa(s_chart, LV_OPA_TRANSP, 0);  // the panel shows through
+  lv_obj_set_style_bg_opa(s_chart, LV_OPA_TRANSP, 0); // the panel shows through
   lv_obj_set_style_border_width(s_chart, 0, 0);
   lv_obj_set_style_pad_all(s_chart, kChartPad, 0);
   lv_obj_set_style_line_color(s_chart, lv_color_hex(0x33303A), LV_PART_MAIN);
   lv_obj_set_style_line_width(s_chart, 3, LV_PART_ITEMS);
-  lv_obj_set_style_width(s_chart, 0, LV_PART_INDICATOR);  // no dots on the points
+  lv_obj_set_style_width(s_chart, 0, LV_PART_INDICATOR); // no dots on the points
   lv_obj_set_style_height(s_chart, 0, LV_PART_INDICATOR);
   lv_obj_set_style_line_width(s_chart, 1, LV_PART_CURSOR);
-  lv_obj_set_style_width(s_chart, 0, LV_PART_CURSOR);  // just the line, no dot
+  lv_obj_set_style_width(s_chart, 0, LV_PART_CURSOR); // just the line, no dot
   lv_obj_remove_flag(s_chart, LV_OBJ_FLAG_CLICKABLE);
   // LVGL draws the first series on top: your average, then the forecasts, then the plan underneath.
   s_average_line = lv_chart_add_series(s_chart, colors::accent, LV_CHART_AXIS_PRIMARY_Y);
@@ -97,7 +97,7 @@ static void create(lv_obj_t* tile) {
   lv_obj_set_style_text_align(s_today_label, LV_TEXT_ALIGN_CENTER, 0);
 
   lv_obj_t* legend = label(s_body, &lv_font_montserrat_14, colors::dim, "");
-  lv_label_set_recolor(legend, true);  // #RRGGBB text# colours part of the text
+  lv_label_set_recolor(legend, true); // #RRGGBB text# colours part of the text
   lv_label_set_text(legend, "#8C8494 plan#   #F38AAD average#   #FFD966 trend#   #7BD88F needed#");
   lv_obj_align(legend, LV_ALIGN_TOP_MID, 0, 262);
 
@@ -143,7 +143,7 @@ static void refresh_chart(const pet::PlanInfo& plan) {
     plan_kg[i] = g.plan_kg_at(d);
     include(plan_kg[i]);
     has_average[i] = false;
-    if (d <= today) {  // no average for days still to come
+    if (d <= today) { // no average for days still to come
       pet::WeekAverage average = g.weekly_average(d);
       has_average[i] = average.has_data;
       average_kg[i] = average.kg;
@@ -187,7 +187,7 @@ static void refresh_chart(const pet::PlanInfo& plan) {
   lv_obj_align_to(s_today_label, s_chart, LV_ALIGN_OUT_BOTTOM_LEFT, today_x - 30, 2);
   set_text(s_first_date, "%s", date_text(first_day).c_str());
   set_text(s_last_date, "%s", date_text(last_day).c_str());
-  show(s_first_date, today_x > 70);  // room for both labels
+  show(s_first_date, today_x > 70); // room for both labels
 }
 
 // One line under the chart: where the trend is heading and the pace needed.
@@ -239,4 +239,4 @@ const Page weight_plan_page = {
     .background = "view_1",
 };
 
-}  // namespace ui
+} // namespace ui

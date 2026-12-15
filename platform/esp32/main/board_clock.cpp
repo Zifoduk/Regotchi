@@ -12,16 +12,20 @@ namespace board {
 namespace {
 
 const char* const TAG = "clock";
-constexpr uint8_t kRtcAddr = 0x51;     // PCF85063
-constexpr uint8_t kRegSeconds = 0x04;  // seconds, minutes, hours, days, weekdays, months, years
+constexpr uint8_t kRtcAddr = 0x51;    // PCF85063
+constexpr uint8_t kRegSeconds = 0x04; // seconds, minutes, hours, days, weekdays, months, years
 constexpr int kI2cTimeoutMs = 100;
 
 i2c_master_dev_handle_t s_rtc = nullptr;
-pet::Time s_base = 0;      // local time at s_base_us
+pet::Time s_base = 0; // local time at s_base_us
 int64_t s_base_us = 0;
 
-int from_bcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
-uint8_t to_bcd(int v) { return (uint8_t)(((v / 10) << 4) | (v % 10)); }
+int from_bcd(uint8_t v) {
+  return (v >> 4) * 10 + (v & 0x0F);
+}
+uint8_t to_bcd(int v) {
+  return (uint8_t)(((v / 10) << 4) | (v % 10));
+}
 
 bool rtc_read(pet::Time& out) {
   if (!s_rtc) return false;
@@ -30,7 +34,7 @@ bool rtc_read(pet::Time& out) {
     ESP_LOGW(TAG, "RTC not answering");
     return false;
   }
-  if (r[0] & 0x80) {  // OS flag: the oscillator stopped, so the time is not valid
+  if (r[0] & 0x80) { // OS flag: the oscillator stopped, so the time is not valid
     ESP_LOGW(TAG, "RTC lost power");
     return false;
   }
@@ -50,10 +54,10 @@ bool rtc_write(pet::Time t) {
   pet::date_of(t, year, month, day);
   int m = pet::minute_of_day(t);
   int sec = (int)(((t % 60) + 60) % 60);
-  int weekday = (int)((((t / pet::kDay) + 4) % 7 + 7) % 7);  // 0 = Sunday; 1970-01-01 was a Thursday
+  int weekday = (int)((((t / pet::kDay) + 4) % 7 + 7) % 7); // 0 = Sunday; 1970-01-01 was a Thursday
   // Writing the seconds register also clears the OS (oscillator stopped) flag.
-  uint8_t buf[8] = {kRegSeconds,  to_bcd(sec),   to_bcd(m % 60),     to_bcd(m / 60),
-                    to_bcd(day), (uint8_t)weekday, to_bcd(month), to_bcd(year - 2000)};
+  uint8_t buf[8] = {kRegSeconds, to_bcd(sec),      to_bcd(m % 60), to_bcd(m / 60),
+                    to_bcd(day), (uint8_t)weekday, to_bcd(month),  to_bcd(year - 2000)};
   return i2c_master_transmit(s_rtc, buf, sizeof buf, kI2cTimeoutMs) == ESP_OK;
 }
 
@@ -76,7 +80,7 @@ void log_time(const char* what, pet::Time t) {
   ESP_LOGI(TAG, "%s %04d-%02d-%02d %02d:%02d", what, y, mo, d, m / 60, m % 60);
 }
 
-}  // namespace
+} // namespace
 
 void clock_init() {
   ESP_ERROR_CHECK(bsp_i2c_init());
@@ -98,7 +102,9 @@ void clock_init() {
   s_base_us = esp_timer_get_time();
 }
 
-pet::Time clock_now() { return s_base + (esp_timer_get_time() - s_base_us) / 1000000; }
+pet::Time clock_now() {
+  return s_base + (esp_timer_get_time() - s_base_us) / 1000000;
+}
 
 bool clock_set(pet::Time t) {
   bool ok = rtc_write(t);
@@ -108,4 +114,4 @@ bool clock_set(pet::Time t) {
   return ok;
 }
 
-}  // namespace board
+} // namespace board

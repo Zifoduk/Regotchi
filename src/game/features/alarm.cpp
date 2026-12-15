@@ -9,7 +9,9 @@
 
 namespace pet {
 
-static int calendar_day(Time t) { return (int)(t >= 0 ? t / kDay : -((-t + kDay - 1) / kDay)); }
+static int calendar_day(Time t) {
+  return (int)(t >= 0 ? t / kDay : -((-t + kDay - 1) / kDay));
+}
 
 void Game::alarm_dismiss(Time) {
   if (!state.alarm.ringing && state.alarm.snooze_until == 0) return;
@@ -27,14 +29,14 @@ void Game::alarm_snooze(Time now) {
 
 void Game::set_alarm(bool enabled, int minute) {
   minute = std::clamp(minute, 0, 24 * 60 - 1);
-  if (minute != state.alarm.minute) state.alarm.last_fired_day = -1;  // a new time may ring today
+  if (minute != state.alarm.minute) state.alarm.last_fired_day = -1; // a new time may ring today
   state.alarm.enabled = enabled;
   state.alarm.minute = minute;
   needs_save = true;
 }
 
 void Game::set_alarm_days(uint8_t mask) {
-  state.alarm.days_mask = mask & 0x7F;  // 7 bits, one per weekday
+  state.alarm.days_mask = mask & 0x7F; // 7 bits, one per weekday
   needs_save = true;
 }
 
@@ -66,4 +68,4 @@ void Game::tick_alarm(Time now) {
   }
 }
 
-}  // namespace pet
+} // namespace pet

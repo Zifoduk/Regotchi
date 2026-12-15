@@ -11,8 +11,8 @@ namespace ui {
 static lv_obj_t* s_level;
 static lv_obj_t* s_xp_bar;
 static lv_obj_t* s_xp;
-static lv_obj_t* s_summary;   // coins, streak, freezes
-static lv_obj_t* s_today;     // today's four goals
+static lv_obj_t* s_summary; // coins, streak, freezes
+static lv_obj_t* s_today;   // today's four goals
 static lv_obj_t* s_quests[3];
 static lv_obj_t* s_boss;
 static lv_obj_t* s_boss_bar;
@@ -55,7 +55,9 @@ static void create(lv_obj_t* layer) {
   lv_obj_align(close_hint, LV_ALIGN_TOP_MID, 0, 390);
 }
 
-static const char* plural(int n) { return n == 1 ? "" : "s"; }
+static const char* plural(int n) {
+  return n == 1 ? "" : "s";
+}
 
 static void refresh() {
   pet::Game& g = game();
@@ -88,8 +90,10 @@ static void refresh() {
   }
 
   const pet::Boss& boss = s.boss;
-  if (boss.hp > 0) set_text(s_boss, "Weekly boss\n%s\n%d / %d HP", pet::boss_name(boss.week), boss.hp, boss.max_hp);
-  else set_text(s_boss, "Weekly boss\n%s\nDefeated!", pet::boss_name(boss.week));
+  if (boss.hp > 0)
+    set_text(s_boss, "Weekly boss\n%s\n%d / %d HP", pet::boss_name(boss.week), boss.hp, boss.max_hp);
+  else
+    set_text(s_boss, "Weekly boss\n%s\nDefeated!", pet::boss_name(boss.week));
   lv_bar_set_value(s_boss_bar, boss.max_hp ? 100 * boss.hp / boss.max_hp : 0, LV_ANIM_OFF);
 
   set_text(s_bond, "%s  -  bond level %d  -  best streak %d", pet::life_stage_name(g.life_stage(t)), g.bond_level(),
@@ -104,4 +108,4 @@ const Overlay progress_overlay = {
     .auto_close_ms = 15000,
 };
 
-}  // namespace ui
+} // namespace ui

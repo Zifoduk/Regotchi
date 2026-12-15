@@ -9,9 +9,9 @@
 #include "hal/hal.hpp"
 
 void app_init(hal::Platform& platform);
-void app_loop();                     // runs LVGL timers, then app_update()
-void app_update();                   // brightness, going home when idle, saving (LVGL must be locked)
-void app_on_motion(hal::Motion m);   // IMU gestures from the platform
+void app_loop();                   // runs LVGL timers, then app_update()
+void app_update();                 // brightness, going home when idle, saving (LVGL must be locked)
+void app_on_motion(hal::Motion m); // IMU gestures from the platform
 void app_save_now();
 
 // Debug hooks used by the simulator's keyboard shortcuts.

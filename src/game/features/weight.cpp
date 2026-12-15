@@ -8,8 +8,12 @@
 
 namespace pet {
 
-static bool sensible_kg(float kg) { return kg >= 20.f && kg <= 400.f; }
-static float round_to_tenth(float kg) { return std::round(kg * 10.f) / 10.f; }
+static bool sensible_kg(float kg) {
+  return kg >= 20.f && kg <= 400.f;
+}
+static float round_to_tenth(float kg) {
+  return std::round(kg * 10.f) / 10.f;
+}
 
 void Game::log_weight(float kg, Time now) {
   tick(now);
@@ -20,8 +24,10 @@ void Game::log_weight(float kg, Time now) {
   // One entry per day: a second weigh-in on the same day replaces the first.
   auto same_day = std::find_if(state.weights.begin(), state.weights.end(),
                                [d](const WeightEntry& entry) { return entry.day == d; });
-  if (same_day != state.weights.end()) same_day->kg = kg;
-  else state.weights.push_back({d, kg});
+  if (same_day != state.weights.end())
+    same_day->kg = kg;
+  else
+    state.weights.push_back({d, kg});
   std::sort(state.weights.begin(), state.weights.end(),
             [](const WeightEntry& a, const WeightEntry& b) { return a.day < b.day; });
 
@@ -33,7 +39,7 @@ void Game::log_weight(float kg, Time now) {
   }
 
   DayLog& today = edit_day(d);
-  if (!today.weighed) {  // one reward a day
+  if (!today.weighed) { // one reward a day
     today.weighed = true;
     give_reward(d, balance::kRewardWeighIn);
   }
@@ -74,12 +80,12 @@ WeekAverage Game::weekly_average(int d) const {
   int count = 0;
   float latest_kg = 0;
   int latest_day = d;
-  for (const WeightEntry& entry : state.weights) {  // oldest first
+  for (const WeightEntry& entry : state.weights) { // oldest first
     if (entry.day > d) break;
     result.has_data = true;
     latest_kg = entry.kg;
     latest_day = entry.day;
-    if (entry.day > d - 7) {  // within the 7 days up to d
+    if (entry.day > d - 7) { // within the 7 days up to d
       sum += entry.kg;
       sum_of_days += (float)entry.day;
       count++;
@@ -89,7 +95,7 @@ WeekAverage Game::weekly_average(int d) const {
     result.kg = sum / (float)count;
     result.mean_day = sum_of_days / (float)count;
   } else {
-    result.kg = latest_kg;  // no weigh-in this week: use the most recent one
+    result.kg = latest_kg; // no weigh-in this week: use the most recent one
     result.mean_day = (float)latest_day;
   }
   return result;
@@ -120,7 +126,7 @@ WeightInfo Game::weight(Time now) const {
 
   // Body stage: how far the average has come from the start to the goal, in stages.
   float span = state.start_kg - state.goal_kg;
-  float progress = span > 0.01f ? (state.start_kg - info.avg7) / span : 0.f;  // 0 = start, 1 = goal
+  float progress = span > 0.01f ? (state.start_kg - info.avg7) / span : 0.f; // 0 = start, 1 = goal
   int last_stage = balance::kBodyStages - 1;
   info.target_stage = std::clamp((int)std::floor(progress * last_stage + 1e-4f), 0, last_stage);
   return info;
@@ -146,4 +152,4 @@ void Game::tick_weigh_in_reminder(Time now) {
   emit(EventType::WeighInDue);
 }
 
-}  // namespace pet
+} // namespace pet

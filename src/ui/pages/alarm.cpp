@@ -5,7 +5,7 @@
 namespace ui {
 
 struct RepeatChoice {
-  uint8_t days;  // bits: Monday = bit 0 ... Sunday = bit 6
+  uint8_t days; // bits: Monday = bit 0 ... Sunday = bit 6
   const char* name;
 };
 static const RepeatChoice kRepeatChoices[] = {
@@ -81,4 +81,4 @@ const Page alarm_page = {
     .background = "view_5",
 };
 
-}  // namespace ui
+} // namespace ui

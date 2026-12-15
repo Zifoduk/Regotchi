@@ -15,17 +15,17 @@
 #include "ui/ui.hpp"
 
 static hal::Platform* s_hw = nullptr;
-static pet::Game s_game;          // the one and only game
-static uint32_t s_last_save = 0;  // when we last saved (LVGL milliseconds)
-static uint8_t s_brightness = 0;  // what the screen is set to now
-static bool s_face_down = false;  // lying face down (the motion sensor said so): the screen is off
+static pet::Game s_game;         // the one and only game
+static uint32_t s_last_save = 0; // when we last saved (LVGL milliseconds)
+static uint8_t s_brightness = 0; // what the screen is set to now
+static bool s_face_down = false; // lying face down (the motion sensor said so): the screen is off
 static uint32_t s_face_down_at = 0;
 
 namespace balance = pet::balance;
 static constexpr uint32_t kDimAfterMs = balance::kScreenDimAfterSec * 1000;
 static constexpr uint32_t kHomeAfterMs = balance::kScreenHomeAfterSec * 1000;
 static constexpr uint32_t kOffAfterMs = balance::kScreenOffAfterMin * 60 * 1000;
-static constexpr uint32_t kSaveDebounceMs = 2000;  // save at most every 2 s (flash wears out)
+static constexpr uint32_t kSaveDebounceMs = 2000; // save at most every 2 s (flash wears out)
 
 // Called by LVGL once a second.
 static void tick_timer(lv_timer_t*) {
@@ -66,25 +66,28 @@ static ui::Screen choose_screen(uint32_t idle, bool night) {
 
 void app_update() {
   bool ringing = s_game.state.alarm.ringing;
-  if (ringing) s_face_down = false;  // the alarm lights the screen even face down
+  if (ringing) s_face_down = false; // the alarm lights the screen even face down
   // A touch since it was laid down means it is in use again (in case the sensor misses the pick-up).
   if (s_face_down && lv_display_get_inactive_time(nullptr) < lv_tick_elaps(s_face_down_at)) s_face_down = false;
   // The alarm and reminder pop-ups wake the screen as if it had been touched.
   bool wake = ui::take_wake_request();
   if ((ringing || wake) && !s_face_down) lv_display_trigger_activity(nullptr);
 
-  uint32_t idle = lv_display_get_inactive_time(nullptr);  // ms since the last touch (or wake-up)
+  uint32_t idle = lv_display_get_inactive_time(nullptr); // ms since the last touch (or wake-up)
   bool night = s_game.is_night(s_hw->local_time());
   ui::Screen screen = choose_screen(idle, night);
   ui::set_screen(screen);
 
   // Brightness: the Settings level while awake, full while the alarm rings, low while dimmed.
-  static const uint8_t kLevels[] = {100, 160, 210, 255};  // Settings > Brightness 1..4
+  static const uint8_t kLevels[] = {100, 160, 210, 255}; // Settings > Brightness 1..4
   int setting = std::clamp(s_game.state.settings.brightness, 1, 4);
   uint8_t level = kLevels[setting - 1];
-  if (ringing) level = 255;
-  else if (screen == ui::Screen::Off) level = 0;
-  else if (screen == ui::Screen::Dimmed) level = night ? balance::kScreenDimLevelNight : balance::kScreenDimLevelDay;
+  if (ringing)
+    level = 255;
+  else if (screen == ui::Screen::Off)
+    level = 0;
+  else if (screen == ui::Screen::Dimmed)
+    level = night ? balance::kScreenDimLevelNight : balance::kScreenDimLevelDay;
   if (level != s_brightness) {
     s_brightness = level;
     s_hw->set_brightness(level);
@@ -110,8 +113,8 @@ void app_on_motion(hal::Motion m) {
 // ------------------------------------------------------------------ debug hooks
 
 void app_debug_add_sample_task() {
-  static const char* const kSamples[] = {"Call mum", "Buy cat food", "Reply to emails", "Water the plants",
-                                         "Book dentist", "Stretch for 5 minutes"};
+  static const char* const kSamples[] = {"Call mum",         "Buy cat food", "Reply to emails",
+                                         "Water the plants", "Book dentist", "Stretch for 5 minutes"};
   static int n = 0;
   pet::Time t = s_hw->local_time();
   int due = (n % 2 == 0) ? pet::day_minute(t) + 30 : -1;
@@ -150,14 +153,12 @@ void app_debug_print_state() {
   static const char* const kMood[] = {"idle", "happy",   "active", "sleep",  "sad",
                                       "sick", "thirsty", "heavy",  "unwell", "restless"};
   int m = pet::minute_of_day(t);
-  std::printf(
-      "[state] %02d:%02d day %d  mood=%s  hydration=%d energy=%d health=%d mood=%d\n"
-      "        lv %d xp %d/%d coins %d bond %d  streak %d (freezes %d)  boss %d/%d\n"
-      "        weight: latest %.1f avg7 %.1f goal %.1f stage %d->%d due=%d\n",
-      m / 60, m % 60, pet::day_of(t), kMood[(int)s_game.mood(t)], s.hydration, s.energy, s.health, s.mood,
-      s_game.state.level, s_game.state.xp, s_game.xp_for_next_level(), s_game.state.coins, s_game.state.bond,
-      s_game.state.streaks.overall, s_game.state.streaks.freezes, s_game.state.boss.hp, s_game.state.boss.max_hp,
-      w.latest, w.avg7,
-      w.goal, w.shown_stage, w.target_stage, (int)w.weigh_in_due);
+  std::printf("[state] %02d:%02d day %d  mood=%s  hydration=%d energy=%d health=%d mood=%d\n"
+              "        lv %d xp %d/%d coins %d bond %d  streak %d (freezes %d)  boss %d/%d\n"
+              "        weight: latest %.1f avg7 %.1f goal %.1f stage %d->%d due=%d\n",
+              m / 60, m % 60, pet::day_of(t), kMood[(int)s_game.mood(t)], s.hydration, s.energy, s.health, s.mood,
+              s_game.state.level, s_game.state.xp, s_game.xp_for_next_level(), s_game.state.coins, s_game.state.bond,
+              s_game.state.streaks.overall, s_game.state.streaks.freezes, s_game.state.boss.hp,
+              s_game.state.boss.max_hp, w.latest, w.avg7, w.goal, w.shown_stage, w.target_stage, (int)w.weigh_in_due);
   std::fflush(stdout);
 }

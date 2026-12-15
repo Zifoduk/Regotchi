@@ -17,4 +17,4 @@ hal::Calibration imu_calibrate();
 void imu_set_debug(bool on);
 bool imu_debug();
 
-}  // namespace board
+} // namespace board

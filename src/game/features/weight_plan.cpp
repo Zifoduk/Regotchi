@@ -11,7 +11,7 @@ namespace pet {
 
 struct Pace {
   float kg_per_week;
-  bool capped;  // the user's choice was faster than is safe, so we slowed it down
+  bool capped; // the user's choice was faster than is safe, so we slowed it down
 };
 
 // The pace the plan really uses: the chosen pace, or in TargetDate mode the pace that
@@ -33,8 +33,8 @@ static Pace plan_pace(const State& state) {
 
 struct Trend {
   bool has_data = false;
-  float kg_today = 0;     // the fitted line's value today
-  float kg_per_week = 0;  // kg lost a week (negative = gaining)
+  float kg_today = 0;    // the fitted line's value today
+  float kg_per_week = 0; // kg lost a week (negative = gaining)
 };
 
 // Where your weight is heading: a straight line fitted (least squares) to the weigh-ins of
@@ -45,7 +45,7 @@ static Trend fit_trend(const std::vector<WeightEntry>& weights, int today) {
   int first_day = today, last_day = today - balance::kTrendDays;
   for (const WeightEntry& entry : weights) {
     if (entry.day > today || entry.day <= today - balance::kTrendDays) continue;
-    float x = (float)(entry.day - today);  // days from today, so the line's start is its value today
+    float x = (float)(entry.day - today); // days from today, so the line's start is its value today
     count++;
     sum_x += x;
     sum_kg += entry.kg;
@@ -79,7 +79,7 @@ bool Game::plan_week_met(int end_day) const {
 PlanInfo Game::plan(Time now) const {
   PlanInfo info;
   const WeightPlan& plan = state.plan;
-  if (plan.start_day < 0 || state.weights.empty()) return info;  // no plan yet
+  if (plan.start_day < 0 || state.weights.empty()) return info; // no plan yet
   int today = day_of(now);
   info.active = true;
   info.mode = plan.mode;
@@ -94,9 +94,12 @@ PlanInfo Game::plan(Time now) const {
   // Ahead or behind: compare the average with the plan line at the average's own date.
   WeekAverage average = weekly_average(today);
   info.diff = average.kg - plan_kg_at(average.mean_day);
-  if (info.diff > balance::kPlanToleranceKg) info.status = -1;        // behind
-  else if (info.diff < -balance::kPlanToleranceKg) info.status = 1;   // ahead
-  else info.status = 0;                                              // on track
+  if (info.diff > balance::kPlanToleranceKg)
+    info.status = -1; // behind
+  else if (info.diff < -balance::kPlanToleranceKg)
+    info.status = 1; // ahead
+  else
+    info.status = 0; // on track
 
   int week = std::max(0, (today - plan.start_day) / 7);
   info.week_end_day = plan.start_day + week * 7 + 6;
@@ -146,13 +149,13 @@ void Game::set_plan_mode(PlanMode mode, Time now) {
 }
 
 void Game::set_plan_pace(float kg_per_week, Time now) {
-  float rounded = std::round(kg_per_week * 20.f) / 20.f;  // to the nearest 0.05 kg
+  float rounded = std::round(kg_per_week * 20.f) / 20.f; // to the nearest 0.05 kg
   state.plan.pace = std::max(balance::kMinPaceKgWeek, rounded);
   restart_plan(now);
 }
 
 void Game::set_plan_target_day(int d, Time now) {
-  state.plan.target_day = std::max(day_of(now) + 7, d);  // at least a week away
+  state.plan.target_day = std::max(day_of(now) + 7, d); // at least a week away
   restart_plan(now);
 }
 
@@ -166,4 +169,4 @@ void Game::reward_plan_week(int d) {
   emit(EventType::PlanWeekMet, (d - plan.start_day) / 7 + 1);
 }
 
-}  // namespace pet
+} // namespace pet
