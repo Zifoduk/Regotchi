@@ -104,7 +104,7 @@ and levels you up as many times as the XP allows. Undoing an action calls
 | `focus.cpp` | The face-down focus timer ("expedition") | `focus_start`, `focus_abort` |
 | `alarm.cpp` | The alarm clock | `set_alarm`, `alarm_snooze`, `alarm_dismiss` |
 | `rewards.cpp` | XP, levels, coins, weekly boss | `give_reward`, `take_back_reward`, `xp_for_next_level` |
-| `goals.cpp` | Daily goals, quests, Perfect Day, streaks | `daily_goals_met`, `quests`, `check_goals`, `close_day` |
+| `goals.cpp` | Daily goals, quests, Perfect Day, streaks, and what the daily ceremonies show | `daily_goals_met`, `quests`, `check_goals`, `close_day`, `ceremony`, `day_summary`, `week_report` |
 
 ### How the cat feels
 

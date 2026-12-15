@@ -62,6 +62,7 @@ src/
     ui.cpp / ui.hpp       the machinery: builds pages, moves between them, refreshes them
     notifications.cpp     the pop-up text and sound for each game event
     toast.cpp             the pop-up messages
+    celebration.cpp       the animation and tune for each big moment (level-up, Perfect Day, boss K.O....)
     sound.cpp             sound effects
     pages/                one file per page (+ page_template.cpp to copy)
     overlays/             one file per full-screen pop-up

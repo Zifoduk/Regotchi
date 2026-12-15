@@ -4,6 +4,8 @@
 //   - the clock and date
 //   - the cat: stroke it to pet it, tap it to make it hop
 //   - water and vitamin buttons on either side: one tap logs a glass or a dose
+//   - the streak flame beside the cat (it grows with the overall streak) and three quest pips under the
+//     date that fill as today's quests are done; tap either to open Progress
 //   - a chip above the cat with the next task or the running activity timer, and a tick button beside a
 //     task to complete it from here
 //   - a status line at the bottom that opens the Progress overlay
@@ -24,6 +26,8 @@ namespace ui {
 // How long the cat celebrates a finished task (happy, with a tick and a heart).
 static const uint32_t kTaskDoneReactionMs = 4000;
 
+static const int kPipSize = 10;
+
 static const int kClockDrift[][2] = {{0, 0}, {-28, 6}, {24, 12}, {-14, 18}, {30, 4}, {-30, 14}, {12, 20}, {-6, 8}};
 
 // ============================================================ Widgets
@@ -40,6 +44,9 @@ static lv_obj_t* s_cat;
 static lv_obj_t* s_icon;      // small icon next to the cat: Zz, thermometer, scale, glass...
 static lv_obj_t* s_away_text; // shown instead of the cat during a focus expedition
 static lv_obj_t* s_status;    // "Kitten - Lv 1 - 3 coins >"
+static lv_obj_t* s_flame;     // the streak flame left of the cat
+static lv_obj_t* s_streak;    // the streak's length, under the flame
+static lv_obj_t* s_pips[3];   // today's quests: filled when done
 static lv_obj_t* s_water_button;
 static lv_obj_t* s_water_text;
 static lv_obj_t* s_vitamin_button;
@@ -205,13 +212,13 @@ static void create(lv_obj_t* tile) {
   lv_obj_set_style_text_font(chip_text, &lv_font_montserrat_14, 0);
   lv_label_set_long_mode(chip_text, LV_LABEL_LONG_MODE_DOTS); // "..." if too long
   lv_obj_set_width(chip_text, 200);
-  lv_obj_align(s_chip, LV_ALIGN_TOP_MID, 0, 124);
+  lv_obj_align(s_chip, LV_ALIGN_TOP_MID, 0, 132);
   on_click(s_chip, [] {
     if (s_chip_opens) go_to(*s_chip_opens);
   });
   s_chip_done = button(s_full_face, LV_SYMBOL_OK, colors::tasks, 40, 30);
   button_fill(s_chip_done, colors::tasks, colors::ink);
-  lv_obj_align(s_chip_done, LV_ALIGN_TOP_MID, 136, 124); // just right of the chip
+  lv_obj_align(s_chip_done, LV_ALIGN_TOP_MID, 136, 132); // just right of the chip
   on_click(s_chip_done, complete_chip_task);
 
   s_icon = sprite(tile, "icon_zz", kSpriteScale);
@@ -222,6 +229,36 @@ static void create(lv_obj_t* tile) {
     if (std::string(s_icon_name) == "icon_scale") go_to(weigh_in_page);
     if (std::string(s_icon_name) == "icon_dumbbell") go_to(activity_page);
   });
+
+  // Today's quests as three pips between the date and the chip.
+  lv_obj_t* pips = lv_obj_create(s_full_face);
+  lv_obj_remove_style_all(pips);
+  lv_obj_set_size(pips, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(pips, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(pips, 8, 0);
+  lv_obj_set_style_pad_all(pips, 4, 0); // a little more to tap
+  lv_obj_align(pips, LV_ALIGN_TOP_MID, 0, 112);
+  for (lv_obj_t*& pip : s_pips) {
+    pip = lv_obj_create(pips);
+    lv_obj_remove_style_all(pip);
+    lv_obj_set_size(pip, kPipSize, kPipSize);
+    lv_obj_set_style_radius(pip, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(pip, 2, 0);
+    lv_obj_set_style_border_color(pip, colors::gold, 0);
+    lv_obj_set_style_bg_color(pip, colors::gold, 0);
+    lv_obj_remove_flag(pip, LV_OBJ_FLAG_CLICKABLE);
+  }
+  on_click(pips, [] { open_overlay(progress_overlay); });
+
+  // The streak flame, left of the cat (the mood icon is on the right).
+  s_flame = sprite(s_full_face, "icon_flame_1", kSpriteScale);
+  lv_obj_align(s_flame, LV_ALIGN_CENTER, -110, -58);
+  s_streak = label(s_full_face, &lv_font_montserrat_16, colors::gold);
+  lv_obj_align(s_streak, LV_ALIGN_CENTER, -110, -18);
+  for (lv_obj_t* part : {s_flame, s_streak}) {
+    lv_obj_add_flag(part, LV_OBJ_FLAG_CLICKABLE);
+    on_click(part, [] { open_overlay(progress_overlay); });
+  }
 
   s_water_button = round_button(s_full_face, colors::water, "icon_glass", &s_water_text);
   lv_obj_align(s_water_button, LV_ALIGN_CENTER, -169, 17);
@@ -445,6 +482,23 @@ static void refresh_cat() {
   }
 }
 
+// The streak flame (hidden with no streak) and the quest pips.
+static void refresh_markers() {
+  pet::Game& g = game();
+  int streak = g.state.streaks.overall;
+  std::string flame = flame_sprite(streak);
+  show(s_flame, !flame.empty());
+  show(s_streak, !flame.empty());
+  if (!flame.empty()) set_sprite(s_flame, flame);
+  set_text(s_streak, "%d", streak);
+
+  std::vector<pet::Quest> quests = g.quests(now());
+  for (int i = 0; i < 3; i++) {
+    show(s_pips[i], i < (int)quests.size());
+    set_bg_opa(s_pips[i], i < (int)quests.size() && quests[i].done ? LV_OPA_COVER : LV_OPA_TRANSP);
+  }
+}
+
 static void refresh() {
   pet::Game& g = game();
   pet::Time t = now();
@@ -453,6 +507,7 @@ static void refresh() {
   refresh_rings();
   set_text(button_label(s_status), "%s - Lv %d - %d coin%s  " LV_SYMBOL_RIGHT, pet::life_stage_name(g.life_stage(t)),
            g.state.level, g.state.coins, g.state.coins == 1 ? "" : "s");
+  refresh_markers();
   refresh_chip();
   refresh_buttons();
   refresh_cat();
@@ -488,15 +543,28 @@ static void on_event(const pet::Event& event) {
     hop(24);
     spawn_heart();
     break;
-  // Big moments: sparkles and a big hop.
-  case EventType::LevelUp:
+  // Big moments: each has its own celebration over the screen (celebration.cpp); the cat joins in.
   case EventType::QuestDone:
+    react("happy", "icon_sparkle", 2000);
+    hop(16);
+    break;
+  case EventType::LevelUp:
+    react("happy", "icon_coin", 3000);
+    hop(32);
+    break;
   case EventType::PerfectDay:
+    react("happy", "icon_heart", 4000);
+    hop(28);
+    for (int i = 0; i < 3; i++) spawn_heart();
+    break;
+  case EventType::BossDefeated:
+    react("active", "icon_sparkle", 3000);
+    hop(32);
+    break;
   case EventType::WeightMilestone:
   case EventType::NewBestShape:
   case EventType::StageChanged:
   case EventType::PlanWeekMet:
-  case EventType::BossDefeated:
   case EventType::FocusDone:
     react("happy", "icon_sparkle", 3000);
     hop(24);

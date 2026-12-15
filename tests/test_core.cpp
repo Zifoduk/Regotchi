@@ -211,6 +211,79 @@ TEST(three_of_four_goals_keep_streak) {
   CHECK_EQ(g.state.streaks.activity, 0);
 }
 
+// ------------------------------------------------------------------ daily ceremonies
+
+TEST(ceremony_follows_the_time_of_day) {
+  Game g = fresh(at(0, 8));                      // Friday
+  CHECK(g.ceremony(at(0, 5)) == Ceremony::None); // too early for the morning card
+  CHECK(g.ceremony(at(0, 7)) == Ceremony::Morning);
+  CHECK(g.ceremony(at(0, 19, 59)) == Ceremony::Morning);
+  CHECK(g.ceremony(at(0, 20)) == Ceremony::Evening);
+  CHECK(g.ceremony(at(1, 1)) == Ceremony::Evening);  // 01:00 still belongs to Friday
+  CHECK(g.ceremony(at(1, 4)) == Ceremony::None);     // Saturday has begun
+  CHECK(g.ceremony(at(2, 12)) == Ceremony::Morning); // Sunday morning
+  CHECK(g.ceremony(at(2, 21)) == Ceremony::Report);  // Sunday evening: the week's report card
+  CHECK(g.ceremony(at(3, 3)) == Ceremony::Report);   // 03:00 Monday is still Sunday's game day
+}
+
+TEST(day_summary_counts_goals_quests_and_coins) {
+  Game g = fresh(at(0, 8));
+  int d = day_of(at(0, 12));
+  DaySummary empty = g.day_summary(d);
+  CHECK_EQ(empty.goals_met, 1); // no tasks counts as met
+  CHECK(empty.tasks && !empty.water && !empty.streak_day);
+  CHECK_EQ(empty.quests, 3);
+
+  for (int i = 0; i < g.state.water_goal; i++) g.drink(at(0, 10 + i % 8));
+  g.take_vitamin(0, at(0, 9, 30));
+  DaySummary three = g.day_summary(d);
+  CHECK_EQ(three.goals_met, 3);
+  CHECK(three.water && three.vitamins && !three.activity);
+  CHECK(three.streak_day && !three.perfect);
+  CHECK_EQ(three.coins, g.day(d).coins);
+  CHECK(three.coins > 0);
+
+  move(g, 0, 18, 30);
+  DaySummary perfect = g.day_summary(d);
+  CHECK(perfect.perfect);
+  CHECK_EQ(perfect.goals_met, 4);
+  CHECK_EQ(g.daily_goals_met(d), 4);
+  int quests_done = 0;
+  for (const Quest& quest : g.quests(at(0, 20)))
+    if (quest.done) quests_done++;
+  CHECK_EQ(perfect.quests_done, quests_done);
+}
+
+TEST(week_report_grades_the_week) {
+  // Adopted on Monday: four perfect days, then three days with nothing done (no tasks still counts as met).
+  Game g = fresh(at(3, 8));
+  for (int d = 3; d < 7; d++) perfect_day(g, d);
+  g.tick(at(9, 20));
+  WeekReport report = g.week_report(day_of(at(9, 20)));
+  CHECK_EQ(report.days, 7);
+  CHECK_EQ(report.goals_possible, 28);
+  CHECK_EQ(report.goals_met, 4 * 4 + 3);
+  CHECK_EQ(report.perfect_days, 4);
+  CHECK_EQ(report.grade, 'C'); // 19 of 28 is 67 %
+  CHECK(report.coins > 0);
+  CHECK(std::string(report.boss) == boss_name(week_of_day(day_of(at(9, 20)))));
+  CHECK_EQ(report.boss_hp, g.state.boss.hp);
+  CHECK(report.boss_defeated == (g.state.boss.hp == 0));
+
+  // Every day perfect: an A, and the boss is beaten.
+  Game best = fresh(at(3, 8));
+  for (int d = 3; d < 10; d++) perfect_day(best, d);
+  WeekReport top = best.week_report(day_of(at(9, 20)));
+  CHECK_EQ(top.grade, 'A');
+  CHECK(top.boss_defeated);
+  CHECK_EQ(top.boss_hp, 0);
+
+  // Adopted on Wednesday: Monday and Tuesday don't count against you.
+  Game late = fresh(at(5, 8));
+  CHECK_EQ(late.week_report(day_of(at(9, 20))).days, 5);
+  CHECK_EQ(late.week_report(day_of(at(5, 20))).days, 1);
+}
+
 // ------------------------------------------------------------------ weight
 
 TEST(weight_first_entry_sets_goal) {

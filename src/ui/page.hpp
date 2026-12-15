@@ -61,6 +61,10 @@ extern const Overlay progress_overlay;      // overlays/progress.cpp
 extern const Overlay new_task_overlay;      // overlays/new_task.cpp
 extern const Overlay alarm_ringing_overlay; // overlays/alarm_ringing.cpp
 extern const Overlay wifi_overlay;          // overlays/wifi.cpp
+// The daily ceremonies: ui.cpp opens one the first time the screen wakes in its part of the day.
+extern const Overlay morning_card_overlay; // overlays/morning_card.cpp
+extern const Overlay wrap_up_overlay;      // overlays/wrap_up.cpp
+extern const Overlay report_card_overlay;  // overlays/report_card.cpp
 
 // Extra things one page offers another.
 void settings_scroll_to_plan(); // pages/settings.cpp: show the Weight plan settings

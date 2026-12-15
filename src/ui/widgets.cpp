@@ -562,4 +562,12 @@ std::string cat_sprite(const char* mood, int body_stage) {
   return format("cat_%s_s%d", mood, body_stage);
 }
 
+// The flame grows at 3 and at 7 days: a week-long streak gets the biggest one.
+std::string flame_sprite(int streak) {
+  if (streak <= 0) return "";
+  if (streak < 3) return "icon_flame_1";
+  if (streak < 7) return "icon_flame_2";
+  return "icon_flame_3";
+}
+
 } // namespace ui

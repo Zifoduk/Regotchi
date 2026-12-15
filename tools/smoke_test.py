@@ -21,12 +21,16 @@ TIMEOUT_S = 120
 
 # Each run: a name, the save to start from (None = a new game), the start time, and the script.
 # "tour DIR" visits every page and overlay; the rest tries a few real actions on top.
+# WAKE lets the screen dim, then touches it: the first wake in a part of the day presents its ceremony.
+WAKE = "wait 21000; tap 233 60; wait 800"
 RUNS = [
     ("new_game", None, "2026-12-14 10:30",
      "wait 500; tour {dir}; key n; key n; screen Tasks; shot {dir}/tasks_with_two.bmp;"
-     " screen Home; key a; wait 1200; shot {dir}/alarm_ringing.bmp; key g; wait 1100; print"),
+     " screen Home; key a; wait 1200; shot {dir}/alarm_ringing.bmp; key g; wait 1100;"
+     f" {WAKE}; shot {{dir}}/morning_card_on_wake.bmp; print"),
     ("nine_days", OLD_SAVE, "2026-12-20 13:30",
-     "wait 500; tour {dir}; screen Home; tap 64 250; wait 500; shot {dir}/home_after_water.bmp; print"),
+     "wait 500; tour {dir}; screen Home; tap 64 250; wait 500; shot {dir}/home_after_water.bmp;"
+     f" advance 420; {WAKE}; shot {{dir}}/report_card_on_wake.bmp; print"),
 ]
 
 

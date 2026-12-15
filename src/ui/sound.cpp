@@ -28,6 +28,11 @@ static const SoundEffect kSounds[] = {
     {"pill", pet::kSoundMisc, {{1000, 60}, {1500, 60}}},
     {"reward", pet::kSoundMisc, {{660, 70}, {880, 70}, {1320, 120}}},
     {"fanfare", pet::kSoundMisc, {{523, 90}, {659, 90}, {784, 90}, {1046, 220}}},
+    // Each big moment has its own tune (see celebration.cpp).
+    {"quest", pet::kSoundMisc, {{784, 60}, {1046, 60}, {1318, 120}}},
+    {"levelup", pet::kSoundMisc, {{523, 70}, {659, 70}, {784, 70}, {1046, 70}, {1318, 70}, {1568, 260}}},
+    {"perfect", pet::kSoundMisc, {{1046, 90}, {0, 30}, {1046, 90}, {1318, 90}, {1568, 90}, {2093, 320}}},
+    {"knockout", pet::kSoundMisc, {{196, 70}, {131, 70}, {98, 180}, {0, 260}, {784, 90}, {1046, 260}}},
     {"remind", pet::kSoundMisc, {{880, 120}, {0, 80}, {880, 120}}},
     // The notification chime for reminders: its own tune and its own volume (Settings > Reminders).
     {"notify", pet::kSoundReminder, {{1319, 90}, {0, 40}, {1568, 90}, {0, 40}, {2093, 180}}},

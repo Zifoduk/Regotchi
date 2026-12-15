@@ -7,6 +7,9 @@
 //                                 -> each page's on_event (e.g. the cat hops on Home)
 //   2. refresh the page on screen and its neighbours, and any open overlay
 //   3. while the screen is dimmed, nudge everything a few pixels (against AMOLED burn-in)
+//
+// When the screen wakes, the cat may present a daily ceremony (the morning card, the evening wrap-up or the
+// Sunday report card): see present_ceremony().
 #include "ui/ui.hpp"
 
 #include <algorithm>
@@ -321,7 +324,8 @@ bool show_screen(const std::string& name) {
 
 static Screen s_screen = Screen::Awake;
 static bool s_wake_request = false;
-static int s_shift_step = -1; // which step of kShiftSteps the screen is at; -1 = centred
+static bool s_woken_by_popup = false; // the wake just asked for is for a pop-up, not for someone picking it up
+static int s_shift_step = -1;         // which step of kShiftSteps the screen is at; -1 = centred
 
 // The order the screen visits the spots round the centre: a 3 x 3 grid, in a loop.
 static const int kShiftSteps[][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
@@ -339,6 +343,7 @@ bool take_wake_request() {
 // Ask app.cpp to light the screen up (see notifications.cpp).
 void wake_screen() {
   s_wake_request = true;
+  s_woken_by_popup = true;
 }
 
 static void shift_screen() {
@@ -355,9 +360,35 @@ static void shift_screen() {
   lv_obj_set_style_translate_y(s_tileview, y, 0);
 }
 
+// ============================================================ Daily ceremonies
+// The first time someone wakes the screen in a part of the day (a touch or picking it up, not a reminder
+// lighting it up), the cat presents that part's ceremony; the game says which one belongs to the time
+// (Game::ceremony). Each is shown once a day. This is only remembered until the device restarts: a restart may
+// show today's card again, which does no harm.
+
+static int s_presented_day[4] = {-1, -1, -1, -1}; // per pet::Ceremony: the game day it was last shown
+
+static void present_ceremony() {
+  pet::Time t = now();
+  pet::Ceremony ceremony = s_game->ceremony(t);
+  if (ceremony == pet::Ceremony::None || any_overlay_open()) return; // don't cover what the user left open
+  int today = pet::day_of(t);
+  int& presented = s_presented_day[(int)ceremony];
+  if (presented == today) return;
+  presented = today;
+  if (ceremony == pet::Ceremony::Morning) open_overlay(morning_card_overlay);
+  if (ceremony == pet::Ceremony::Evening) open_overlay(wrap_up_overlay);
+  if (ceremony == pet::Ceremony::Report) open_overlay(report_card_overlay);
+}
+
 void set_screen(Screen screen) {
+  // app.cpp calls this on every loop, so a pop-up's wake request is only true for the wake it caused.
+  bool by_popup = s_woken_by_popup;
+  s_woken_by_popup = false;
   if (screen == s_screen) return;
+  bool waking = screen == Screen::Awake;
   s_screen = screen;
+  if (waking && !by_popup) present_ceremony(); // a reminder waking the screen must not be covered by a card
   bool dimmed = screen_dimmed();
   for (Tile& tile : s_tiles)
     if (tile.background) show(tile.background, !dimmed);
@@ -412,6 +443,7 @@ void init(pet::Game* game, hal::Platform* hw) {
   create_pages(screen);
   create_overlays();
   toast_init();
+  celebration_init(); // above the pop-ups
   sound_init();
   s_ready = true;
   update();

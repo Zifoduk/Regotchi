@@ -222,7 +222,7 @@ Finishing tasks should feel good straight away, not only add to a number on the 
 
 ### Order for finishing the product
 
-Steps 1 to 8 above are built, and step 9 and the first half of step 10 are partly built. Everything below is
+Steps 1 to 8 above are built, step 9 is partly built, and the first half of step 10 is built. Everything below is
 what is left, in the order to do it. Earlier steps make the later ones safer or cheaper, so the order matters.
 
 1. **Run it on the board for a week.** Use it daily. This produces the real list of bugs and tuning before more is
@@ -235,9 +235,10 @@ what is left, in the order to do it. Earlier steps make the later ones safer or 
      new game and with a 9-day save, and keeps the screenshots in `build/smoke/`.
    - CI (`.github/workflows/ci.yml`) that builds with warnings as errors, runs the tests and the smoke test,
      and builds the board firmware on every push.
-3. **Gamification v3, items 4 to 6:** the daily ceremonies (morning card, evening wrap-up, Sunday report card), the
-   streak flame and quest pips on Home, and distinct celebrations. They need no new saved data and fix the
-   "I forget the game exists" problem straight away.
+3. **Gamification v3, items 4 to 6 (built):** the daily ceremonies (morning card, evening wrap-up, Sunday report
+   card), the streak flame and quest pips on Home, and distinct celebrations. They need no new saved data and fix
+   the "I forget the game exists" problem straight away. The flame, the ceremony screens and the celebrations use
+   placeholder art and beeps for now (see step 4 and the sprite list in section 8).
 4. **Real art.** Start with the 5 body stages and an idle animation (the weight feature depends on them), then the
    pill-bottle, drinking and scale sprites. Draw the room items, boss damage states and gift in step 5 as that work
    starts. Replace the placeholders from `tools/make_placeholders.py` as each real sprite arrives.

@@ -6,6 +6,8 @@
 //   sound:   a sound effect name from sound.cpp. nullptr = silent.
 //   wake:    true = light the screen up (from dimmed or off) so the pop-up can be read. For things
 //            that happen on their own, like reminders; the alarm wakes the screen by itself (app.cpp).
+//   celebration, heading: a big moment's own animation (celebration.cpp). Its banner shows the heading over
+//            the message instead of a pop-up, and the sound plays when it starts (they queue up).
 // Events not listed here show nothing. The cat's own reactions are on the home page.
 #include "ui/ui.hpp"
 
@@ -18,27 +20,29 @@ struct Notification {
   const char* message;
   const char* sound;
   bool wake = false;
+  Celebration celebration = Celebration::None;
+  const char* heading = ""; // the banner's big words, for a celebration
 };
 
 static const Notification kNotifications[] = {
     // ---- Rewards
-    {EventType::LevelUp, "Level up! Now level {value}", "fanfare"},
-    {EventType::QuestDone, "Quest done: {text}", "reward"},
-    {EventType::PerfectDay, "PERFECT DAY! +{value} bonus coins", "fanfare"},
+    {EventType::LevelUp, "Now level {value}", "levelup", false, Celebration::LevelUp, "Level up!"},
+    {EventType::QuestDone, "Quest done: {text}", "quest", false, Celebration::Quest},
+    {EventType::PerfectDay, "+{value} bonus coins", "perfect", false, Celebration::PerfectDay, "Perfect Day!"},
     {EventType::StreakFreezeEarned, "Streak freeze earned", nullptr},
     {EventType::StreakFreezeUsed, "A streak freeze saved your streak", nullptr},
-    {EventType::BossDefeated, "You beat the {text}!", "fanfare"},
+    {EventType::BossDefeated, "You beat the {text}", "knockout", false, Celebration::KnockOut, "K.O.!"},
     {EventType::NewBoss, "A {text} appeared!", nullptr},
 
     // ---- Weight
-    {EventType::WeightMilestone, "Milestone: {value} kg lost!", "fanfare"},
+    {EventType::WeightMilestone, "{value} kg lost", "fanfare", false, Celebration::Milestone, "Milestone!"},
     {EventType::NewBestShape, "New best shape!", nullptr},
     {EventType::StageChanged, "Your cat's body is changing...", nullptr},
-    {EventType::PlanWeekMet, "Plan week {value} on target!", "fanfare"},
+    {EventType::PlanWeekMet, "Plan week {value} done", "fanfare", false, Celebration::Milestone, "On target!"},
     {EventType::WeightLogged, nullptr, "reward"},
 
     // ---- Reminders (never during quiet hours, 22:00 - 09:00)
-    {EventType::WaterDue, "Water time - {value} glasses to go", "notify", true},
+    {EventType::WaterDue, "Time to drink a glass of water", "notify", true},
     {EventType::VitaminDue, "Time for your {text}", "notify", true},
     {EventType::TaskDue, "Due now: {text}", "notify", true},
     {EventType::WeighInDue, "Time to weigh in", "notify", true},
@@ -71,13 +75,14 @@ static void replace(std::string& text, const std::string& placeholder, const std
 void show_notification(const pet::Event& event) {
   for (const Notification& n : kNotifications) {
     if (n.event != event.type) continue;
-    if (n.message) {
-      std::string message = n.message;
-      replace(message, "{value}", std::to_string(event.value));
-      replace(message, "{text}", event.text);
+    std::string message = n.message ? n.message : "";
+    replace(message, "{value}", std::to_string(event.value));
+    replace(message, "{text}", event.text);
+    if (n.celebration != Celebration::None)
+      celebrate(n.celebration, n.heading, message, n.sound);
+    else if (n.message)
       toast(message);
-    }
-    if (n.sound) sound(n.sound);
+    if (n.sound && n.celebration == Celebration::None) sound(n.sound);
     if (n.wake) wake_screen();
     return;
   }

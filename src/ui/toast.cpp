@@ -1,6 +1,8 @@
 // Toasts: the pop-up messages near the top of the screen.
 // Messages wait in a queue and show one after another. A message with an Undo
-// button stays up a little longer; only the newest action can be undone.
+// button stays up a little longer, and shows straight away: only the newest action
+// can be undone, so it replaces older Undo messages, and a plain message it cuts
+// short shows again after it.
 #include <deque>
 
 #include "ui/ui.hpp"
@@ -20,6 +22,7 @@ static lv_obj_t* s_text = nullptr;
 static lv_obj_t* s_undo_button = nullptr;
 static std::deque<Message> s_waiting; // messages not shown yet
 static std::function<void()> s_undo;  // what Undo does for the message on screen
+static std::string s_shown;           // the text of the message on screen
 static uint32_t s_hide_at = 0;        // when the message on screen goes away
 
 static bool on_screen() {
@@ -35,6 +38,7 @@ static void show_next() {
   Message message = std::move(s_waiting.front());
   s_waiting.pop_front();
   lv_label_set_text(s_text, message.text.c_str());
+  s_shown = message.text;
   s_undo = std::move(message.undo);
   bool has_undo = (bool)s_undo;
   show(s_undo_button, has_undo);
@@ -44,10 +48,17 @@ static void show_next() {
 }
 
 static void add(Message message) {
-  // A new undo replaces an undo message still on screen.
-  if (message.undo && s_undo) s_hide_at = 0;
-  s_waiting.push_back(std::move(message));
-  if (!on_screen() || s_hide_at == 0) show_next();
+  if (!message.undo) {
+    s_waiting.push_back(std::move(message));
+    if (!on_screen()) show_next();
+    return;
+  }
+  // Older Undo messages can no longer undo anything: drop the waiting ones.
+  std::erase_if(s_waiting, [](const Message& waiting) { return (bool)waiting.undo; });
+  // A plain message on screen is cut short and shows again afterwards; an Undo one is simply replaced.
+  if (on_screen() && !s_undo) s_waiting.push_front({s_shown, nullptr});
+  s_waiting.push_front(std::move(message));
+  show_next();
 }
 
 void toast(const std::string& text) {

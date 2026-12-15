@@ -14,7 +14,8 @@ that covers the pages until it's closed.
   row 1 (swipe ↑):   Plan
 
   Overlays: Progress (from Home's status line), New task (from Tasks), Wi-Fi (from Settings),
-            Alarm ringing (by itself)
+            Alarm ringing (by itself), and the daily ceremonies: Morning card, Wrap-up and
+            Report card (when the screen wakes, see below)
 ```
 
 The layout lives in [page_list.cpp](../../src/ui/page_list.cpp). Each page is one file in
@@ -201,6 +202,25 @@ To use a variable inside the lambda, list it in the brackets: `[i] { tap_row(i);
 3. Refresh any open overlay, and keep the alarm sound going while the alarm rings.
 4. While the screen is dimmed, move everything a few pixels once a minute (against AMOLED burn-in).
 
+## The daily ceremonies
+
+The first time someone wakes the screen (from dimmed or off, by a touch or picking it up; not a reminder
+lighting it up) in a part of the day, the cat presents that part's
+ceremony: the **Morning card** (today's quests) from 07:00, the evening **Wrap-up** (the day's goals, coins and
+the streak flame) from 20:00, and on Sundays the week's **Report card** instead of the wrap-up.
+`present_ceremony()` in [ui.cpp](../../src/ui/ui.cpp) opens it; the game decides which one belongs to the time
+(`Game::ceremony`) and what they show (`day_summary`, `week_report`). Each is shown once a day, and not over
+an overlay you left open. Which ones were shown is only kept until the device restarts.
+
+## Celebrations
+
+A big moment (a quest done, a level-up, a Perfect Day, a boss beaten, a weight milestone or a plan week on
+target) gets its own animation and tune, drawn above everything by
+[celebration.cpp](../../src/ui/celebration.cpp): a banner with a heading over the message, plus sparkles,
+falling coins, confetti, the boss being knocked out or floating hearts. They queue up and play in turn, and take
+no touches. While the screen is dimmed the message shows as a plain pop-up instead. Which event gets which
+celebration is a column in `notifications.cpp` (below); the cat on Home also reacts in its own way.
+
 ## The dimmed screen
 
 `app.cpp` decides whether the screen is awake, dimmed or off, and calls `ui::set_screen`. While it is
@@ -221,6 +241,14 @@ Hidden widgets take no touches, so the first touch on the dimmed face just wakes
 Change the words or the sound there. `{value}` and `{text}` are filled in from the event (see
 `game/events.hpp` for what each event carries). `nullptr` means "none". Add `true` at the end of a line
 to light the screen up for that pop-up (the reminders do), so it can be read from across the desk.
+A big moment adds a celebration and a heading after that:
+
+```cpp
+    {EventType::LevelUp, "Now level {value}", "levelup", false, Celebration::LevelUp, "Level up!"},
+```
+
+The banner then shows the heading over the message instead of a pop-up, and the sound plays when the
+celebration starts (see "Celebrations" above).
 
 Sound effects are short tunes of beeps in [sound.cpp](../../src/ui/sound.cpp). To use a real
 recording instead, put a WAV file named after the sound in `src/audio/` (e.g. `src/audio/fanfare.wav`).
@@ -252,7 +280,8 @@ Sprites are PNG files in `assets/sprites/`. `art/` holds the finished art and wi
 arrays. Refer to one by its file name without `.png`: `sprite(tile, "icon_heart", 2)`.
 
 The cat's sprites are named `cat_<mood>_s<body stage>`, e.g. `cat_happy_s2`. Build the name with
-`cat_sprite("happy", stage)`. The moods are idle, happy, active, sleep, sad, sick, and the four sad faces for
+`cat_sprite("happy", stage)`. The streak flame comes in three sizes, `icon_flame_1` to `_3`: pick one with
+`flame_sprite(streak)`. The moods are idle, happy, active, sleep, sad, sick, and the four sad faces for
 an ignored reminder: thirsty (water), heavy (weigh-in), unwell (vitamins) and restless (activity).
 
 **LVGL never scales a sprite at run time** (it is slow on the board). `scale` is 1 or 2, and `png2c.py` stores

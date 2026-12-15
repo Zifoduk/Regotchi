@@ -45,7 +45,10 @@ Status key:
 | Undo | Water, vitamins and tasks show a toast with an **Undo** button for 4 s. Only the latest action can be undone | One tap is easy to hit by mistake; undo is cheaper than a confirmation | Default |
 | Home chip | Under the date: the running activity timer ("▶ Walk 12:07", tap to open it), otherwise the next task ("Next: Call mum 17:00", tap to open Tasks) with a **✓** button beside it that completes that task (with Undo) | The two things that need attention soonest | Default |
 | Progress | A sheet opened by tapping the status line at the bottom of Home (level, XP, coins, streaks, today's totals, quests, boss, bond). Tap to close; closes itself after 15 s | Glanceable without a page of its own | Default |
-| Overlays | Progress, New task and the ringing alarm cover the whole screen; swiping is disabled while one is open | Keeps one thing on screen at a time | Default |
+| Overlays | Progress, New task, the ringing alarm and the daily ceremonies cover the whole screen; swiping is disabled while one is open | Keeps one thing on screen at a time | Default |
+| Home markers | A streak flame left of the cat with the streak's length under it (hidden with no streak), and 3 quest pips under the date that fill as today's quests are done. Tapping either opens Progress. Hidden on the always-on face | The game stays in sight instead of in a menu | Default |
+| Streak flame sizes | Small for 1–2 days, medium for 3–6, large from 7 (`flame_sprite()` in `widgets.cpp`) | Grows visibly in the first week; 7 is when the first streak freeze is earned | Default |
+| Celebrations | Quest: sparkles burst from the cat (plus its pop-up). Level-up: a gold banner and a shower of coins. Perfect Day: a pink banner and confetti in the four habit colours. Boss beaten: the boss shakes, a white flash, a red "K.O." banner, and it falls away. Weight milestone and plan week on target: a green banner and floating hearts. Each has its own tune. They queue and play one at a time (1 s for a quest, 2.8 s for the rest), above everything, and take no touches. While dimmed, a plain pop-up instead (`celebration.cpp`) | A level-up, a Perfect Day and a boss kill each feel different from logging a glass of water | Default |
 | Home ring | 4 arcs (water blue, vitamins green, activity orange, tasks purple), gap at the bottom for the page dots | One glance shows the whole day | Default |
 | Notifications | A pink "toast" at the top, 2.6 s each (4 s with Undo), queued. It covers the page title or clock briefly | Never covers the cat | Default |
 | Brightness | Settings has 4 levels: 100, 160, 210, 255 (of 255). Default 3 (`kDefaultBrightness`) | Full brightness wears an AMOLED fastest; 210 is still bright on a desk | Default |
@@ -56,7 +59,7 @@ Status key:
 | Auto-return | Back to the home screen after 60 s untouched | The cat is the point | Default |
 | Petting | Stroke across the cat (about 140 px of finger movement) | A plain tap makes the cat hop, so pets need a stroke | Default |
 | Units | kg, litres, 24-hour clock | Matches a UK/EU user. Could become a setting | Default |
-| Sounds | Short square-wave chiptunes (tap, drink, reward, fanfare, reminder, alarm, purr) | Matches the 8-bit style | Default |
+| Sounds | Short square-wave chiptunes (tap, drink, reward, fanfare, reminder, alarm, purr, and quest, levelup, perfect and knockout for the celebrations) | Matches the 8-bit style | Default |
 | Reminder sound | Every reminder (water, vitamins, weigh-in, activity, tasks) plays its own rising three-note chime, `notify`, with its own volume (Settings > Reminders, default 100 %) | Asked for: a separate notification sound, so a reminder is told apart from a reward | Default |
 | Ignored reminders | The button or ring for it flashes about once a second (water: the blue button, blue ring and glass icon; vitamins: the green button and ring; weigh-in: the scale icon; activity: the orange ring on Home and on the Activity page). An overdue task flashes red on the Tasks page and on the Home chip | Asked for | — |
 
@@ -183,6 +186,8 @@ Settings is a scrolling list on the far right page. The weight goal is in Settin
 | Life stages | Kitten for < 7 days, Young cat < 30, Adult < 180, then Wise elder | Default; no separate art yet, label only |
 | Focus expedition | 25 min by default, set in Settings (lay the device face down). Finishing gives coins and XP; picking it up early gives nothing | Default |
 | Shake | Plays with the cat (counts as a pet) | Default |
+| Daily ceremonies | The first time someone wakes the screen in each part of the day (a touch or picking it up; a reminder lighting it up doesn't count, so the card never hides the reminder): the morning card (today's 3 quests and the streak) from 07:00 (`kMorningCardStartMin`), the evening wrap-up (the day's goals, quests, coins and the streak flame, which grows if 3 goals are met) from 20:00 (`kWrapUpStartMin`) until the day ends at 04:00, and on Sundays (`kReportCardWeekday`) the week's report card instead of the wrap-up. Nothing from 04:00 to 07:00. Each once a day, never over an overlay left open. Which were shown is not saved, so a restart can show today's again | Default |
+| Report card grade | The share of the week's daily goals met (from Monday, or from adoption day): A from 85 % (`kGradeAPercent`), B from 70 %, C from 50 %, otherwise D. There is no F | Default; kind, as Idea.md's "No shame" asks |
 
 ## Not built yet
 
@@ -203,6 +208,6 @@ These sprites were generated by [tools/make_placeholders.py](../tools/make_place
 
 - **Sleep, sad and sick cats:** face edits of your idle (`Sat`) sprite. Sick also uses paler colours.
 - **Body stages 1–4 of every mood:** the sprite squashed horizontally, with the face kept unscaled.
-- **All accessory icons and the boss.**
+- **All accessory icons and the boss**, including the three sizes of streak flame (`icon_flame_1` to `_3`).
 
 Drawing a real sprite with the same file name into `assets/sprites/art/` replaces its placeholder automatically. See [the style guide](Art/8bit_Pet_Character.md).

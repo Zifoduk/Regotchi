@@ -88,6 +88,14 @@ constexpr int kMaxFreezes = 2;
 // ---- Weekly boss
 constexpr int kBossHp = 500;
 
+// ---- Daily ceremonies (the first time the screen wakes in each part of the day)
+constexpr int kMorningCardStartMin = 7 * 60; // morning card: today's quests, from 07:00 ...
+constexpr int kWrapUpStartMin = 20 * 60;     // ... until 20:00; then the evening wrap-up until the day ends
+constexpr int kReportCardWeekday = 6;        // on Sundays (0 = Monday) the week's report card replaces the wrap-up
+constexpr int kGradeAPercent = 85;           // share of the week's daily goals met for each grade; below C is a D
+constexpr int kGradeBPercent = 70;
+constexpr int kGradeCPercent = 50;
+
 // ---- Bond
 constexpr int kBondPerPet = 1;
 constexpr int kMaxPetsPerDay = 10; // only the first 10 pets a day add bond

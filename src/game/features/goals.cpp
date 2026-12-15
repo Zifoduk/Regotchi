@@ -5,6 +5,8 @@
 //  - Perfect Day: all four goals met. It doubles the day's coins.
 //  - Streaks: worked out when a day ends. The overall streak needs 3 of the 4 goals,
 //    and a streak freeze (earned every 7 days) saves it once.
+//  - Daily ceremonies: the morning card, the evening wrap-up and the Sunday report card
+//    (shown by the UI; the rules for when, and what they count, are here).
 #include <algorithm>
 
 #include "game/game.hpp"
@@ -49,13 +51,7 @@ bool all_vitamins_taken(const State& state, const DayLog& log) {
 // ------------------------------------------------------------ daily goals
 
 int Game::daily_goals_met(int d) const {
-  const DayLog& log = day(d);
-  int met = 0;
-  if (log.glasses() >= state.water_goal) met++;
-  if (all_vitamins_taken(state, log)) met++;
-  if (log.active_minutes >= state.activity_goal) met++;
-  if (all_tasks_done(state, d)) met++;
-  return met;
+  return day_summary(d).goals_met;
 }
 
 bool Game::is_perfect_day(int d) const {
@@ -184,6 +180,65 @@ void Game::close_day(int d) {
   }
 
   reward_plan_week(d); // features/weight_plan.cpp
+}
+
+// ------------------------------------------------------------ daily ceremonies
+
+// The morning card from kMorningCardStartMin, then the evening wrap-up from kWrapUpStartMin until the game day
+// ends (04:00). On Sundays the week's report card takes the wrap-up's place. Nothing from 04:00 until morning.
+Ceremony Game::ceremony(Time now) const {
+  int minute = day_minute(now);
+  if (minute < balance::kMorningCardStartMin) return Ceremony::None;
+  if (minute < balance::kWrapUpStartMin) return Ceremony::Morning;
+  bool sunday = weekday_of_day(day_of(now)) == balance::kReportCardWeekday;
+  return sunday ? Ceremony::Report : Ceremony::Evening;
+}
+
+DaySummary Game::day_summary(int d) const {
+  const DayLog& log = day(d);
+  DaySummary summary;
+  summary.water = log.glasses() >= state.water_goal;
+  summary.vitamins = all_vitamins_taken(state, log);
+  summary.activity = log.active_minutes >= state.activity_goal;
+  summary.tasks = all_tasks_done(state, d);
+  summary.goals_met = (int)summary.water + (int)summary.vitamins + (int)summary.activity + (int)summary.tasks;
+  summary.quests = (int)quest_kinds(d).size();
+  for (int slot = 0; slot < summary.quests; slot++)
+    if (bit_is_set(log.quests_done, slot)) summary.quests_done++;
+  summary.coins = log.coins;
+  summary.perfect = log.perfect;
+  summary.streak_day = summary.goals_met >= balance::kGoalsForStreakDay;
+  return summary;
+}
+
+WeekReport Game::week_report(int d) const {
+  WeekReport report;
+  int monday = d - weekday_of_day(d);
+  int first = std::max(monday, day_of(state.adopted_at)); // days before the cat arrived don't count
+  for (int each = first; each <= d; each++) {
+    DaySummary summary = day_summary(each);
+    report.days++;
+    report.goals_met += summary.goals_met;
+    report.goals_possible += 4;
+    if (summary.perfect) report.perfect_days++;
+    report.coins += summary.coins;
+  }
+  int percent = report.goals_possible ? 100 * report.goals_met / report.goals_possible : 0;
+  if (percent >= balance::kGradeAPercent)
+    report.grade = 'A';
+  else if (percent >= balance::kGradeBPercent)
+    report.grade = 'B';
+  else if (percent >= balance::kGradeCPercent)
+    report.grade = 'C';
+
+  int week = week_of_day(d);
+  report.boss = boss_name(week);
+  if (state.boss.week == week) {
+    report.boss_defeated = state.boss.hp == 0;
+    report.boss_hp = state.boss.hp;
+    report.boss_max_hp = state.boss.max_hp;
+  }
+  return report;
 }
 
 } // namespace pet

@@ -106,5 +106,6 @@ std::string format(const char* format, ...);              // printf into a std::
 std::string clock_text(int minute);                       // 1025 -> "17:05" (wraps past midnight)
 std::string date_text(int game_day);                      // "3 Mar"
 std::string cat_sprite(const char* mood, int body_stage); // ("happy", 2) -> "cat_happy_s2"
+std::string flame_sprite(int streak);                     // the streak flame for a streak: "" for none, then 3 sizes
 
 } // namespace ui

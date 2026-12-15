@@ -46,6 +46,32 @@ struct Quest {
   bool done;
 };
 
+// The ceremony the cat presents the first time the screen wakes in a part of the day (see ceremony()).
+enum class Ceremony { None, Morning, Evening, Report };
+
+// How one day went: the evening wrap-up.
+struct DaySummary {
+  bool water = false, vitamins = false, activity = false, tasks = false; // each daily goal met
+  int goals_met = 0;                                                     // 0..4
+  int quests_done = 0, quests = 0;
+  int coins = 0; // coins earned that day
+  bool perfect = false;
+  bool streak_day = false; // enough goals met for the overall streak to grow when the day ends
+};
+
+// How the week (Monday to Sunday) has gone up to one day: the Sunday report card.
+struct WeekReport {
+  int days = 0;           // days of the week counted (not before the cat was adopted)
+  int goals_met = 0;      // daily goals met on those days
+  int goals_possible = 0; // 4 a day
+  int perfect_days = 0;
+  int coins = 0;    // coins earned on those days
+  char grade = 'D'; // 'A' .. 'D' from the share of goals met (balance::kGrade...)
+  bool boss_defeated = false;
+  int boss_hp = 0, boss_max_hp = 0;
+  const char* boss = ""; // the week's boss's name
+};
+
 // The 7-day average weight as of one day.
 struct WeekAverage {
   bool has_data = false; // there is a weigh-in on or before that day
@@ -191,6 +217,10 @@ class Game {
   // ---- Daily goals, quests and streaks (features/goals.cpp)
   std::vector<Quest> quests(Time now) const;
   int daily_goals_met(int day) const; // 0..4: water, vitamins, activity, tasks
+  // The daily ceremonies: which one belongs to this time of day, and what they show.
+  Ceremony ceremony(Time now) const;
+  DaySummary day_summary(int day) const;
+  WeekReport week_report(int day) const; // the week that `day` is in, from its Monday up to `day`
 
  private:
   std::vector<Event> events_;
