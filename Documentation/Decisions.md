@@ -176,8 +176,9 @@ These are in [Idea.md](Idea.md) but not in this first version:
 - **Mini-games, cat dreams, photo album, seasonal events.**
 - **Speech-to-text backend** for voice tasks (the simulator uses canned phrases).
 - **Companion web page:** naming several vitamins, longer history charts, editing tasks.
-- **Weather, NTP time sync, social features.**
-- **ESP32 hardware drivers:** they wait for the board.
+- **Weather and social features.** (Wi-Fi and NTP time sync are built; see the Technology table.)
+- **Tuning on the real board:** the ESP32 drivers (display, touch, speaker, IMU, RTC, Wi-Fi) are written, but the IMU
+  thresholds, memory use, drawing speed and volume still need checking in daily use.
 
 ## Placeholder art
 

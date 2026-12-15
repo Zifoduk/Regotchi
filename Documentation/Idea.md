@@ -140,7 +140,7 @@ Weight tracking is a core part of the product and cannot be turned off.
 6. **Distinct celebrations.** Each big moment gets its own animation and sound, so a level-up, a Perfect Day and a boss kill each feel different from logging a glass of water.
 7. **Mystery gifts.** Now and then, after a habit is logged, the cat drops a wrapped present holding a common, rare or legendary room item. This unpredictable reward is what keeps people checking in.
 
-**Build order:** start with 4, 5 and 6. They are quick, need no change to saved data, and fix the forgetting straight away. Then build 1 and 2 together as the main piece, followed by 3 and 7.
+**Build order:** start with 4, 5 and 6. They are quick, need no change to saved data, and fix the forgetting straight away. Then build 1 and 2 together as the main piece, followed by 3 and 7. Where this fits among the other remaining work is in "Order for finishing the product" in section 7.
 
 **Notes:**
 
@@ -176,6 +176,41 @@ Weight tracking is a core part of the product and cannot be turned off.
 10. Gamification v3: making it visible (daily ceremonies, Home markers, distinct celebrations, then room and
     unlocks, boss on Home, mystery gifts)
 11. Social features
+
+### Order for finishing the product
+
+Steps 1 to 8 above are built, and step 9 and the first half of step 10 are partly built. Everything below is
+what is left, in the order to do it. Earlier steps make the later ones safer or cheaper, so the order matters.
+
+1. **Run it on the board for a week.** Use it daily. This produces the real list of bugs and tuning before more is
+   built on top: IMU thresholds, dimming and burn-in, memory with Wi-Fi on, drawing speed, volume, RTC drift, and
+   the reward balance in `balance.hpp`.
+2. **Safety net.** Do this before changing saved data or the UI any further.
+   - Add a save migration path. `save.cpp` currently rejects any version other than 1, so the first change to
+     saved data would wipe a device in the field.
+   - Add a headless smoke test that visits every page and overlay and takes screenshots.
+   - Add CI that builds, runs the tests and runs the smoke test on every push.
+3. **Gamification v3, items 4 to 6:** the daily ceremonies (morning card, evening wrap-up, Sunday report card), the
+   streak flame and quest pips on Home, and distinct celebrations. They need no new saved data and fix the
+   "I forget the game exists" problem straight away.
+4. **Real art.** Start with the 5 body stages and an idle animation (the weight feature depends on them), then the
+   pill-bottle, drinking and scale sprites. Draw the room items, boss damage states and gift in step 5 as that work
+   starts. Replace the placeholders from `tools/make_placeholders.py` as each real sprite arrives.
+5. **Gamification v3, items 1, 2 and 7:** the room and shop (the coin sink), levels that unlock items, and mystery
+   gifts. These add saved data, so follow section 5 of the coding rules and use the migration path from step 2.
+6. **Gamification v3, item 3:** the boss on the Home screen, with damage numbers and a knock-out.
+7. **Voice tasks.** Choose the speech-to-text backend (most likely a Whisper server over Wi-Fi), then build the
+   recording and upload on the board. Until then the board cannot add tasks.
+8. **Web config page.** Task editing, naming several vitamins, history charts and CSV export. It builds on the
+   Wi-Fi code and benefits from the saved data being settled.
+9. **First-run and final polish.**
+   - An onboarding flow that sets the weight goal, water goal and vitamin time.
+   - Settings for units and timezone, which are fixed to kg, litres and UK time today.
+   - A pixel font to replace Montserrat.
+   - A real sound set to replace the beeps.
+   - A body-stage transformation animation, page transitions and a boot screen.
+10. **Later extras:** weather, mini-games, cat dreams, photo album, seasonal events, then social features. The case
+    design is also deferred until the hardware is settled.
 
 ## 8. Sprite list needed
 
