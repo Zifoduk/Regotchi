@@ -69,6 +69,11 @@ lv_obj_t* container(lv_obj_t* parent);
 void show(lv_obj_t* widget, bool visible);               // show or hide
 void set_text(lv_obj_t* label, const char* format, ...); // printf-style: set_text(l, "%d glasses", n)
 void set_text_color(lv_obj_t* label, lv_color_t color);
+// Style changes for refresh code. Each skips the change (and so the redraw) when it is already so: LVGL
+// redraws a widget on every lv_obj_set_style_... call, even one that changes nothing.
+void set_bg_color(lv_obj_t* widget, lv_color_t color);
+void set_bg_opa(lv_obj_t* widget, lv_opa_t opa);
+void set_border_color(lv_obj_t* widget, lv_color_t color);
 
 // ============================================================ Reacting to touches
 // Give each widget a piece of code to run, usually a lambda: on_click(btn, [] { ... });

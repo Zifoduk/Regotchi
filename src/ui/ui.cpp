@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "src/misc/cache/instance/lv_image_cache.h"
+
 namespace ui {
 
 static pet::Game* s_game = nullptr;
@@ -30,8 +32,14 @@ pet::Time now() {
 // ============================================================ Pages
 
 // LVGL's "tileview" holds the pages as tiles in a grid and handles the swiping.
+struct Tile {
+  lv_obj_t* tile = nullptr;           // the tileview's tile
+  lv_obj_t* content = nullptr;        // the page's widgets: the page builds into this
+  lv_obj_t* picture = nullptr;        // shows the snapshot while the pages slide (see "Fast swiping")
+  lv_draw_buf_t* snapshot = nullptr;  // the page drawn once, or nullptr when the page is live
+};
 static lv_obj_t* s_tileview = nullptr;
-static std::vector<lv_obj_t*> s_tiles; // one per kPageLayout entry, same order
+static std::vector<Tile> s_tiles; // one per kPageLayout entry, same order
 static std::vector<lv_obj_t*> s_dots;  // one per column
 
 static bool page_exists_at(int column, int row) {
@@ -57,7 +65,7 @@ static lv_dir_t swipe_directions(const PagePlace& place) {
 static const PagePlace& current_place() {
   lv_obj_t* tile = lv_tileview_get_tile_active(s_tileview);
   for (size_t i = 0; i < s_tiles.size(); i++)
-    if (s_tiles[i] == tile) return kPageLayout[i];
+    if (s_tiles[i].tile == tile) return kPageLayout[i];
   return kPageLayout[0];
 }
 
@@ -71,6 +79,52 @@ static int home_column() {
   return place_of(home_page).column;
 }
 
+// ---- Fast swiping
+// Drawing a whole page takes the board about 45 ms, too slow for a smooth swipe, and every frame of a swipe
+// redraws the whole screen. So while the pages slide, each page on screen is drawn once into a picture (a
+// snapshot) and the picture slides instead: copying a picture is the fastest thing LVGL draws. The page's own
+// widgets are hidden meanwhile and come back when the pages stop. A snapshot takes 434 KB; if there isn't room,
+// the page is simply drawn live.
+
+static bool on_screen(const Tile& tile) {
+  lv_area_t area;
+  lv_obj_get_coords(tile.tile, &area);
+  return area.x2 >= 0 && area.x1 < kScreen && area.y2 >= 0 && area.y1 < kScreen;
+}
+
+static void freeze(Tile& tile) {
+  if (tile.snapshot) return;
+  tile.snapshot = lv_snapshot_take(tile.content, LV_COLOR_FORMAT_RGB565);
+  if (!tile.snapshot) return;
+  lv_image_set_src(tile.picture, tile.snapshot);
+  show(tile.picture, true);
+  show(tile.content, false);
+}
+
+static void thaw(Tile& tile) {
+  if (!tile.snapshot) return;
+  show(tile.content, true);
+  show(tile.picture, false);
+  lv_image_set_src(tile.picture, nullptr);
+  lv_image_cache_drop(tile.snapshot); // the next snapshot may get the same address
+  lv_draw_buf_destroy(tile.snapshot);
+  tile.snapshot = nullptr;
+}
+
+// While the pages slide: snapshot each page that has come on screen, and free the ones that have gone.
+static void freeze_pages_on_screen(lv_event_t*) {
+  for (Tile& tile : s_tiles)
+    if (!on_screen(tile)) thaw(tile);
+  for (Tile& tile : s_tiles)
+    if (on_screen(tile)) freeze(tile);
+}
+
+// The pages stopped. A swipe can end in a short settling slide, so wait until nothing moves any more.
+static void thaw_pages_when_still(void*) {
+  if (lv_obj_is_scrolling(s_tileview)) return; // its own end event comes later
+  for (Tile& tile : s_tiles) thaw(tile);
+}
+
 static void create_pages(lv_obj_t* screen) {
   s_tileview = lv_tileview_create(screen);
   lv_obj_set_size(s_tileview, kScreen, kScreen);
@@ -80,16 +134,30 @@ static void create_pages(lv_obj_t* screen) {
 
   int columns = 0;
   for (const PagePlace& place : kPageLayout) {
-    lv_obj_t* tile =
-        lv_tileview_add_tile(s_tileview, (uint8_t)place.column, (uint8_t)place.row, swipe_directions(place));
-    lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
-    if (place.page->background) background(tile, place.page->background);
-    place.page->create(tile);
+    Tile tile;
+    tile.tile = lv_tileview_add_tile(s_tileview, (uint8_t)place.column, (uint8_t)place.row, swipe_directions(place));
+    lv_obj_remove_flag(tile.tile, LV_OBJ_FLAG_SCROLLABLE);
+    // A see-through box the size of the tile, so the page can be hidden in one go while swiping.
+    tile.content = lv_obj_create(tile.tile);
+    lv_obj_remove_style_all(tile.content);
+    lv_obj_set_size(tile.content, kScreen, kScreen);
+    lv_obj_remove_flag(tile.content, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(tile.content, LV_OBJ_FLAG_CLICKABLE); // touches go to the tile, as before
+    if (place.page->background) background(tile.content, place.page->background);
+    place.page->create(tile.content);
+    tile.picture = lv_image_create(tile.tile);
+    lv_obj_remove_flag(tile.picture, LV_OBJ_FLAG_CLICKABLE);
+    show(tile.picture, false);
     s_tiles.push_back(tile);
     columns = std::max(columns, place.column + 1);
   }
   const PagePlace& home = place_of(home_page);
   lv_tileview_set_tile_by_index(s_tileview, (uint32_t)home.column, (uint32_t)home.row, LV_ANIM_OFF);
+  // Only now, so moving to Home above doesn't take snapshots.
+  lv_obj_add_event_cb(s_tileview, freeze_pages_on_screen, LV_EVENT_SCROLL_BEGIN, nullptr);
+  lv_obj_add_event_cb(s_tileview, freeze_pages_on_screen, LV_EVENT_SCROLL, nullptr);
+  lv_obj_add_event_cb(
+      s_tileview, [](lv_event_t*) { lv_async_call(thaw_pages_when_still, nullptr); }, LV_EVENT_SCROLL_END, nullptr);
 
   // Page dots in the gap at the bottom of the ring: orange = doing, pink = home, grey = settings.
   lv_obj_t* dots = lv_obj_create(screen);
@@ -121,7 +189,7 @@ static void refresh_pages() {
     if (next_to_us && row_visible) place.page->refresh();
   }
   for (int column = 0; column < (int)s_dots.size(); column++)
-    lv_obj_set_style_bg_opa(s_dots[column], column == here.column ? LV_OPA_COVER : LV_OPA_30, 0);
+    set_bg_opa(s_dots[column], column == here.column ? LV_OPA_COVER : LV_OPA_30);
 }
 
 // ============================================================ Overlays

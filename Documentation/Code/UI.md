@@ -55,7 +55,8 @@ const Page tasks_page = {                       // 4. tie it together
 }  // namespace ui
 ```
 
-- **`create(tile)`** runs once, when the device starts. `tile` is the page's 466 × 466 area.
+- **`create(tile)`** runs once, when the device starts. `tile` is the page's 466 × 466 area (a see-through box
+  that fills the tileview's tile).
   Build everything here, including widgets that are only sometimes visible (hide them with `show(widget, false)`).
 - **`refresh()`** runs every second and straight after every tap, while the page is on screen or
   next to it. It reads from the game and writes to the widgets. It must never change the game.
@@ -87,6 +88,11 @@ const Page tasks_page = {                       // 4. tie it together
    Try it in the simulator.
 
 The swipe directions and page dots are worked out from the layout for you. Columns must not have gaps.
+
+While the pages slide, `ui.cpp` draws each page on screen once into a picture (a snapshot, 434 KB) and slides
+the picture instead, because redrawing whole pages every frame is too slow on the board. The page's widgets are
+hidden until the pages stop, so nothing on a page moves during a swipe. That is why `create()` gets a box
+inside the tile rather than the tile itself: it can be hidden in one go.
 
 If you get `'my_page' was not declared in this scope`, step 3 is missing. If you get
 `multiple definition of template_page`, step 2 is missing.
@@ -237,6 +243,10 @@ The cat's sprites are named `cat_<mood>_s<body stage>`, e.g. `cat_happy_s2`. Bui
 each size ready-made: a cat is stored at 256 px (scale 2) and 128 px as `<name>_half` (scale 1); an icon or
 boss is stored as-is (scale 1) and doubled as `<name>_2x` (scale 2). `sprite()` and `set_sprite()` pick the
 right one. Draw cat art at 256 px; 128 px placeholder cats are doubled automatically.
+
+Indexed pictures (I4/I8) are small in flash but slow to draw, because LVGL decodes them on every redraw. So when
+a sprite at least 128 px wide is shown, `widgets.cpp` makes an RGB565A8 copy of it in RAM (about 192 KB for a
+256 px cat) and draws that instead. It keeps at most 4 copies and frees the oldest unused one.
 
 ### Page backgrounds
 

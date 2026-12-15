@@ -44,6 +44,8 @@ CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
 # block per frame) and Wi-Fi need more. Turning this on again makes the screen fail while Wi-Fi connects.
 # CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM is not set
 CONFIG_LV_OBJ_STYLE_CACHE=y
+# Pages are drawn once into a picture while swiping (src/ui/ui.cpp, "Fast swiping")
+CONFIG_LV_USE_SNAPSHOT=y
 CONFIG_LV_CACHE_DEF_SIZE=262144
 # Sprites are drawn 1:1 from flash: no RAM_LOAD (see config/lv_conf.h)
 # CONFIG_LV_BIN_DECODER_RAM_LOAD is not set

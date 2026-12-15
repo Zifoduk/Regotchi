@@ -5,9 +5,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <memory>
 
 #include "game/time_util.hpp"
 #include "sprites.h" // generated from assets/sprites/ by tools/png2c.py
+#include "src/misc/cache/instance/lv_image_cache.h" // lv_image_cache_drop(), not in lvgl.h
 #include "ui/page.hpp"
 
 namespace ui {
@@ -43,10 +46,10 @@ lv_obj_t* button_label(lv_obj_t* button) {
 }
 
 void button_fill(lv_obj_t* button, lv_color_t fill, lv_color_t text_color) {
-  lv_obj_set_style_bg_color(button, fill, 0);
+  set_bg_color(button, fill);
   for (uint32_t i = 0; i < lv_obj_get_child_count(button); i++) {
     lv_obj_t* child = lv_obj_get_child(button, (int32_t)i);
-    if (lv_obj_check_type(child, &lv_label_class)) lv_obj_set_style_text_color(child, text_color, 0);
+    if (lv_obj_check_type(child, &lv_label_class)) set_text_color(child, text_color);
   }
 }
 
@@ -59,6 +62,85 @@ static const lv_image_dsc_t* sprite_picture(const std::string& name, int scale) 
   return sprite_get((cat ? name + "_half" : name).c_str());
 }
 
+// ------------------------------------------------------------ Fast copies of the big sprites
+//
+// Speed: the 256 px cats are stored indexed (4 bits a pixel, see png2c.py) to save flash, but LVGL then
+// decodes every row to 32-bit colour each time it draws one. While a cat is on screen we keep a copy in
+// RGB565A8 instead (the screen's own 16-bit colour plus an 8-bit alpha plane), which LVGL draws directly.
+// 192 KB each, in PSRAM on the board; copies no image uses any more are freed once there are too many.
+
+constexpr size_t kMaxFastCopies = 4; // Home, Activity and the alarm each show one cat
+
+struct FastCopy {
+  lv_image_dsc_t dsc{};
+  std::unique_ptr<uint8_t[]> pixels;
+  int users = 0;          // images showing it
+  uint32_t last_used = 0; // lv_tick_get() when last given to an image
+};
+static std::map<const lv_image_dsc_t*, FastCopy> s_fast; // by the indexed original
+
+static bool wants_fast_copy(const lv_image_dsc_t* picture) {
+  lv_color_format_t cf = (lv_color_format_t)picture->header.cf;
+  return (cf == LV_COLOR_FORMAT_I4 || cf == LV_COLOR_FORMAT_I8) && picture->header.w >= 128;
+}
+
+// Indexed (I4 or I8: a BGRA palette, then rows of colour numbers) to RGB565A8.
+static void convert_to_rgb565a8(const lv_image_dsc_t* in, FastCopy& out) {
+  uint32_t w = in->header.w, h = in->header.h;
+  int bits = in->header.cf == LV_COLOR_FORMAT_I4 ? 4 : 8;
+  const uint8_t* palette = in->data;
+  const uint8_t* rows = in->data + 4 * (1 << bits);
+  out.pixels.reset(new uint8_t[w * h * 3]);
+  uint16_t* rgb = (uint16_t*)out.pixels.get();
+  uint8_t* alpha = out.pixels.get() + w * h * 2;
+  for (uint32_t y = 0; y < h; y++) {
+    const uint8_t* row = rows + y * in->header.stride;
+    for (uint32_t x = 0; x < w; x++) {
+      int i = bits == 8 ? row[x] : (x & 1) ? row[x / 2] & 0x0F : row[x / 2] >> 4;
+      const uint8_t* c = palette + 4 * i; // B, G, R, A
+      rgb[y * w + x] = (uint16_t)(((c[2] >> 3) << 11) | ((c[1] >> 2) << 5) | (c[0] >> 3));
+      alpha[y * w + x] = c[3];
+    }
+  }
+  out.dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+  out.dsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
+  out.dsc.header.w = w;
+  out.dsc.header.h = h;
+  out.dsc.header.stride = w * 2;
+  out.dsc.data_size = w * h * 3;
+  out.dsc.data = out.pixels.get();
+}
+
+// Free the least recently used copies that no image shows, down to kMaxFastCopies.
+static void trim_fast_copies() {
+  while (s_fast.size() > kMaxFastCopies) {
+    auto oldest = s_fast.end();
+    for (auto it = s_fast.begin(); it != s_fast.end(); ++it)
+      if (it->second.users == 0 && (oldest == s_fast.end() || it->second.last_used < oldest->second.last_used))
+        oldest = it;
+    if (oldest == s_fast.end()) return; // all in use
+    lv_image_cache_drop(&oldest->second.dsc);
+    s_fast.erase(oldest);
+  }
+}
+
+// What to give LVGL for picture: its fast copy if it is a big indexed sprite, else picture itself.
+static const lv_image_dsc_t* take_picture(const lv_image_dsc_t* picture) {
+  if (!wants_fast_copy(picture)) return picture;
+  FastCopy& copy = s_fast[picture];
+  if (!copy.pixels) convert_to_rgb565a8(picture, copy);
+  copy.users++;
+  copy.last_used = lv_tick_get();
+  trim_fast_copies();
+  return &copy.dsc;
+}
+
+// The image no longer shows shown (a picture from take_picture()).
+static void release_picture(const void* shown) {
+  for (auto& [original, copy] : s_fast)
+    if (&copy.dsc == shown) copy.users--;
+}
+
 lv_obj_t* sprite(lv_obj_t* parent, const std::string& name, int scale) {
   lv_obj_t* img = lv_image_create(parent);
   lv_obj_set_user_data(img, (void*)(intptr_t)scale); // set_sprite() needs it
@@ -67,7 +149,7 @@ lv_obj_t* sprite(lv_obj_t* parent, const std::string& name, int scale) {
     LV_LOG_WARN("missing sprite %s", name.c_str());
     return img;
   }
-  lv_image_set_src(img, picture);
+  lv_image_set_src(img, take_picture(picture));
   lv_obj_set_size(img, picture->header.w, picture->header.h); // drawn 1:1, never scaled
   return img;
 }
@@ -78,7 +160,11 @@ void set_sprite(lv_obj_t* img, const std::string& name) {
     LV_LOG_WARN("missing sprite %s", name.c_str());
     return;
   }
-  if (lv_image_get_src(img) != picture) lv_image_set_src(img, picture); // only redraw if it changed
+  const void* shown = lv_image_get_src(img);
+  auto fast = s_fast.find(picture);
+  if (shown == picture || (fast != s_fast.end() && shown == &fast->second.dsc)) return; // unchanged: no redraw
+  release_picture(shown);
+  lv_image_set_src(img, take_picture(picture));
 }
 
 lv_obj_t* background(lv_obj_t* parent, const std::string& name) {
@@ -245,7 +331,19 @@ void set_text(lv_obj_t* l, const char* fmt, ...) {
 }
 
 void set_text_color(lv_obj_t* l, lv_color_t color) {
-  lv_obj_set_style_text_color(l, color, 0);
+  if (!lv_color_eq(lv_obj_get_style_text_color(l, LV_PART_MAIN), color)) lv_obj_set_style_text_color(l, color, 0);
+}
+
+void set_bg_color(lv_obj_t* w, lv_color_t color) {
+  if (!lv_color_eq(lv_obj_get_style_bg_color(w, LV_PART_MAIN), color)) lv_obj_set_style_bg_color(w, color, 0);
+}
+
+void set_bg_opa(lv_obj_t* w, lv_opa_t opa) {
+  if (lv_obj_get_style_bg_opa(w, LV_PART_MAIN) != opa) lv_obj_set_style_bg_opa(w, opa, 0);
+}
+
+void set_border_color(lv_obj_t* w, lv_color_t color) {
+  if (!lv_color_eq(lv_obj_get_style_border_color(w, LV_PART_MAIN), color)) lv_obj_set_style_border_color(w, color, 0);
 }
 
 // ============================================================ Reacting to touches

@@ -6,8 +6,9 @@
 /* The CO5300 AMOLED panel is driven in RGB565, so the simulator renders the same. */
 #define LV_COLOR_DEPTH 16
 
+/* 2 MB: room for the two 434 KB page snapshots taken while swiping (ui.cpp). The board uses PSRAM instead. */
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_BUILTIN
-#define LV_MEM_SIZE (512U * 1024U)
+#define LV_MEM_SIZE (2048U * 1024U)
 
 #define LV_USE_OS LV_OS_NONE
 #define LV_DEF_REFR_PERIOD 16
@@ -34,5 +35,8 @@
  * straight from flash. LV_BIN_DECODER_RAM_LOAD stays off: it would decode every sprite into a 32-bit copy
  * in RAM (256 KB for a cat), which is slow and overflows the cache. Never scale a sprite at run time. */
 #define LV_CACHE_DEF_SIZE (256 * 1024)
+
+/* Pages are drawn once into a picture while swiping (ui.cpp, "Fast swiping"). */
+#define LV_USE_SNAPSHOT 1
 
 #endif

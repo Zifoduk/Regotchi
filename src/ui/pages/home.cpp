@@ -265,7 +265,7 @@ static void refresh_chip() {
     const char* symbol = g.activity_running() ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE;
     set_text(chip_text, "%s %s  %02d:%02d", symbol, pet::kActivityTypes[g.state.activity.type], seconds / 60,
              seconds % 60);
-    lv_obj_set_style_border_color(s_chip, colors::activity, 0);
+    set_border_color(s_chip, colors::activity);
     s_chip_opens = &activity_page;
     show(s_chip, true);
   } else if (const pet::Task* task = g.next_task(t)) {
@@ -273,7 +273,7 @@ static void refresh_chip() {
       set_text(chip_text, "Next: %s  %s", task->title.c_str(), clock_text(task->due_minute).c_str());
     else
       set_text(chip_text, "Next: %s", task->title.c_str());
-    lv_obj_set_style_border_color(s_chip, colors::tasks, 0);
+    set_border_color(s_chip, colors::tasks);
     s_chip_opens = &tasks_page;
     show(s_chip, true);
   } else {
@@ -289,7 +289,7 @@ static void refresh_buttons() {
   set_text(s_water_text, "%d/%d", today.glasses(), g.state.water_goal);
   bool water_done = today.glasses() >= g.state.water_goal;
   lv_color_t water_fill = water_done ? lv_color_mix(colors::water, colors::panel, 70) : colors::panel;
-  lv_obj_set_style_bg_color(s_water_button, water_fill, 0);
+  set_bg_color(s_water_button, water_fill);
 
   int next = g.next_vitamin(t);
   if (next < 0) {  // all taken

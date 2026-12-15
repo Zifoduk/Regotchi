@@ -76,7 +76,7 @@ static void refresh() {
     lv_obj_t* text = button_label(s_rows[row]);
     set_text(text, "%s  %s%s", is_done ? LV_SYMBOL_OK : "  ", due.c_str(), task->title.c_str());
     set_text_color(text, is_done ? colors::dim : colors::text);
-    lv_obj_set_style_bg_color(s_rows[row], is_done ? lv_color_mix(colors::tasks, colors::panel, 60) : colors::panel, 0);
+    set_bg_color(s_rows[row], is_done ? lv_color_mix(colors::tasks, colors::panel, 60) : colors::panel);
   }
 }
 
