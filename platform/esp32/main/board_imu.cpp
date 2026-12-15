@@ -27,11 +27,6 @@ constexpr int kShakePeaks = 4;            // this many peaks...
 constexpr int kShakeWindowMs = 1200;      // ...within this time is a shake
 constexpr int kShakeCooldownMs = 1500;
 constexpr float kStillJerk = 0.035f;      // sample-to-sample change below this is "still"
-constexpr int kStillBeforeTapMs = 400;    // a tap must come out of stillness...
-constexpr float kTapJerk = 0.15f;         // ...as a jolt at least this big...
-constexpr float kTapMaxJerk = 0.80f;      // ...but smaller than this (bigger is a knock or a lift)
-constexpr int kTapSettleMs = 250;         // and be still again within this time
-constexpr int kTapCooldownMs = 600;
 constexpr float kCalibrateMaxDev = 0.08f; // calibration needs |a| within this of 1 g
 
 constexpr int kPeriodMs = 10;             // 100 Hz polling
@@ -56,7 +51,7 @@ int s_win_pos = 0, s_win_count = 0;
 int s_still_ms = 0;
 
 void emit(hal::Motion m) {
-  static const char* const kNames[] = {"shake", "desk tap", "face down", "pick up"};
+  static const char* const kNames[] = {"shake", "face down", "pick up"};
   ESP_LOGI(TAG, "%s", kNames[(int)m]);
   if (s_cb) s_cb(m);
 }
@@ -91,8 +86,6 @@ void imu_task(void* arg) {
   bool have_prev = false, face_down = false;
   int down_ms = 0, up_ms = 0, now_ms = 0;
   int shake_peaks = 0, shake_start = -100000, last_peak = -100000, shake_until = 0;
-  int tap_at = -1, tap_until = 0;
-  bool tap_spoiled = false;
   int debug_ms = 0;
   float max_jerk_dbg = 0;
 
@@ -144,26 +137,7 @@ void imu_task(void* arg) {
       if (shake_peaks >= kShakePeaks && now_ms >= shake_until) {
         shake_peaks = 0;
         shake_until = now_ms + kShakeCooldownMs;
-        tap_at = -1;
         emit(hal::Motion::Shake);
-      }
-    }
-
-    // Desk tap: one small jolt out of stillness that dies away quickly.
-    if (tap_at < 0) {
-      if (!face_down && prev_still_ms >= kStillBeforeTapMs && jerk >= kTapJerk && jerk < kTapMaxJerk &&
-          now_ms >= tap_until && now_ms >= shake_until) {
-        tap_at = now_ms;
-        tap_spoiled = false;
-      }
-    } else {
-      if (jerk >= kTapMaxJerk) tap_spoiled = true;
-      if (now_ms - tap_at >= kTapSettleMs) {
-        if (!tap_spoiled && jerk < kStillJerk) {
-          tap_until = now_ms + kTapCooldownMs;
-          emit(hal::Motion::DeskTap);
-        }
-        tap_at = -1;
       }
     }
 

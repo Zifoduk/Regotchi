@@ -22,7 +22,7 @@ Status key:
 | Build system | CMake (desktop); ESP-IDF v5.5 for the board (`platform/esp32`) | Waveshare's board package and examples are ESP-IDF, tested on v5.5 | Default |
 | Board drivers | Waveshare's `esp32_s3_touch_amoled_1_75` package (display, touch, LVGL task, speaker) and `qmi8658` (IMU); the RTC (PCF85063) is read directly | Vendor-maintained pin maps and panel init | Default |
 | Clock on the board | The RTC keeps local time. With Wi-Fi (Settings > Wi-Fi, up to 5 remembered networks kept in flash) it is set from the internet (SNTP) about once an hour, using the UK timezone rule so daylight saving is automatic. Without Wi-Fi: set from the PC over USB, or the build time if the RTC lost power | Networks are chosen on the device, not over USB. Change `kTimezone` in `platform/esp32/main/board_wifi.cpp` for another country | Decided |
-| IMU gestures | Thresholds in `platform/esp32/main/board_imu.cpp`. A desk tap is ignored if the screen was touched at the same moment | Tapping the screen also jolts the device | Provisional: tune on the device |
+| IMU gestures | Thresholds in `platform/esp32/main/board_imu.cpp` | — | Provisional: tune on the device |
 | Colour depth | RGB565 (16-bit) | What the AMOLED panel uses, so the simulator shows the same colours | Default |
 | Sprite storage | Indexed colour compiled into the firmware: each sprite has its own palette, I4 (up to 16 colours, 8 KB per 128×128 sprite, 246 KB for the current 42) with automatic fallback to I8 or ARGB8888 for sprites with more colours ([tools/png2c.py](../tools/png2c.py)). LVGL decodes each to full colour once and caches it (`LV_BIN_DECODER_RAM_LOAD`) | 8× smaller than ARGB8888 (was 1.9 MB) and looks identical. RAM_LOAD is needed: without it, scaled sprites draw wrongly | Decided |
 | Sprite scaling | 128×128 art drawn at exactly 2× (256×256 on screen), no smoothing | Integer scaling keeps the pixel art crisp | Default |
@@ -182,7 +182,6 @@ Settings is a scrolling list on the far right page. The weight goal is in Settin
 | Bond | +1 per pet (first 10 a day), +2 for the first check-in each day; a new bond level every 50 | Default |
 | Life stages | Kitten for < 7 days, Young cat < 30, Adult < 180, then Wise elder | Default; no separate art yet, label only |
 | Focus expedition | 25 min by default, set in Settings (lay the device face down). Finishing gives coins and XP; picking it up early gives nothing | Default |
-| Desk tap | Logs one glass of water | Default |
 | Shake | Plays with the cat (counts as a pet) | Default |
 
 ## Not built yet

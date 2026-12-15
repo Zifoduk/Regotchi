@@ -153,10 +153,15 @@ if (!(in >> l.activity_xp)) in.clear();  // older saves have no activity_xp
 
 **5.4 Free text (names, titles) is always the last thing on its line.**
 
-**5.5 Only raise `kSaveVersion` if old saves are converted too.** A save with an unknown
-version is thrown away and the user starts a new game.
+**5.5 Raise `kSaveVersion` only to change what an existing value means, and convert old saves.**
+Add a step to `upgrade()` in `save.cpp` and a save of the new version to `tests/saves/`
+(see [Game.md](Game.md#changing-the-meaning-of-a-saved-value)). A save with an unknown version is thrown
+away and the user starts a new game.
 
-**5.6 Check** with the `save_round_trip` test, and by loading an existing `sim_save.txt` in the simulator.
+**5.6 Never edit or delete the saves in `tests/saves/`.** They stand for saves on devices in the field.
+
+**5.7 Check** with the `save_round_trip` and `old_saves_still_load` tests, and by loading an existing
+`sim_save.txt` in the simulator.
 
 ---
 
@@ -280,8 +285,8 @@ the firmware build.
 ## 8. Before you commit
 
 - [ ] `cmake --build build -j` builds with **no warnings**
-- [ ] `ctest --test-dir build` passes, and new game rules have tests
-- [ ] you have looked at the change in the simulator (or with a headless screenshot)
+- [ ] `ctest --test-dir build` passes (the unit tests and the smoke test), and new game rules have tests
+- [ ] you have looked at the change in the simulator (or at the smoke test's screenshots in `build/smoke/`)
 - [ ] if you changed what is saved: an old `sim_save.txt` still loads (section 5)
 - [ ] if you changed a number in `balance.hpp`: `Documentation/Decisions.md` is updated
 - [ ] if you added a page, overlay or feature: the docs in `Documentation/Code/` still describe it

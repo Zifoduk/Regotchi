@@ -5,7 +5,7 @@
 // sound, saves, Wi-Fi), the IMU gestures and a small USB serial console for testing:
 //
 //   time 2026-12-14 18:30[:05]   set the clock (tools/esp32.sh does this after flashing)
-//   shake | tap | facedown | pickup   fake a gesture
+//   shake | facedown | pickup         fake a gesture
 //   task | print | reset              same as the simulator's N, P and R keys
 //   imu                               stream accelerometer readings (send again to stop)
 //   calibrate                         lay it flat, screen up, keep still, then send (also in Settings)
@@ -110,28 +110,9 @@ void on_motion(hal::Motion m) {  // IMU task
   xQueueSend(g_motion_queue, &e, 0);
 }
 
-// Tapping the touchscreen also jolts the device. A desk tap is held back briefly and dropped
-// if the screen was touched around the same moment.
-constexpr uint32_t kTapHoldMs = 350, kTouchWindowMs = 300;
-bool g_tap_pending = false;
-uint32_t g_tap_at = 0;
-
 void handle_motion() {  // main loop, LVGL locked
   MotionEvent e;
-  while (xQueueReceive(g_motion_queue, &e, 0) == pdTRUE) {
-    if (e.m == hal::Motion::DeskTap) {
-      g_tap_pending = true;
-      g_tap_at = e.at_ms;
-    } else {
-      app_on_motion(e.m);
-    }
-  }
-  if (g_tap_pending && now_ms() - g_tap_at >= kTapHoldMs) {
-    g_tap_pending = false;
-    uint32_t idle = lv_display_get_inactive_time(nullptr);
-    if (idle > (now_ms() - g_tap_at) + kTouchWindowMs) app_on_motion(hal::Motion::DeskTap);
-    else ESP_LOGI(TAG, "desk tap ignored: the screen was touched");
-  }
+  while (xQueueReceive(g_motion_queue, &e, 0) == pdTRUE) app_on_motion(e.m);
 }
 
 // ------------------------------------------------------------------ drawing speed (`perf`)
@@ -240,7 +221,7 @@ void console_start() {
 
 void print_help() {
   std::printf(
-      "commands: time YYYY-MM-DD HH:MM[:SS] | shake | tap | facedown | pickup | task | print | reset | imu | calibrate | "
+      "commands: time YYYY-MM-DD HH:MM[:SS] | shake | facedown | pickup | task | print | reset | imu | calibrate | "
       "vol N | mem | perf | swipe left|right|up|down\n");
 }
 
@@ -250,8 +231,6 @@ void run_command(const char* s) {  // main loop, LVGL locked
     board::clock_set(pet::make_time(y, mo, d, h, mi) + sec);
   } else if (!std::strcmp(s, "shake") || !std::strcmp(s, "s")) {
     app_on_motion(hal::Motion::Shake);
-  } else if (!std::strcmp(s, "tap") || !std::strcmp(s, "t")) {
-    app_on_motion(hal::Motion::DeskTap);
   } else if (!std::strcmp(s, "facedown") || !std::strcmp(s, "f")) {
     app_on_motion(hal::Motion::FaceDown);
   } else if (!std::strcmp(s, "pickup") || !std::strcmp(s, "u")) {

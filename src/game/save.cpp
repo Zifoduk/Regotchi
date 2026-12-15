@@ -7,6 +7,10 @@
 // Adding a new saved field: write it at the END of an existing line (or on a new line
 // with a new key), and when reading, cope with old saves that don't have it yet
 // (see activity_xp on the "day" line below). Old saves on your device must keep loading.
+//
+// Changing what an existing value means, or removing one, is the only time to raise kSaveVersion. Then add a
+// step to upgrade() that turns a save of the version before into the new one, and keep a save of the new
+// version in tests/saves/ (see Documentation/Code/Game.md, "Changing the meaning of a saved value").
 #include <cstdio>
 #include <sstream>
 
@@ -14,7 +18,9 @@
 
 namespace pet {
 
+// The version written into new saves, and the oldest one this firmware can still read and upgrade.
 static constexpr int kSaveVersion = 1;
+static constexpr int kOldestSaveVersion = 1;
 
 // [1, 2, 3] -> "1,2,3"; an empty list -> "-"
 static std::string join(const std::vector<int>& v) {
@@ -41,6 +47,25 @@ static std::string rest_of(std::istringstream& in) {
   in.clear(); // an empty remainder is not an error
   size_t p = r.find_first_not_of(' ');
   return p == std::string::npos ? "" : r.substr(p);
+}
+
+// Brings a save written as `version` up to date, one version at a time, so a device that skipped several firmware
+// updates still keeps its history. deserialize() has already read the values as they were written; each step
+// changes what they mean into what the next version expects. A step for version v turns it into v + 1,
+// for example:
+//
+//   case 1:  // version 2 counts the boss's HP in tenths
+//     s.boss.hp *= 10;
+//     s.boss.max_hp *= 10;
+//     break;
+static void upgrade(State& s, int version) {
+  for (int v = version; v < kSaveVersion; v++) {
+    switch (v) {
+    default:
+      (void)s; // no steps yet: version 1 is the only one so far
+      break;
+    }
+  }
 }
 
 std::string Game::serialize() const {
@@ -97,7 +122,7 @@ std::string Game::serialize() const {
 // so a broken save never leaves the game half-loaded.
 bool Game::deserialize(const std::string& text) {
   State s;
-  bool saw_version = false;
+  int version = 0; // 0 until the "version" line is read
   try {
     std::istringstream lines(text);
     std::string line;
@@ -107,10 +132,9 @@ bool Game::deserialize(const std::string& text) {
       std::string key;
       in >> key;
       if (key == "version") {
-        int v = 0;
-        in >> v;
-        if (v != kSaveVersion) return false;
-        saw_version = true;
+        in >> version;
+        // A save from newer firmware can't be read safely: its values may mean something else.
+        if (version < kOldestSaveVersion || version > kSaveVersion) return false;
       } else if (key == "adopted")
         in >> s.adopted_at;
       else if (key == "last_day")
@@ -181,7 +205,8 @@ bool Game::deserialize(const std::string& text) {
   } catch (...) {
     return false;
   }
-  if (!saw_version || s.water_goal <= 0) return false;
+  if (version == 0 || s.water_goal <= 0) return false;
+  upgrade(s, version);
   // Saves from before the weight plan existed: start it at the first weigh-in.
   if (s.plan.pace <= 0) s.plan.pace = balance::kDefaultPaceKgWeek;
   if (s.plan.start_day < 0 && !s.weights.empty()) {

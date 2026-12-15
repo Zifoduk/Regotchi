@@ -4,6 +4,7 @@
 // The screens are built with LVGL for the 466 x 466 round AMOLED. The pages sit in a
 // row you swipe through (see page_list.cpp); overlays pop up on top of them.
 #pragma once
+#include <string>
 #include <vector>
 
 #include "game/game.hpp"
@@ -13,17 +14,17 @@
 namespace ui {
 
 // ============================================================ Used by app.cpp
-void init(pet::Game* game, hal::Platform* hw);  // build every screen, once
+void init(pet::Game* game, hal::Platform* hw); // build every screen, once
 // update() (declared in page.hpp) runs every second
-void on_motion(hal::Motion motion);  // shake, desk tap, face down, pick up
+void on_motion(hal::Motion motion); // shake, face down, pick up
 // go_home() (declared in page.hpp) runs after a minute without a touch
 
 // What the panel is doing. app.cpp decides it (from touches, the time and the motion sensor) and sets the
 // brightness; the UI changes what it draws to match.
 enum class Screen {
-  Awake,   // in use: everything shown
-  Dimmed,  // untouched for a while: the always-on face, nudged a few pixels every minute against burn-in
-  Off,     // the panel is off (at night, or lying face down); drawn as Dimmed
+  Awake,  // in use: everything shown
+  Dimmed, // untouched for a while: the always-on face, nudged a few pixels every minute against burn-in
+  Off,    // the panel is off (at night, or lying face down); drawn as Dimmed
 };
 void set_screen(Screen screen);
 // True once after something on screen asked to light it up (a reminder pop-up). app.cpp wakes the screen.
@@ -35,8 +36,8 @@ bool take_wake_request();
 // page_list.cpp: where each page sits, and which overlays exist.
 struct PagePlace {
   const Page* page;
-  int column;  // 0 = leftmost; swipe left/right to change column
-  int row;     // 0 = the main row; 1 = below the page in row 0 (swipe up to reach it)
+  int column; // 0 = leftmost; swipe left/right to change column
+  int row;    // 0 = the main row; 1 = below the page in row 0 (swipe up to reach it)
 };
 extern const std::vector<PagePlace> kPageLayout;
 extern const std::vector<const Overlay*> kOverlays;
@@ -50,5 +51,9 @@ void update_alarm_sound();
 void show_notification(const pet::Event& event);
 // ui.cpp: light the screen up for something the user should see (app.cpp does it, via take_wake_request)
 void wake_screen();
+// ui.cpp, for the smoke test: the name of every page and of every overlay a tap opens (pages first), and
+// a way to show one of them by name. False if there is no such page or overlay.
+std::vector<std::string> screen_names();
+bool show_screen(const std::string& name);
 
-}  // namespace ui
+} // namespace ui

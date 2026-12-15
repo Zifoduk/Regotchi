@@ -34,16 +34,16 @@ pet::Time now() {
 
 // LVGL's "tileview" holds the pages as tiles in a grid and handles the swiping.
 struct Tile {
-  lv_obj_t* tile = nullptr;           // the tileview's tile
-  lv_obj_t* content = nullptr;        // the page's widgets: the page builds into this
-  lv_obj_t* background = nullptr;     // the page's background picture, or nullptr (hidden while dimmed)
-  lv_obj_t* picture = nullptr;        // shows the snapshot while the pages slide (see "Fast swiping")
-  lv_draw_buf_t* snapshot = nullptr;  // the page drawn once, or nullptr when the page is live
+  lv_obj_t* tile = nullptr;          // the tileview's tile
+  lv_obj_t* content = nullptr;       // the page's widgets: the page builds into this
+  lv_obj_t* background = nullptr;    // the page's background picture, or nullptr (hidden while dimmed)
+  lv_obj_t* picture = nullptr;       // shows the snapshot while the pages slide (see "Fast swiping")
+  lv_draw_buf_t* snapshot = nullptr; // the page drawn once, or nullptr when the page is live
 };
 static lv_obj_t* s_tileview = nullptr;
-static std::vector<Tile> s_tiles; // one per kPageLayout entry, same order
-static std::vector<lv_obj_t*> s_dots;  // one per column
-static lv_obj_t* s_dot_row = nullptr;  // holds the dots (hidden while dimmed)
+static std::vector<Tile> s_tiles;     // one per kPageLayout entry, same order
+static std::vector<lv_obj_t*> s_dots; // one per column
+static lv_obj_t* s_dot_row = nullptr; // holds the dots (hidden while dimmed)
 
 static bool page_exists_at(int column, int row) {
   for (const PagePlace& place : kPageLayout)
@@ -291,6 +291,29 @@ void go_home() {
   if (current_place().page != &home_page) go_to(home_page);
 }
 
+std::vector<std::string> screen_names() {
+  std::vector<std::string> names;
+  for (const PagePlace& place : kPageLayout) names.push_back(place.page->name);
+  for (const Overlay* overlay : kOverlays)
+    if (!overlay->show_when) names.push_back(overlay->name);
+  return names;
+}
+
+bool show_screen(const std::string& name) {
+  for (const PagePlace& place : kPageLayout) {
+    if (name != place.page->name) continue;
+    go_to(*place.page);
+    return true;
+  }
+  for (const Overlay* overlay : kOverlays) {
+    if (overlay->show_when || name != overlay->name) continue;
+    open_overlay(*overlay);
+    update();
+    return true;
+  }
+  return false;
+}
+
 // ============================================================ The screen (AMOLED burn-in)
 // While nobody uses the device, the pages lose their background pictures and the page dots, and the
 // whole screen moves a few pixels each minute, round a small square. No pixel then shows the same thing
@@ -298,7 +321,7 @@ void go_home() {
 
 static Screen s_screen = Screen::Awake;
 static bool s_wake_request = false;
-static int s_shift_step = -1;  // which step of kShiftSteps the screen is at; -1 = centred
+static int s_shift_step = -1; // which step of kShiftSteps the screen is at; -1 = centred
 
 // The order the screen visits the spots round the centre: a 3 x 3 grid, in a loop.
 static const int kShiftSteps[][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
@@ -339,7 +362,7 @@ void set_screen(Screen screen) {
   for (Tile& tile : s_tiles)
     if (tile.background) show(tile.background, !dimmed);
   show(s_dot_row, !dimmed);
-  update();  // the pages switch face now, not at the next second
+  update(); // the pages switch face now, not at the next second
 }
 
 // ============================================================ The update cycle
@@ -364,10 +387,6 @@ void on_motion(hal::Motion motion) {
   switch (motion) {
   case hal::Motion::Shake:
     s_game->play(t);
-    break;
-  case hal::Motion::DeskTap:
-    // s_game->drink(t);
-    // toast_undo("Tap! Glass of water logged", [] { game().undo_drink(now()); });
     break;
   case hal::Motion::FaceDown:
     s_game->focus_start(t);

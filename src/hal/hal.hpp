@@ -13,29 +13,28 @@
 namespace hal {
 
 enum class Motion {
-  Shake,     // IMU: device shaken -> play with the cat
-  DeskTap,   // IMU: sharp tap on the desk -> log a glass of water
-  FaceDown,  // IMU: laid face down -> start a focus expedition
-  PickUp,    // IMU: lifted / turned face up -> wake, abort focus
+  Shake,    // IMU: device shaken -> play with the cat
+  FaceDown, // IMU: laid face down -> start a focus expedition
+  PickUp,   // IMU: lifted / turned face up -> wake, abort focus
 };
 
 enum class Calibration {
   Ok,
-  NotStill,  // the device moved during the measurement
+  NotStill, // the device moved during the measurement
   NoSensor,
 };
 
 // A Wi-Fi network found by a scan.
 struct WifiNetwork {
-  std::string ssid;      // the network's name
-  int bars = 0;          // signal strength, 1 (weak) to 4 (strong)
-  bool secured = false;  // needs a password
+  std::string ssid;     // the network's name
+  int bars = 0;         // signal strength, 1 (weak) to 4 (strong)
+  bool secured = false; // needs a password
 };
 
 struct WifiStatus {
   bool connected = false;
   bool connecting = false;
-  std::string ssid;  // the network connected to, or being tried
+  std::string ssid; // the network connected to, or being tried
 };
 
 // A Wi-Fi password is 8 to 63 characters; an open network has none.
@@ -66,7 +65,10 @@ class Platform {
   // speech_begin() starts recording; speech_end() stops and returns the transcript.
   // On the device this will become asynchronous (recording goes to a Whisper server).
   virtual void speech_begin() {}
-  virtual bool speech_end(std::string& text) { (void)text; return false; }
+  virtual bool speech_end(std::string& text) {
+    (void)text;
+    return false;
+  }
 
   // Motion sensor calibration. Call with the device lying flat, screen up, and still for the
   // last second: it records which way the screen faces, so FaceDown and PickUp work however
@@ -77,13 +79,13 @@ class Platform {
   // the remembered networks itself (in flash) and reconnects to them after a restart.
   virtual bool has_wifi() { return false; }
   virtual WifiStatus wifi_status() { return {}; }
-  virtual void wifi_scan() {}  // look for networks in the background
+  virtual void wifi_scan() {} // look for networks in the background
   virtual bool wifi_scanning() { return false; }
-  virtual std::vector<WifiNetwork> wifi_networks() { return {}; }  // found by the last scan, strongest first
-  virtual std::vector<std::string> wifi_remembered() { return {}; }  // newest first
+  virtual std::vector<WifiNetwork> wifi_networks() { return {}; }   // found by the last scan, strongest first
+  virtual std::vector<std::string> wifi_remembered() { return {}; } // newest first
   // Remember a network (password "" for an open one) and connect to it now.
   virtual void wifi_join(const std::string& ssid, const std::string& password) { (void)ssid, (void)password; }
-  virtual void wifi_connect(const std::string& ssid) { (void)ssid; }  // connect now to a remembered network
+  virtual void wifi_connect(const std::string& ssid) { (void)ssid; } // connect now to a remembered network
   virtual void wifi_forget(const std::string& ssid) { (void)ssid; }
 
   // Persistent storage (NVS / flash on the device, a file in the simulator).
@@ -91,4 +93,4 @@ class Platform {
   virtual bool save(const std::string& data) = 0;
 };
 
-}  // namespace hal
+} // namespace hal

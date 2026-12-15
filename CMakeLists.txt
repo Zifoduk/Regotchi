@@ -11,6 +11,7 @@ endif()
 
 option(BUILD_SIM "Build the SDL2 desktop simulator" ON)
 option(BUILD_TESTS "Build the game-logic unit tests" ON)
+option(WARNINGS_AS_ERRORS "Fail the build on any warning in our own code (CI turns this on)" OFF)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
@@ -22,11 +23,16 @@ file(GLOB GAME_SOURCES CONFIGURE_DEPENDS src/game/*.cpp src/game/features/*.cpp)
 add_library(pet_core STATIC ${GAME_SOURCES})
 target_include_directories(pet_core PUBLIC src)
 target_compile_options(pet_core PRIVATE -Wall -Wextra)
+if(WARNINGS_AS_ERRORS)
+  target_compile_options(pet_core PRIVATE -Werror)
+endif()
 
 if(BUILD_TESTS)
   enable_testing()
   add_executable(core_tests tests/test_core.cpp)
   target_link_libraries(core_tests PRIVATE pet_core)
+  # Saves written by earlier firmware, which must keep loading (tests/saves/README.md).
+  target_compile_definitions(core_tests PRIVATE SAVES_DIR="${CMAKE_SOURCE_DIR}/tests/saves")
   add_test(NAME core_tests COMMAND core_tests)
 endif()
 
@@ -74,9 +80,19 @@ if(BUILD_SIM)
   add_library(pet_app STATIC src/app.cpp ${UI_SOURCES})
   target_link_libraries(pet_app PUBLIC pet_core lvgl sprites clips)
   target_compile_options(pet_app PRIVATE -Wall -Wextra)
+  if(WARNINGS_AS_ERRORS)
+    target_compile_options(pet_app PRIVATE -Werror)
+  endif()
 
   # ---------------------------------------------------------------- simulator
   find_package(SDL2 REQUIRED)
   add_executable(tamagotchi_sim platform/sim/main_sim.cpp)
   target_link_libraries(tamagotchi_sim PRIVATE pet_app SDL2::SDL2)
+
+  if(BUILD_TESTS)
+    # Visits every page and overlay headless and checks the screenshots (screenshots in build/smoke/).
+    add_test(NAME smoke_test
+      COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/smoke_test.py
+              $<TARGET_FILE:tamagotchi_sim> ${CMAKE_BINARY_DIR}/smoke)
+  endif()
 endif()

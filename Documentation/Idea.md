@@ -193,7 +193,7 @@ Finishing tasks should feel good straight away, not only add to a number on the 
 
 ## 5. Hardware use
 
-- **IMU:** pick up to wake, shake to play, desk tap logs water, face down starts focus mode.
+- **IMU:** pick up to wake, shake to play, face down starts focus mode.
 - **RTC:** reminders and alarms work offline.
 - **Speaker:** chiptune sound effects and alarms.
 - **AMOLED:** dark always-on mode with a dim sleeping cat at night (black pixels use almost no power).
@@ -228,11 +228,13 @@ what is left, in the order to do it. Earlier steps make the later ones safer or 
 1. **Run it on the board for a week.** Use it daily. This produces the real list of bugs and tuning before more is
    built on top: IMU thresholds, dimming and burn-in, memory with Wi-Fi on, drawing speed, volume, RTC drift, and
    the reward balance in `balance.hpp`.
-2. **Safety net.** Do this before changing saved data or the UI any further.
-   - Add a save migration path. `save.cpp` currently rejects any version other than 1, so the first change to
-     saved data would wipe a device in the field.
-   - Add a headless smoke test that visits every page and overlay and takes screenshots.
-   - Add CI that builds, runs the tests and runs the smoke test on every push.
+2. **Safety net (built).** Done before changing saved data or the UI any further.
+   - A save migration path: `upgrade()` in `save.cpp` converts older saves one version at a time, and the
+     saves in `tests/saves/` must keep loading (see "Changing the meaning of a saved value" in `Game.md`).
+   - A headless smoke test (`tools/smoke_test.py`, run by `ctest`) that visits every page and overlay, with a
+     new game and with a 9-day save, and keeps the screenshots in `build/smoke/`.
+   - CI (`.github/workflows/ci.yml`) that builds with warnings as errors, runs the tests and the smoke test,
+     and builds the board firmware on every push.
 3. **Gamification v3, items 4 to 6:** the daily ceremonies (morning card, evening wrap-up, Sunday report card), the
    streak flame and quest pips on Home, and distinct celebrations. They need no new saved data and fix the
    "I forget the game exists" problem straight away.
@@ -254,6 +256,38 @@ what is left, in the order to do it. Earlier steps make the later ones safer or 
    - A body-stage transformation animation, page transitions and a boot screen.
 10. **Later extras:** weather, mini-games, cat dreams, photo album, seasonal events, then social features. The case
     design is also deferred until the hardware is settled.
+
+### Backburner: animation and rendering (ideas, not built)
+
+These ideas are on hold and not part of the order above. Pick them up only after the real art (step 4) exists.
+
+1. **An expressive cat built from parts.** Today each mood is one whole sprite for each body stage. The idea is to
+   split the cat into pixel-art parts (body, eyes, pupils, brows, mouth, ears, tail, blush) moved by about 8 to 10
+   smooth settings: eye openness, where the pupils look, brow angle, mouth curve, mouth open, ear angle, tail
+   swing, blush and squash. Each setting picks a frame for its part and moves it by whole pixels, so the art stays
+   crisp. The smoothness shows in the moments between moods: blending, blinking, following your finger.
+   - It was first suggested with 20 settings. At 128 px an eye is only 8 to 10 pixels wide, so most settings would
+     have just 3 to 5 visible steps. About 10 is enough.
+   - It belongs in the UI (for example `src/ui/cat_rig.cpp`): the game decides the mood, and the UI decides how
+     the face shows it. Nothing new is saved.
+   - Only the parts that move are redrawn, so it is cheaper to animate than swapping whole 256 px sprites.
+   - **The art is the bottleneck:** each part needs its own sprite sheet. Start with a placeholder face of 3 or 4
+     settings (eye openness, pupil position, mouth curve) to check it looks good and is fast enough on the board.
+2. **Fixed 1/30 s animation steps.** Not needed yet: the current animations are LVGL animations, which already run
+   at the same speed whatever the frame rate. It becomes useful with item 1, or once there is springy or physical
+   movement (squash and bounce, tilting with the IMU, things being thrown). One timer adds up the time passed and
+   runs as many 1/30 s steps as fit, at most about 4 per frame so a slow frame doesn't snowball. It is display
+   code, so it stays in the UI, apart from the game's once-a-second tick. If 30 fps is the target, `LV_DEF_REFR_PERIOD`
+   could also go from 16 to 33 ms, which roughly halves the drawing work and saves power.
+3. **Drawing on both cores.** This is already on for the board: `CONFIG_LV_OS_FREERTOS` and
+   `CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2` in `sdkconfig.defaults` give LVGL a drawing thread on each core of the
+   ESP32-S3. LVGL shares out whole drawing jobs (one per widget or layer) rather than splitting one big picture,
+   so frames that are mostly one big picture gain little. Before doing more, run the board's `perf` console
+   command: if most of each frame is spent waiting for the panel, more cores won't help. If drawing takes most of
+   the frame, redraw smaller areas instead, which item 1 does anyway. The simulator draws on one thread, so
+   threading bugs only show up on the board.
+
+**Order if picked up:** run `perf` on the board, then build items 1 and 2 together, starting with the placeholder face.
 
 ## 8. Sprite list needed
 

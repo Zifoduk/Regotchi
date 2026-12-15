@@ -21,11 +21,12 @@ cmake --build build -j
 | Input | Does |
 | :--- | :--- |
 | Mouse | Touch: click, drag left/right to change page, stroke the cat to pet it, hold the mic button on New task |
-| **S** / **T** | Shake the device / tap the desk (logs a glass of water) |
+| **S** | Shake the device |
 | **F** / **U** | Lay face down (starts a focus expedition) / pick it up |
 | **G** / **H** / **D** / **W** | Skip ahead 10 minutes / 1 hour / 1 day / 1 week |
 | **M** | Game speed ×1 → ×60 → ×600 |
 | **N** | Add a sample task |
+| **A** | Ring the alarm now |
 | **P** | Print the game state to the terminal |
 | **R** | Reset to a new game |
 | **X** | Save a screenshot (BMP) |
@@ -54,13 +55,20 @@ Headless mode is for automated checks and screenshots:
   --script "wait 1000; tap 64 250; drag 100 233 400 233 300; shot tasks.bmp; print"
 ```
 
-Script commands, separated by `;`: `wait MS`, `tap X Y`, `hold X Y MS`, `drag X1 Y1 X2 Y2 MS`, `key C`, `advance MINUTES`, `say TEXT` (what the next voice recording hears), `shot FILE`, `print`.
+Script commands, separated by `;`: `wait MS`, `tap X Y`, `hold X Y MS`, `drag X1 Y1 X2 Y2 MS`, `key C`, `advance MINUTES`, `say TEXT` (what the next voice recording hears), `shot FILE`, `print`, `screen NAME` (go to a page or open an overlay by its name, e.g. `screen Weight plan`), `tour DIR` (a screenshot of every page and overlay, saved in `DIR`).
 
 ## Tests
 
 ```bash
 ctest --test-dir build          # or ./build/core_tests for details
 ```
+
+`ctest` runs two tests:
+
+- `core_tests`: the game rules, including loading every old save in `tests/saves/`.
+- `smoke_test`: runs the simulator headless, visits every page and overlay, and checks the screenshots. Its screenshots stay in `build/smoke/` for you to look through.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs both on every push, with warnings as errors, and also builds the board firmware.
 
 ## Layout
 
@@ -75,7 +83,7 @@ src/ui/overlays/   full-screen pop-ups: Progress, New task, Alarm ringing
 src/hal/           what the app needs from hardware (time, brightness, sound, storage)
 platform/sim/      SDL2 desktop simulator
 platform/esp32/    ESP-IDF firmware for the board
-tests/             unit tests for src/game
+tests/             unit tests for src/game, and old saves that must keep loading (tests/saves/)
 assets/sprites/art/          your sprites (win over placeholders)
 assets/sprites/placeholder/  generated stand-ins (tools/make_placeholders.py)
 tools/             sprite generator, PNG/WAV to C converters, hot reload, flashing

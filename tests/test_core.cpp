@@ -1,6 +1,8 @@
 // Unit tests for the game rules. Run: ctest --test-dir build  (or ./build/core_tests)
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <sstream>
 #include <string>
@@ -781,6 +783,63 @@ TEST(save_round_trip) {
   CHECK(!h.state.settings.sound);
   CHECK(!h.deserialize("garbage"));
   CHECK(!h.deserialize("version 999\n"));
+}
+
+// Every save in tests/saves/ was written by earlier firmware and must still load, keep its history, and survive
+// another save and load unchanged.
+TEST(old_saves_still_load) {
+  std::string current_version = fresh().serialize();
+  current_version = current_version.substr(0, current_version.find('\n')); // "version N"
+  bool has_current = false;
+  int count = 0;
+  for (const auto& entry : std::filesystem::directory_iterator(SAVES_DIR)) {
+    if (entry.path().extension() != ".txt") continue;
+    count++;
+    std::ifstream file(entry.path());
+    std::stringstream text;
+    text << file.rdbuf();
+    Game g;
+    bool loaded = g.deserialize(text.str());
+    if (!loaded) std::printf("  cannot load %s\n", entry.path().filename().c_str());
+    CHECK(loaded);
+    if (!loaded) continue;
+    CHECK_EQ(g.state.weights.size(), 9u);
+    CHECK_EQ(g.state.tasks.size(), 2u);
+    CHECK(g.state.tasks[0].title == "Call mum");
+    CHECK_EQ(g.state.days.size(), 10u);
+    CHECK_EQ(g.state.level, 6);
+    CHECK(g.state.alarm.enabled);
+    Game h;
+    CHECK(h.deserialize(g.serialize()));
+    CHECK(h.serialize() == g.serialize());
+    if (text.str().rfind(current_version + "\n", 0) == 0) has_current = true;
+  }
+  CHECK(count >= 2);
+  CHECK(has_current); // raising kSaveVersion needs a save of the new version in tests/saves/
+
+  // The optional values that early version 1 saves lack get their defaults.
+  std::ifstream file(std::string(SAVES_DIR) + "/v1_early.txt");
+  std::stringstream text;
+  text << file.rdbuf();
+  Game g;
+  CHECK(g.deserialize(text.str()));
+  CHECK_EQ(g.state.weigh_in_minute, fresh().state.weigh_in_minute);
+  CHECK_EQ(g.state.settings.volume[kSoundReminder], fresh().state.settings.volume[kSoundReminder]);
+  CHECK(g.state.plan.pace > 0);
+  CHECK_EQ(g.state.plan.start_day, g.state.weights.front().day);
+}
+
+// A save from newer firmware, or with no version, is refused rather than read wrongly.
+TEST(save_versions_outside_the_known_range_are_refused) {
+  std::string text = fresh(at(0, 8)).serialize();
+  int current = 0;
+  CHECK(std::sscanf(text.c_str(), "version %d", &current) == 1);
+  Game g;
+  CHECK(g.deserialize(text));
+  std::string body = text.substr(text.find('\n') + 1);
+  CHECK(!g.deserialize("version 0\n" + body));
+  CHECK(!g.deserialize("version " + std::to_string(current + 1) + "\n" + body));
+  CHECK(!g.deserialize(body));
 }
 
 TEST(audio_mixer_tones_and_clips) {

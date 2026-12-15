@@ -128,6 +128,21 @@ void app_debug_reset() {
   ui::update();
 }
 
+void app_debug_ring_alarm() {
+  pet::Time t = s_hw->local_time();
+  s_game.set_alarm_days(0x7F); // every day
+  s_game.set_alarm(true, pet::minute_of_day(t));
+  std::printf("[debug] alarm set to ring now\n");
+}
+
+std::vector<std::string> app_debug_screens() {
+  return ui::screen_names();
+}
+
+bool app_debug_show(const std::string& screen_name) {
+  return ui::show_screen(screen_name);
+}
+
 void app_debug_print_state() {
   pet::Time t = s_hw->local_time();
   pet::Stats s = s_game.stats(t);

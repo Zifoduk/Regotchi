@@ -1,0 +1,68 @@
+# Checks every push and pull request: the simulator and tests build with no warnings, the unit tests and the
+# headless smoke test pass (tools/smoke_test.py), and the board firmware still builds.
+# Documentation/Code/Platform.md ("Continuous integration") explains each job.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  simulator:
+    name: Simulator, tests and smoke test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2 and Pillow (for the sprite converter)
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev python3-pil
+      - name: Configure
+        run: cmake -S . -B build -DWARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Keep the smoke test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screenshots
+          path: build/smoke/
+          if-no-files-found: ignore
+
+  sanitizers:
+    # The same tests with AddressSanitizer and UndefinedBehaviorSanitizer, which catch memory bugs that only
+    # crash sometimes. Not yet required to pass: it has not been run against LVGL. Remove continue-on-error
+    # once it has passed.
+    name: Tests with sanitizers
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    env:
+      ASAN_OPTIONS: detect_leaks=0 # LVGL keeps its memory until the program ends
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2 and Pillow (for the sprite converter)
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev python3-pil
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  firmware:
+    name: Board firmware
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.5.5 # the ESP-IDF version tools/esp32.sh asks for
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        env:
+          IDF_PATH: /opt/esp/idf
+        run: tools/esp32.sh build

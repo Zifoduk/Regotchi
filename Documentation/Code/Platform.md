@@ -16,7 +16,7 @@ class with *virtual* functions (functions each device fills in its own way):
 | `wifi_...()` (scan, join, forget, status) | made-up networks; any password connects | Wi-Fi (`board_wifi.*`); remembered networks are kept in flash |
 
 The display and touch screen aren't in this list: each platform connects them to LVGL directly.
-Motion gestures (shake, desk tap, face down, pick up) come in the other direction: the platform
+Motion gestures (shake, face down, pick up) come in the other direction: the platform
 calls `app_on_motion(...)`.
 
 [audio_mixer.hpp](../../src/hal/audio_mixer.hpp) turns queued beeps and sound clips into audio
@@ -42,7 +42,10 @@ shortcuts (shake, skip time, speed up...) are listed in the main [README](../../
 saves the game to `sim_save.txt`. Under hot reload (`tools/sim_watch.py`) it also keeps the game
 clock, speed and window position across restarts, so you pick up where you were.
 
-`--headless --script "..."` runs without a window, for screenshots and quick checks.
+`--headless --script "..."` runs without a window, for screenshots and quick checks. The script command
+`tour DIR` visits every page and every overlay a tap can open (from the lists in `page_list.cpp`) and saves a
+screenshot of each into `DIR`; `screen NAME` goes to one of them. They use `app_debug_screens()` and
+`app_debug_show()` in `app.cpp`, which call `ui::screen_names()` and `ui::show_screen()`.
 
 ## The board (`platform/esp32/`)
 
@@ -97,4 +100,29 @@ The code uses C++20 on the desktop. ESP-IDF uses a newer C++ standard, so everyt
 cmake --build build -j && ctest --test-dir build --output-on-failure
 ```
 
-The UI has no automatic tests. Check it in the simulator, or with headless screenshots ([UI.md](UI.md#seeing-your-page-without-clicking-around)).
+The UI has one automatic test, the **smoke test** ([tools/smoke_test.py](../../tools/smoke_test.py)), which
+`ctest` also runs. It starts the simulator headless twice, once with a new game and once with the 9-day save in
+`tests/saves/v1_full.txt`. Each time it runs `tour`, then a few real taps (adding tasks, drinking, the alarm).
+It fails if the simulator crashes or reports an error, if LVGL logs a warning, if the old save doesn't load, or
+if a screenshot is missing or blank. It doesn't know what a page *should* look like: look at the screenshots in
+`build/smoke/` yourself after changing a screen. A new page or overlay is included automatically once it is in
+`page_list.cpp`. Overlays that open by themselves (`show_when`, such as Alarm ringing) are not in the tour;
+add a script step that makes them appear, as the alarm one does with `key a`.
+
+To check a screen in more detail, see headless screenshots ([UI.md](UI.md#seeing-your-page-without-clicking-around)).
+
+## Continuous integration
+
+[.github/workflows/ci.yml](../../.github/workflows/ci.yml) runs on every push and pull request:
+
+| Job | Does |
+| :--- | :--- |
+| Simulator, tests and smoke test | builds with `-DWARNINGS_AS_ERRORS=ON` (any warning in `src/` fails), runs `ctest`, and keeps the smoke test screenshots as a download (`smoke-screenshots`) |
+| Tests with sanitizers | the same tests built with AddressSanitizer and UndefinedBehaviorSanitizer, which catch memory bugs that only crash sometimes. It doesn't block a push yet (`continue-on-error`) |
+| Board firmware | `tools/esp32.sh build` in Espressif's ESP-IDF v5.5.5 container |
+
+To check locally what the first job checks:
+
+```bash
+cmake -S . -B build -DWARNINGS_AS_ERRORS=ON && cmake --build build -j && ctest --test-dir build --output-on-failure
+```

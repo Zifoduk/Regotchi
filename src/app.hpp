@@ -3,6 +3,9 @@
 // app_init() once and app_loop() continuously. A platform whose LVGL already runs on its own task (the
 // board) calls app_update() instead, so LVGL is only ever run from that one task.
 #pragma once
+#include <string>
+#include <vector>
+
 #include "hal/hal.hpp"
 
 void app_init(hal::Platform& platform);
@@ -15,3 +18,6 @@ void app_save_now();
 void app_debug_add_sample_task();
 void app_debug_reset();
 void app_debug_print_state();
+void app_debug_ring_alarm();                         // the alarm starts ringing within a second
+std::vector<std::string> app_debug_screens();        // every page and overlay you can open, by name
+bool app_debug_show(const std::string& screen_name); // go to that page or open that overlay

@@ -8,9 +8,11 @@
 // Script commands (separated by ';'):
 //   wait MS | tap X Y | hold X Y MS | drag X1 Y1 X2 Y2 MS | key C | advance MINUTES | shot FILE | print
 //   say TEXT   (the next voice recording hears TEXT instead of a canned phrase)
+//   screen NAME (go to that page or open that overlay, e.g. "screen Weight plan")
+//   tour DIR   (visit every page and overlay and save a screenshot of each in DIR; see tools/smoke_test.py)
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
-
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -26,18 +28,18 @@
 
 namespace {
 
-constexpr int W = 466;     // panel resolution
-constexpr int PAD = 28;    // bezel around the panel in the window
+constexpr int W = 466;  // panel resolution
+constexpr int PAD = 28; // bezel around the panel in the window
 constexpr int WIN = W + 2 * PAD;
 constexpr uint32_t kBezel = 0xFF3A3842, kOutside = 0xFF1E1D22;
 
 uint16_t g_fb[W * W];
 uint8_t g_brightness = 255;
-uint32_t g_ms = 0;         // LVGL tick
-double g_game_time = 0;    // local seconds
+uint32_t g_ms = 0;      // LVGL tick
+double g_game_time = 0; // local seconds
 double g_speed = 1;
 std::string g_save_path;
-std::string g_session_path;  // --session: game clock, speed and window position survive a relaunch
+std::string g_session_path; // --session: game clock, speed and window position survive a relaunch
 int g_win_x = SDL_WINDOWPOS_CENTERED, g_win_y = SDL_WINDOWPOS_CENTERED;
 SDL_AudioDeviceID g_audio = 0;
 hal::AudioMixer g_mixer(1800);
@@ -47,15 +49,18 @@ void audio_callback(void*, Uint8* stream, int len) {
 }
 int g_shot_count = 0;
 
-struct Pointer { int x = 0, y = 0; bool pressed = false; } g_ptr;
+struct Pointer {
+  int x = 0, y = 0;
+  bool pressed = false;
+} g_ptr;
 
 // Placeholder speech to text: there is no microphone backend yet, so a recording
 // "hears" the next canned phrase (or the text a script gave with `say`).
 std::string g_next_speech;
 int g_speech_index = 0;
 const char* const kCannedSpeech[] = {
-    "Call mum tomorrow at five", "Buy cat food", "Book the dentist at 9:30 tomorrow",
-    "Water the plants tonight", "Reply to emails at 3 pm",
+    "Call mum tomorrow at five", "Buy cat food", "Book the dentist at 9:30 tomorrow", "Water the plants tonight",
+    "Reply to emails at 3 pm",
 };
 
 // Pretend Wi-Fi, so the Wi-Fi screen can be tried: a scan takes a moment and finds a few
@@ -64,7 +69,7 @@ constexpr uint32_t kSimScanMs = 1500;
 uint32_t g_wifi_scan_until = 0;
 bool g_wifi_scanned = false;
 std::vector<std::string> g_wifi_remembered;
-std::string g_wifi_ssid;  // the network "connected" to
+std::string g_wifi_ssid; // the network "connected" to
 
 class SimPlatform : public hal::Platform {
  public:
@@ -79,14 +84,17 @@ class SimPlatform : public hal::Platform {
   // The mixer runs on SDL's audio thread (audio_callback), so lock the device to talk to it.
   // Before the device opens (app_init runs first) there is no audio thread yet: requests
   // go straight to the mixer and play once it opens, e.g. an alarm still ringing at launch.
-  void tone(int hz, int ms, int volume) override { with_mixer([&] { g_mixer.add_tone(hz, ms, volume); }); }
+  void tone(int hz, int ms, int volume) override {
+    with_mixer([&] { g_mixer.add_tone(hz, ms, volume); });
+  }
   void play_clip(const int16_t* samples, size_t count, bool loop, int volume) override {
     with_mixer([&] { g_mixer.play_clip(samples, count, loop, volume); });
   }
-  void stop_clip() override { with_mixer([] { g_mixer.stop_clip(); }); }
+  void stop_clip() override {
+    with_mixer([] { g_mixer.stop_clip(); });
+  }
 
-  template <class F>
-  static void with_mixer(F f) {
+  template <class F> static void with_mixer(F f) {
     if (g_audio) SDL_LockAudioDevice(g_audio);
     f();
     if (g_audio) SDL_UnlockAudioDevice(g_audio);
@@ -155,7 +163,9 @@ SimPlatform g_platform;
 
 // ------------------------------------------------------------------ LVGL glue
 
-uint32_t tick_cb() { return g_ms; }
+uint32_t tick_cb() {
+  return g_ms;
+}
 
 void flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
   int w = lv_area_get_width(area);
@@ -185,9 +195,13 @@ void lvgl_setup() {
 
 // ------------------------------------------------------------------ time, keys, screenshots
 
-void advance_game(double seconds) { g_game_time += seconds; }
+void advance_game(double seconds) {
+  g_game_time += seconds;
+}
 
-const char* speed_name() { return g_speed >= 600 ? "x600" : g_speed >= 60 ? "x60" : "x1"; }
+const char* speed_name() {
+  return g_speed >= 600 ? "x600" : g_speed >= 60 ? "x60" : "x1";
+}
 
 void save_bmp(const char* path) {
   lv_refr_now(nullptr);
@@ -198,8 +212,10 @@ void save_bmp(const char* path) {
     for (int x = 0; x < W; x++) {
       uint8_t* p = &px[(size_t)(W - 1 - y) * row + x * 3];
       double dx = x + 0.5 - r, dy = y + 0.5 - r;
-      if (dx * dx + dy * dy > r * r) {  // invisible on the round panel
-        p[0] = kOutside & 0xFF; p[1] = (kOutside >> 8) & 0xFF; p[2] = (kOutside >> 16) & 0xFF;
+      if (dx * dx + dy * dy > r * r) { // invisible on the round panel
+        p[0] = kOutside & 0xFF;
+        p[1] = (kOutside >> 8) & 0xFF;
+        p[2] = (kOutside >> 16) & 0xFF;
         continue;
       }
       uint16_t c = g_fb[y * W + x];
@@ -227,44 +243,67 @@ void save_bmp(const char* path) {
 
 void handle_key(char c) {
   switch (c) {
-    case 's': app_on_motion(hal::Motion::Shake); break;
-    case 't': app_on_motion(hal::Motion::DeskTap); break;
-    case 'f': app_on_motion(hal::Motion::FaceDown); break;
-    case 'u': app_on_motion(hal::Motion::PickUp); break;
-    case 'g': advance_game(600); break;
-    case 'h': advance_game(3600); break;
-    case 'd': advance_game(86400); break;
-    case 'w': advance_game(7 * 86400); break;
-    case 'm':
-      g_speed = g_speed < 60 ? 60 : g_speed < 600 ? 600 : 1;
-      std::printf("[sim] game speed %s\n", speed_name());
-      break;
-    case 'n': app_debug_add_sample_task(); break;
-    case 'r': app_debug_reset(); break;
-    case 'p': app_debug_print_state(); break;
-    case 'x': {
-      char name[64];
-      std::snprintf(name, sizeof name, "screenshot_%d.bmp", ++g_shot_count);
-      save_bmp(name);
-      break;
-    }
-    default: break;
+  case 's':
+    app_on_motion(hal::Motion::Shake);
+    break;
+  case 'f':
+    app_on_motion(hal::Motion::FaceDown);
+    break;
+  case 'u':
+    app_on_motion(hal::Motion::PickUp);
+    break;
+  case 'g':
+    advance_game(600);
+    break;
+  case 'h':
+    advance_game(3600);
+    break;
+  case 'd':
+    advance_game(86400);
+    break;
+  case 'w':
+    advance_game(7 * 86400);
+    break;
+  case 'm':
+    g_speed = g_speed < 60 ? 60 : g_speed < 600 ? 600 : 1;
+    std::printf("[sim] game speed %s\n", speed_name());
+    break;
+  case 'n':
+    app_debug_add_sample_task();
+    break;
+  case 'a':
+    app_debug_ring_alarm();
+    break;
+  case 'r':
+    app_debug_reset();
+    break;
+  case 'p':
+    app_debug_print_state();
+    break;
+  case 'x': {
+    char name[64];
+    std::snprintf(name, sizeof name, "screenshot_%d.bmp", ++g_shot_count);
+    save_bmp(name);
+    break;
+  }
+  default:
+    break;
   }
 }
 
 void print_help() {
-  std::printf(
-      "Tamagotchi simulator\n"
-      "  mouse         touch (click, drag to swipe pages, stroke the cat to pet)\n"
-      "  S / T         shake / tap the desk (logs a glass of water)\n"
-      "  F / U         lay face down (focus expedition) / pick up\n"
-      "  G / H / D / W skip ahead 10 min / 1 hour / 1 day / 1 week\n"
-      "  M             game speed x1 -> x60 -> x600\n"
-      "  N             add a sample task      P  print state\n"
-      "  (New task: hold the mic button; the simulator hears a canned phrase)\n"
-      "  R             reset to a new game    X  screenshot (BMP)\n"
-      "  Esc           quit (state is saved to %s)\n\n",
-      g_save_path.empty() ? "nowhere" : g_save_path.c_str());
+  std::printf("Tamagotchi simulator\n"
+              "  mouse         touch (click, drag to swipe pages, stroke the cat to pet)\n"
+              "  S             shake\n"
+              "  F / U         lay face down (focus expedition) / pick up\n"
+              "  G / H / D / W skip ahead 10 min / 1 hour / 1 day / 1 week\n"
+              "  M             game speed x1 -> x60 -> x600\n"
+              "  N             add a sample task      P  print state\n"
+              "  A             ring the alarm now\n"
+              "  (New task: hold the mic button; the simulator hears a canned phrase)\n"
+              "  R             reset to a new game    X  screenshot (BMP)\n"
+              "  Esc           quit (state is saved to %s)\n\n",
+              g_save_path.empty() ? "nowhere" : g_save_path.c_str());
 }
 
 // ------------------------------------------------------------------ session (hot reload)
@@ -276,7 +315,7 @@ void load_session() {
   double game_time = 0, real_time = 0, speed = 1;
   int x = 0, y = 0;
   if (!(f >> game_time >> real_time >> speed >> x >> y)) return;
-  double away = std::max(0.0, (double)std::time(nullptr) - real_time);  // time spent rebuilding
+  double away = std::max(0.0, (double)std::time(nullptr) - real_time); // time spent rebuilding
   g_game_time = game_time + away * speed;
   g_speed = speed;
   g_win_x = x;
@@ -294,6 +333,13 @@ void save_session(SDL_Window* win) {
 }
 
 // ------------------------------------------------------------------ headless
+
+// "Weight plan" -> "weight_plan", for screenshot file names.
+std::string file_name(const std::string& screen_name) {
+  std::string name;
+  for (char c : screen_name) name += std::isalnum((unsigned char)c) ? (char)std::tolower((unsigned char)c) : '_';
+  return name;
+}
 
 void step(int ms) {
   for (int t = 0; t < ms; t += 5) {
@@ -344,7 +390,7 @@ int run_script(const std::string& script) {
       double minutes = 0;
       in >> minutes;
       advance_game(minutes * 60);
-      step(1100);  // let the game tick see the new time
+      step(1100); // let the game tick see the new time
     } else if (op == "shot") {
       std::string path;
       in >> path;
@@ -354,6 +400,27 @@ int run_script(const std::string& script) {
       g_next_speech.erase(0, g_next_speech.find_first_not_of(' '));
     } else if (op == "print") {
       app_debug_print_state();
+    } else if (op == "screen") {
+      std::string name;
+      std::getline(in, name);
+      name.erase(0, name.find_first_not_of(' '));
+      name.erase(name.find_last_not_of(' ') + 1);
+      if (!app_debug_show(name)) {
+        std::fprintf(stderr, "[sim] no page or overlay called \"%s\"\n", name.c_str());
+        return 1;
+      }
+      step(800);
+    } else if (op == "tour") {
+      std::string dir;
+      in >> dir;
+      for (const std::string& name : app_debug_screens()) {
+        app_debug_show(name);
+        step(800); // let the page slide into place
+        std::printf("[sim] tour: %s\n", name.c_str());
+        save_bmp((dir + "/" + file_name(name) + ".bmp").c_str());
+      }
+      app_debug_show("Home");
+      step(800);
     } else {
       std::fprintf(stderr, "[sim] unknown script command: %s\n", op.c_str());
       return 1;
@@ -389,13 +456,12 @@ int run_window(int zoom) {
   want.freq = hal::kAudioRate;
   want.format = AUDIO_S16SYS;
   want.channels = 1;
-  want.samples = 512;  // ~23 ms: how quickly a new sound or a stop is heard
+  want.samples = 512; // ~23 ms: how quickly a new sound or a stop is heard
   want.callback = audio_callback;
   g_audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
   if (g_audio) SDL_PauseAudioDevice(g_audio, 0);
 
-  SDL_Window* win = SDL_CreateWindow("Tamagotchi sim", g_win_x, g_win_y, WIN * zoom,
-                                     WIN * zoom, 0);
+  SDL_Window* win = SDL_CreateWindow("Tamagotchi sim", g_win_x, g_win_y, WIN * zoom, WIN * zoom, 0);
   SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
   if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
   SDL_RenderSetLogicalSize(ren, WIN, WIN);
@@ -410,24 +476,28 @@ int run_window(int zoom) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       switch (e.type) {
-        case SDL_QUIT: running = false; break;
-        case SDL_MOUSEMOTION:
-          g_ptr.x = e.motion.x - PAD;
-          g_ptr.y = e.motion.y - PAD;
-          break;
-        case SDL_MOUSEBUTTONDOWN:
-        case SDL_MOUSEBUTTONUP:
-          if (e.button.button == SDL_BUTTON_LEFT) {
-            g_ptr.x = e.button.x - PAD;
-            g_ptr.y = e.button.y - PAD;
-            g_ptr.pressed = e.type == SDL_MOUSEBUTTONDOWN;
-          }
-          break;
-        case SDL_KEYDOWN:
-          if (e.key.repeat) break;
-          if (e.key.keysym.sym == SDLK_ESCAPE) running = false;
-          else if (e.key.keysym.sym < 128) handle_key((char)std::tolower((int)e.key.keysym.sym));
-          break;
+      case SDL_QUIT:
+        running = false;
+        break;
+      case SDL_MOUSEMOTION:
+        g_ptr.x = e.motion.x - PAD;
+        g_ptr.y = e.motion.y - PAD;
+        break;
+      case SDL_MOUSEBUTTONDOWN:
+      case SDL_MOUSEBUTTONUP:
+        if (e.button.button == SDL_BUTTON_LEFT) {
+          g_ptr.x = e.button.x - PAD;
+          g_ptr.y = e.button.y - PAD;
+          g_ptr.pressed = e.type == SDL_MOUSEBUTTONDOWN;
+        }
+        break;
+      case SDL_KEYDOWN:
+        if (e.key.repeat) break;
+        if (e.key.keysym.sym == SDLK_ESCAPE)
+          running = false;
+        else if (e.key.keysym.sym < 128)
+          handle_key((char)std::tolower((int)e.key.keysym.sym));
+        break;
       }
     }
 
@@ -465,7 +535,7 @@ int run_window(int zoom) {
   return 0;
 }
 
-}  // namespace
+} // namespace
 
 int main(int argc, char** argv) {
   bool headless = false, fresh = false;
@@ -475,17 +545,27 @@ int main(int argc, char** argv) {
   for (int i = 1; i < argc; i++) {
     std::string a = argv[i];
     auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
-    if (a == "--headless") headless = true;
-    else if (a == "--script") script = next();
-    else if (a == "--start") start = next();
-    else if (a == "--save") { g_save_path = next(); save_given = true; }
-    else if (a == "--fresh") fresh = true;
-    else if (a == "--session") g_session_path = next();
-    else if (a == "--zoom") zoom = std::max(1, std::atoi(next().c_str()));
-    else if (a == "--speed") g_speed = std::atof(next().c_str());
+    if (a == "--headless")
+      headless = true;
+    else if (a == "--script")
+      script = next();
+    else if (a == "--start")
+      start = next();
+    else if (a == "--save") {
+      g_save_path = next();
+      save_given = true;
+    } else if (a == "--fresh")
+      fresh = true;
+    else if (a == "--session")
+      g_session_path = next();
+    else if (a == "--zoom")
+      zoom = std::max(1, std::atoi(next().c_str()));
+    else if (a == "--speed")
+      g_speed = std::atof(next().c_str());
     else {
       std::printf("usage: %s [--headless --script CMDS] [--start \"YYYY-MM-DD HH:MM\"] [--save FILE] [--fresh]"
-                  " [--zoom N] [--speed N] [--session FILE]\n", argv[0]);
+                  " [--zoom N] [--speed N] [--session FILE]\n",
+                  argv[0]);
       return a == "--help" ? 0 : 1;
     }
   }

@@ -197,8 +197,29 @@ Say `DayLog` needs `int meals`.
 4. Run the tests (`save_round_trip` checks that everything survives a save and load).
 
 Never reorder or remove values on an existing line. Old saves would load the wrong numbers.
-If you ever must change the format completely, raise `kSaveVersion`. Be aware this throws away old
-saves (the game starts fresh) unless you also teach `deserialize` to read the old version.
+Adding a value like this never needs a new save version.
+
+### Changing the meaning of a saved value
+Say the boss's HP is to be counted in tenths. A version 1 save still holds whole HP, so it must be converted
+when it loads:
+
+1. In `save.cpp`, raise `kSaveVersion` (1 → 2).
+2. Add a step to `upgrade()` that turns a version 1 save into version 2:
+   ```cpp
+   case 1:  // version 2 counts the boss's HP in tenths
+     s.boss.hp *= 10;
+     s.boss.max_hp *= 10;
+     break;
+   ```
+   `upgrade()` runs the steps in turn, so a version 1 save loaded by version 4 firmware goes 1 → 2 → 3 → 4.
+3. Add a save written by the new firmware to `tests/saves/` as `v2_<what>.txt` (for example a copy of
+   `sim_save.txt`). Never edit or delete the saves already there: `old_saves_still_load` loads them all, and
+   fails if there is no save of the current version.
+4. Run the tests.
+
+A save with a version newer than the firmware (after going back to older firmware) is refused, and the game
+starts fresh, because its values may mean something the old firmware doesn't know. Raise `kOldestSaveVersion`
+only if you remove the steps for the oldest versions, which would wipe devices still on them.
 
 ### Add a new feature
 1. Create `src/game/features/<feature>.cpp` with `#include "game/game.hpp"` and `namespace pet { ... }`.
