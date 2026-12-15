@@ -27,10 +27,14 @@ RUNS = [
     ("new_game", None, "2026-12-14 10:30",
      "wait 500; tour {dir}; key n; key n; screen Tasks; shot {dir}/tasks_with_two.bmp;"
      " screen Home; key a; wait 1200; shot {dir}/alarm_ringing.bmp; key g; wait 1100;"
-     f" {WAKE}; shot {{dir}}/morning_card_on_wake.bmp; print"),
+     f" {WAKE}; shot {{dir}}/morning_card_on_wake.bmp;"
+     # 21:00 on Home with the screen on: the wrap-up comes up by itself. Past midnight it is yesterday's recap,
+     # and after "Good night" Home shows the recap button.
+     " screen Home; advance 660; shot {dir}/wrap_up_at_nine.bmp; advance 210;"
+     f" {WAKE}; shot {{dir}}/wrap_up_yesterday.bmp; tap 233 404; wait 500; shot {{dir}}/home_recap_button.bmp; print"),
     ("nine_days", OLD_SAVE, "2026-12-20 13:30",
      "wait 500; tour {dir}; screen Home; tap 64 250; wait 500; shot {dir}/home_after_water.bmp;"
-     f" advance 420; {WAKE}; shot {{dir}}/report_card_on_wake.bmp; print"),
+     f" advance 480; {WAKE}; shot {{dir}}/report_card_on_wake.bmp; print"),
 ]
 
 

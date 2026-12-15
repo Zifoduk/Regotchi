@@ -9,7 +9,7 @@
 //   3. while the screen is dimmed, nudge everything a few pixels (against AMOLED burn-in)
 //
 // When the screen wakes, the cat may present a daily ceremony (the morning card, the evening wrap-up or the
-// Sunday report card): see present_ceremony().
+// Sunday report card): see present_ceremony(). The evening one also comes up by itself over Home at 21:00.
 #include "ui/ui.hpp"
 
 #include <algorithm>
@@ -399,10 +399,20 @@ static void shift_screen() {
 // ============================================================ Daily ceremonies
 // The first time someone wakes the screen in a part of the day (a touch or picking it up, not a reminder
 // lighting it up), the cat presents that part's ceremony; the game says which one belongs to the time
-// (Game::ceremony). Each is shown once a day. This is only remembered until the device restarts: a restart may
+// (Game::ceremony). The morning card is shown once a day. The evening recap (the wrap-up, or the Sunday report
+// card) comes back on every wake until it is dismissed with its own button, and at 21:00 it also comes up by
+// itself if the screen is on and showing Home. This is only remembered until the device restarts: a restart may
 // show today's card again, which does no harm.
 
 static int s_presented_day[4] = {-1, -1, -1, -1}; // per pet::Ceremony: the game day it was last shown
+static int s_recap_dismissed_day = -1;            // the game day whose evening recap was dismissed
+
+static const Overlay* ceremony_overlay(pet::Ceremony ceremony) {
+  if (ceremony == pet::Ceremony::Morning) return &morning_card_overlay;
+  if (ceremony == pet::Ceremony::Evening) return &wrap_up_overlay;
+  if (ceremony == pet::Ceremony::Report) return &report_card_overlay;
+  return nullptr;
+}
 
 static void present_ceremony() {
   pet::Time t = now();
@@ -410,11 +420,29 @@ static void present_ceremony() {
   if (ceremony == pet::Ceremony::None || any_overlay_open()) return; // don't cover what the user left open
   int today = pet::day_of(t);
   int& presented = s_presented_day[(int)ceremony];
-  if (presented == today) return;
+  bool recap_waiting = s_game->recap_time(t) && s_recap_dismissed_day != today;
+  if (presented == today && !recap_waiting) return;
   presented = today;
-  if (ceremony == pet::Ceremony::Morning) open_overlay(morning_card_overlay);
-  if (ceremony == pet::Ceremony::Evening) open_overlay(wrap_up_overlay);
-  if (ceremony == pet::Ceremony::Report) open_overlay(report_card_overlay);
+  open_overlay(*ceremony_overlay(ceremony));
+}
+
+// The evening recap comes up by itself as its time starts, if someone is looking at Home.
+static void present_recap_on_home() {
+  pet::Time t = now();
+  if (screen_dimmed() || current_place().page != &home_page || !s_game->recap_time(t)) return;
+  if (s_presented_day[(int)s_game->ceremony(t)] == pet::day_of(t)) return;
+  present_ceremony();
+}
+
+void show_evening_recap() {
+  pet::Time t = now();
+  if (s_game->recap_time(t)) open_overlay(*ceremony_overlay(s_game->ceremony(t)));
+}
+
+void dismiss_evening_recap() {
+  s_recap_dismissed_day = pet::day_of(now());
+  close_overlay(wrap_up_overlay);
+  close_overlay(report_card_overlay);
 }
 
 void set_screen(Screen screen) {
@@ -441,6 +469,7 @@ void update() {
       if (place.page->on_event) place.page->on_event(event);
   }
   if (!s_ready) return;
+  present_recap_on_home();
   refresh_pages();
   refresh_overlays();
   update_alarm_sound();

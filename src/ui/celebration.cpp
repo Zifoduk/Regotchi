@@ -6,6 +6,7 @@
 //   PerfectDay  a pink banner and confetti in the four habit colours
 //   KnockOut    the boss shakes, a flash, a red "K.O." banner, and the boss falls away
 //   Milestone   a green banner and hearts floating up (weight milestones, plan weeks on target)
+//   Gift        a present wobbles, a flash, and what was inside pops out over a gold banner (gifts, boss loot)
 //
 // They are drawn above everything (pages, overlays and pop-ups) and take no touches. Several can come from one
 // tap (a glass that finishes a quest, a Perfect Day and a level), so they wait in a queue and play in turn.
@@ -35,6 +36,7 @@ struct Waiting {
   Celebration kind;
   std::string heading, message;
   const char* sound;
+  std::string picture;
 };
 static std::deque<Waiting> s_waiting;
 static uint32_t s_busy_until = 0; // when the celebration on screen is over
@@ -208,6 +210,49 @@ static void play_milestone(const Waiting& celebration) {
   }
 }
 
+static void play_gift(const Waiting& celebration) {
+  const int y = -130;            // above the banner
+  const uint32_t open_ms = 700;  // the present wobbles this long, then opens
+  for (int i = 0; i < 10; i++) { // made first, so the present hides them until it opens
+    int dx, dy;
+    burst_offset(i, 10, 120, dx, dy);
+    fly(sprite(s_pieces, "icon_sparkle", 1), 0, y, dx, dy, 900, open_ms, false);
+  }
+  lv_obj_t* present = sprite(s_pieces, "icon_gift", kSpriteScale);
+  lv_obj_remove_flag(present, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_align(present, LV_ALIGN_CENTER, 0, y);
+  lv_anim_t wobble;
+  lv_anim_init(&wobble);
+  lv_anim_set_var(&wobble, present);
+  lv_anim_set_exec_cb(&wobble, set_x);
+  lv_anim_set_values(&wobble, -8, 8);
+  lv_anim_set_duration(&wobble, 90);
+  lv_anim_set_reverse_duration(&wobble, 90);
+  lv_anim_set_repeat_count(&wobble, 3);
+  lv_anim_start(&wobble);
+  animate(present, set_opa, LV_OPA_COVER, LV_OPA_TRANSP, 120, open_ms, lv_anim_path_linear, true);
+  flash(open_ms);
+
+  // What was inside springs up as the present opens, and fades with the banner.
+  lv_obj_t* inside = sprite(s_pieces, celebration.picture.empty() ? "icon_coin" : celebration.picture, kSpriteScale);
+  lv_obj_remove_flag(inside, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_align(inside, LV_ALIGN_CENTER, 0, y);
+  show(inside, false);
+  lv_anim_t pop;
+  lv_anim_init(&pop);
+  lv_anim_set_var(&pop, inside);
+  lv_anim_set_exec_cb(&pop, set_y);
+  lv_anim_set_values(&pop, 30, 0);
+  lv_anim_set_duration(&pop, 350);
+  lv_anim_set_delay(&pop, open_ms);
+  lv_anim_set_early_apply(&pop, false);
+  lv_anim_set_path_cb(&pop, lv_anim_path_overshoot);
+  lv_anim_set_start_cb(&pop, [](lv_anim_t* started) { show((lv_obj_t*)started->var, true); });
+  lv_anim_start(&pop);
+  animate(inside, set_opa, LV_OPA_COVER, LV_OPA_TRANSP, kBannerOutMs, kBigMs - kBannerOutMs, lv_anim_path_linear, true);
+  show_banner(celebration, colors::gold, open_ms, kBigMs);
+}
+
 static void play_next() {
   if (s_waiting.empty()) return;
   Waiting celebration = std::move(s_waiting.front());
@@ -232,6 +277,9 @@ static void play_next() {
   case Celebration::Milestone:
     play_milestone(celebration);
     break;
+  case Celebration::Gift:
+    play_gift(celebration);
+    break;
   case Celebration::None:
     ms = 0;
     break;
@@ -241,13 +289,14 @@ static void play_next() {
 
 // ============================================================ Used by notifications.cpp
 
-void celebrate(Celebration kind, const std::string& heading, const std::string& message, const char* sound_name) {
+void celebrate(Celebration kind, const std::string& heading, const std::string& message, const char* sound_name,
+               const std::string& picture) {
   if (screen_dimmed()) { // nobody is watching: a plain pop-up, and the sound
     toast(heading.empty() ? message : heading + " " + message);
     if (sound_name) sound(sound_name);
     return;
   }
-  s_waiting.push_back({kind, heading, message, sound_name});
+  s_waiting.push_back({kind, heading, message, sound_name, picture});
   if (lv_tick_get() >= s_busy_until) play_next();
 }
 

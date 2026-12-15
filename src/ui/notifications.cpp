@@ -33,6 +33,13 @@ static const Notification kNotifications[] = {
     {EventType::StreakFreezeUsed, "A streak freeze saved your streak", nullptr},
     {EventType::BossDefeated, "You beat the {text}", "knockout", false, Celebration::KnockOut, "K.O.!"},
     {EventType::NewBoss, "A {text} appeared!", nullptr},
+    {EventType::BossLoot, "It dropped a {text}", "fanfare", false, Celebration::Gift, "Boss loot!"},
+
+    // ---- The cat's room (buying shows its own pop-up, with Undo, on the Shop page)
+    {EventType::ItemUnlocked, "New in the shop: {text}", nullptr},
+    {EventType::ItemBought, nullptr, "reward"},
+    {EventType::GiftFound, "Your cat found a present!", "reward"},
+    {EventType::GiftOpened, "{text}", "fanfare", false, Celebration::Gift, "Mystery gift!"},
 
     // ---- Weight
     {EventType::WeightMilestone, "{value} kg lost", "fanfare", false, Celebration::Milestone, "Milestone!"},
@@ -78,7 +85,9 @@ void show_notification(const pet::Event& event) {
     std::string message = n.message ? n.message : "";
     replace(message, "{value}", std::to_string(event.value));
     replace(message, "{text}", event.text);
-    if (n.celebration != Celebration::None)
+    if (n.celebration == Celebration::Gift) // the picture of what was inside (none: it held coins)
+      celebrate(n.celebration, n.heading, message, n.sound, item_sprite(event.value));
+    else if (n.celebration != Celebration::None)
       celebrate(n.celebration, n.heading, message, n.sound);
     else if (n.message)
       toast(message);

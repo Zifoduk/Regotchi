@@ -88,9 +88,36 @@ constexpr int kMaxFreezes = 2;
 // ---- Weekly boss
 constexpr int kBossHp = 500;
 
+// ---- The cat's room: shop prices and level unlocks, one line per item in kRoomItems (features/room.cpp), same
+// order. coins 0 = never sold: only found in mystery gifts or dropped by a beaten boss.
+struct ItemPrice {
+  int coins, level; // the price, and the level that puts it in the shop
+};
+constexpr ItemPrice kItemPrices[] = {
+    {80, 1},   // Round rug
+    {100, 2},  // Potted plant
+    {120, 3},  // Fish picture
+    {150, 4},  // Wall clock
+    {300, 5},  // Scratching post
+    {350, 6},  // Star rug
+    {400, 7},  // Moon poster
+    {450, 8},  // Fish bowl
+    {500, 10}, // Bunting
+    {0, 0},    // Golden fish (legendary)
+    {0, 0},    // Royal rug (legendary)
+    {0, 0},    // Rainbow lamp (legendary)
+};
+
+// ---- Mystery gifts: the cat finds a wrapped present now and then, after a quest is done
+constexpr int kGiftChancePercent = 30; // each quest done has this chance of bringing a gift ...
+constexpr int kMaxGiftsPerDay = 1;     // ... but no more than this many a day
+constexpr int kGiftRarePercent = 25;   // what a gift holds: rare 25 %, legendary 5 %, otherwise common
+constexpr int kGiftLegendaryPercent = 5;
+constexpr int kGiftCoins = 60; // what a gift holds once every item is owned
+
 // ---- Daily ceremonies (the first time the screen wakes in each part of the day)
 constexpr int kMorningCardStartMin = 7 * 60; // morning card: today's quests, from 07:00 ...
-constexpr int kWrapUpStartMin = 20 * 60;     // ... until 20:00; then the evening wrap-up until the day ends
+constexpr int kWrapUpStartMin = 21 * 60;     // ... until 21:00; then the evening wrap-up until the day ends
 constexpr int kReportCardWeekday = 6;        // on Sundays (0 = Monday) the week's report card replaces the wrap-up
 constexpr int kGradeAPercent = 85;           // share of the week's daily goals met for each grade; below C is a D
 constexpr int kGradeBPercent = 70;

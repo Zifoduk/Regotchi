@@ -56,7 +56,7 @@ void button_fill(lv_obj_t* button, lv_color_t fill, lv_color_t text_color) {
 
 // The picture for a sprite at scale 1 or 2. LVGL can't scale indexed images quickly, so png2c.py stores each
 // size ready-made: cats as "cat_x" (256 px, scale 2) and "cat_x_half" (128 px, scale 1); icons as "icon_x"
-// (scale 1) and "icon_x_2x" (scale 2).
+// (scale 1) and "icon_x_2x" (scale 2); boss_ and item_ sprites the same way as icons.
 static const lv_image_dsc_t* sprite_picture(const std::string& name, int scale) {
   bool cat = name.rfind("cat_", 0) == 0;
   if (scale == 2) return sprite_get((cat ? name : name + "_2x").c_str());
@@ -568,6 +568,18 @@ std::string flame_sprite(int streak) {
   if (streak < 3) return "icon_flame_1";
   if (streak < 7) return "icon_flame_2";
   return "icon_flame_3";
+}
+
+std::string item_sprite(int item) {
+  if (item < 0 || item >= pet::kRoomItemCount) return "";
+  return std::string("item_") + pet::kRoomItems[item].key;
+}
+
+// Healthy above two thirds of its HP, then hurt, then battered for the last third.
+std::string boss_sprite(int hp, int max_hp) {
+  if (max_hp <= 0 || 3 * hp > 2 * max_hp) return "boss_blob";
+  if (3 * hp > max_hp) return "boss_blob_hurt";
+  return "boss_blob_beaten";
 }
 
 } // namespace ui

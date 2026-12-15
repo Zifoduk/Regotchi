@@ -54,6 +54,14 @@ enum class EventType {
   StreakFreezeEarned, // value = freezes now held
   BossDefeated,       // value = week, text = boss name
   NewBoss,            // value = week, text = boss name
+  BossHit,            // value = damage done (a habit logged hurt this week's boss)
+  BossLoot,           // value = room item, text = item name (dropped by the boss just beaten)
+
+  // ---- The cat's room
+  ItemUnlocked, // value = room item, text = item name (a level-up put it in the shop)
+  ItemBought,   // value = room item, text = item name
+  GiftFound,    // value = presents waiting to be opened
+  GiftOpened,   // value = room item, or -1 when it held coins; text = item name, or "60 coins"
 
   // ---- Alarm
   AlarmRinging,

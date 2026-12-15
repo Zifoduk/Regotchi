@@ -5,7 +5,7 @@
 //
 //                      column 0    1          2       3      4       5
 //   row 0 (swipe ←→):  Weigh-in  Activity   Tasks   HOME   Alarm   Settings
-//   row 1 (swipe ↑):   Plan
+//   row 1 (swipe ↑):   Plan                          Shop
 //
 // Columns left of Home are for doing things (orange page dots), columns right of
 // Home for settings (grey dots). The device starts on Home and returns to it after
@@ -18,7 +18,7 @@ namespace ui {
 const std::vector<PagePlace> kPageLayout = {
     // page              column  row
     {&weigh_in_page, 0, 0}, {&weight_plan_page, 0, 1}, {&activity_page, 1, 0}, {&tasks_page, 2, 0},
-    {&home_page, 3, 0},     {&alarm_page, 4, 0},       {&settings_page, 5, 0},
+    {&home_page, 3, 0},     {&shop_page, 3, 1},        {&alarm_page, 4, 0},    {&settings_page, 5, 0},
 };
 
 // Overlays stack in this order: later ones are drawn above earlier ones.

@@ -138,6 +138,7 @@ void Game::check_goals(Time now) {
     set_bit(today.quests_done, slot);
     give_reward(d, balance::kRewardQuest);
     emit(EventType::QuestDone, slot, kQuestText[kinds[slot]]);
+    find_gift(d, (uint32_t)d * kQuestsPerDay + (uint32_t)slot, balance::kGiftChancePercent); // features/room.cpp
   }
 
   if (!today.perfect && is_perfect_day(d)) {
@@ -145,6 +146,7 @@ void Game::check_goals(Time now) {
     int bonus = today.coins; // Perfect Day doubles the day's coins
     give_reward(d, {balance::kRewardPerfectDay.xp, bonus, balance::kRewardPerfectDay.damage});
     emit(EventType::PerfectDay, bonus);
+    find_gift(d, (uint32_t)d, 100); // a Perfect Day always brings a present, unless one came already today
   }
   update_body_stage(now);
 }
@@ -192,6 +194,11 @@ Ceremony Game::ceremony(Time now) const {
   if (minute < balance::kWrapUpStartMin) return Ceremony::Morning;
   bool sunday = weekday_of_day(day_of(now)) == balance::kReportCardWeekday;
   return sunday ? Ceremony::Report : Ceremony::Evening;
+}
+
+bool Game::recap_time(Time now) const {
+  Ceremony now_showing = ceremony(now);
+  return now_showing == Ceremony::Evening || now_showing == Ceremony::Report;
 }
 
 DaySummary Game::day_summary(int d) const {

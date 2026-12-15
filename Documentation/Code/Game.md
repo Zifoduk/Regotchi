@@ -84,9 +84,12 @@ most actions). It:
 give_reward(d, balance::kRewardGlass);   // {xp, coins, boss damage}
 ```
 
-`give_reward` adds the XP and coins, damages this week's boss (beating it gives a bonus reward)
-and levels you up as many times as the XP allows. Undoing an action calls
+`give_reward` adds the XP and coins, damages this week's boss (beating it gives a bonus reward and drops a
+rare room item as loot) and levels you up as many times as the XP allows. Undoing an action calls
 `take_back_reward(d, ...)` with the same reward, which takes it all back again.
+
+Some rewards are never taken back by an undo: a quest done, a Perfect Day, a level gained and a beaten boss.
+Mystery gifts hang off quests and Perfect Days for that reason, so they never need taking back either.
 
 ## The features
 
@@ -104,6 +107,7 @@ and levels you up as many times as the XP allows. Undoing an action calls
 | `focus.cpp` | The face-down focus timer ("expedition") | `focus_start`, `focus_abort` |
 | `alarm.cpp` | The alarm clock | `set_alarm`, `alarm_snooze`, `alarm_dismiss` |
 | `rewards.cpp` | XP, levels, coins, weekly boss | `give_reward`, `take_back_reward`, `xp_for_next_level` |
+| `room.cpp` | The cat's room: the shop, level unlocks, mystery gifts and boss loot. The item list `kRoomItems` is here; prices and unlock levels are in `balance::kItemPrices` | `buy_item`, `undo_buy`, `place_item`, `open_gift`, `next_unlock` |
 | `goals.cpp` | Daily goals, quests, Perfect Day, streaks, and what the daily ceremonies show | `daily_goals_met`, `quests`, `check_goals`, `close_day`, `ceremony`, `day_summary`, `week_report` |
 
 ### How the cat feels

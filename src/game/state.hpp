@@ -45,6 +45,7 @@ struct DayLog {
   bool goals_closed = false;      // streaks already worked out for this day
   uint32_t water_reminded = 0;    // bits: the hours (9 = 09:00 ...) we already reminded about water
   bool activity_reminded = false; // the daily activity reminder has gone off
+  int gifts_found = 0;            // mystery gifts the cat found today (there is a daily limit)
 
   int glasses() const { return (int)glass_minutes.size(); }
   bool took_vitamin(int i) const { return i < (int)vit_minutes.size() && vit_minutes[i] >= 0; }
@@ -126,6 +127,20 @@ struct Boss {
   int defeated = 0;
 };
 
+// ============================================================ The cat's room
+// The room on Home has a few spots, each holding at most one item. Items are numbered by their place in
+// kRoomItems (features/room.cpp); that order is saved, so new items only ever go at the end of the list.
+// The spots are saved in this order too: add new ones at the end.
+enum class RoomSpot { WallLeft, WallRight, Floor, Rug };
+constexpr int kRoomSpots = 4;
+
+struct Room {
+  uint32_t owned = 0;                        // bits: which items the user has
+  int placed[kRoomSpots] = {-1, -1, -1, -1}; // the item in each spot, -1 = empty
+  int gifts_waiting = 0;                     // wrapped presents on the floor, not opened yet
+  int gifts_opened = 0;                      // presents opened so far (picks what the next one holds)
+};
+
 // ============================================================ Device settings
 // kSoundReminder: the notification chime for reminders (water, vitamins, weigh-in, activity, tasks).
 enum SoundGroup { kSoundAlarm, kSoundTouch, kSoundMisc, kSoundReminder, KSoundGroupCount };
@@ -171,6 +186,7 @@ struct State {
   int xp = 0, level = 1, coins = 0, bond = 0;
   Streaks streaks;
   Boss boss;
+  Room room;
 
   // Other
   Alarm alarm;

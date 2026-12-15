@@ -9,13 +9,20 @@
 //   - a chip above the cat with the next task or the running activity timer, and a tick button beside a
 //     task to complete it from here
 //   - a status line at the bottom that opens the Progress overlay
+//   - the cat's room: the items placed from the Shop (two on the wall, one on the floor, a rug under the cat)
+//   - this week's boss in the corner, more battered as its HP drops; each logged habit fires a "-5" at it.
+//     Tap it to open Progress
+//   - a wrapped present on the floor when the cat has found a mystery gift: tap it to open it
+//   - from 21:00 until the day ends, a small recap button left of the chip: tap it to see the evening wrap-up
+//     (or Sunday's report card) again
 //
 // The cat shows its mood (happy, sad, sleepy...) and briefly "reacts" to things you do.
 // A reminder left undone makes the cat sad in its own way (thirsty, heavy, unwell, restless), with a
 // matching icon, and flashes its button or ring. A task left past its time turns the chip red.
 //
 // While nobody uses it (the screen is dimmed) Home becomes a calm always-on face against AMOLED burn-in:
-// only the cat, its icon and a grey clock that drifts to a new spot every minute.
+// only the cat, its icon and a grey clock that drifts to a new spot every minute. The room, the boss and the
+// present hide too.
 #include <cstdlib>
 
 #include "ui/page.hpp"
@@ -30,6 +37,13 @@ static const int kPipSize = 10;
 
 static const int kClockDrift[][2] = {{0, 0}, {-28, 6}, {24, 12}, {-14, 18}, {30, 4}, {-30, 14}, {12, 20}, {-6, 8}};
 
+// Where each spot of the room is (x, y from the centre), in pet::RoomSpot order: wall left, wall right, floor, rug.
+// The wall spots sit either side of the date, clear of the chip; the rug is wider than the cat, so its ends show.
+static const int kSpotPlace[pet::kRoomSpots][2] = {{-104, -132}, {104, -132}, {-118, 112}, {0, 145}};
+static const int kBossX = 132, kBossY = 100; // the boss stands in the bottom-right corner of the room
+static const int kGiftX = -50, kGiftY = 132; // a present waits on the floor, at the cat's feet
+static const int kCatY = 30;                 // the cat's centre, below the screen's centre
+
 // ============================================================ Widgets
 static lv_obj_t* s_tile;
 static lv_obj_t* s_full_face;          // everything hidden on the always-on face: rings, buttons, chip, status
@@ -40,6 +54,7 @@ static lv_obj_t* s_time;
 static lv_obj_t* s_date;
 static lv_obj_t* s_chip;      // "Next: Call mum 17:00" or the activity timer
 static lv_obj_t* s_chip_done; // the tick beside a task chip: completes that task
+static lv_obj_t* s_recap;     // left of the chip in the evening: opens the wrap-up again
 static lv_obj_t* s_cat;
 static lv_obj_t* s_icon;      // small icon next to the cat: Zz, thermometer, scale, glass...
 static lv_obj_t* s_away_text; // shown instead of the cat during a focus expedition
@@ -51,6 +66,11 @@ static lv_obj_t* s_water_button;
 static lv_obj_t* s_water_text;
 static lv_obj_t* s_vitamin_button;
 static lv_obj_t* s_vitamin_text;
+static lv_obj_t* s_room;                        // the room's items, behind the cat (hidden on the always-on face)
+static lv_obj_t* s_room_items[pet::kRoomSpots]; // one picture per spot
+static lv_obj_t* s_boss;
+static lv_obj_t* s_boss_bar; // its HP, under it
+static lv_obj_t* s_gift;     // a present waiting to be opened
 
 // ============================================================ Page state
 static const char* s_icon_name = nullptr;  // which icon is showing (the scale and dumbbell are tappable)
@@ -62,7 +82,9 @@ static const char* s_reaction_mood = nullptr;
 static const char* s_reaction_icon = nullptr;
 static uint32_t s_reaction_until = 0;
 
-static int s_clock_spot = 0; // which kClockDrift spot the clock is at
+static int s_clock_spot = 0;                                 // which kClockDrift spot the clock is at
+static int s_room_shown[pet::kRoomSpots] = {-2, -2, -2, -2}; // the item each spot shows (-2 = not set yet)
+static std::string s_boss_shown = "boss_blob";               // the boss picture showing
 
 static bool s_hopping = false;
 static int s_breath = 0; // 0 or kSpriteScale: the idle up-down "breathing"
@@ -118,6 +140,68 @@ static void spawn_heart() {
   lv_anim_set_values(&a, 0, 90);
   lv_anim_set_duration(&a, 1100);
   lv_anim_set_completed_cb(&a, [](lv_anim_t* done) { lv_obj_delete_async((lv_obj_t*)done->var); });
+  lv_anim_start(&a);
+}
+
+static void set_x_offset(void* widget, int32_t x) {
+  lv_obj_set_style_translate_x((lv_obj_t*)widget, x, 0);
+}
+
+static void set_opacity(void* widget, int32_t opa) {
+  lv_obj_set_style_opa((lv_obj_t*)widget, (lv_opa_t)opa, 0);
+}
+
+static void start_anim(lv_obj_t* widget, lv_anim_exec_xcb_t exec, int32_t from, int32_t to, uint32_t ms,
+                       uint32_t delay_ms, bool delete_after) {
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, widget);
+  lv_anim_set_exec_cb(&a, exec);
+  lv_anim_set_values(&a, from, to);
+  lv_anim_set_duration(&a, ms);
+  lv_anim_set_delay(&a, delay_ms);
+  lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+  if (delete_after) lv_anim_set_completed_cb(&a, [](lv_anim_t* done) { lv_obj_delete_async((lv_obj_t*)done->var); });
+  lv_anim_start(&a);
+}
+
+// A logged habit hurts the boss: a red "-5" flies from the cat into it, and it flinches.
+static void hit_boss(int damage) {
+  if (screen_dimmed() || lv_obj_has_flag(s_boss, LV_OBJ_FLAG_HIDDEN)) return;
+  lv_obj_t* number = label(s_full_face, &lv_font_montserrat_28, colors::alert);
+  set_text(number, "-%d", damage);
+  lv_obj_remove_flag(number, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_align(number, LV_ALIGN_CENTER, 0, kCatY - 40);
+  const uint32_t flight_ms = 500;
+  start_anim(number, set_x_offset, 0, kBossX, flight_ms, 0, false);
+  start_anim(number, set_y_offset, 0, kBossY - kCatY, flight_ms, 0, false);
+  start_anim(number, set_opacity, LV_OPA_COVER, LV_OPA_TRANSP, 250, flight_ms, true);
+  // The boss flinches as it lands.
+  lv_anim_t shake;
+  lv_anim_init(&shake);
+  lv_anim_set_var(&shake, s_boss);
+  lv_anim_set_exec_cb(&shake, set_x_offset);
+  lv_anim_set_values(&shake, -6, 6);
+  lv_anim_set_duration(&shake, 60);
+  lv_anim_set_reverse_duration(&shake, 60);
+  lv_anim_set_repeat_count(&shake, 2);
+  lv_anim_set_delay(&shake, flight_ms);
+  lv_anim_set_completed_cb(&shake, [](lv_anim_t* done) { set_x_offset(done->var, 0); });
+  lv_anim_start(&shake);
+}
+
+// The waiting present hops now and then, so it gets noticed.
+static void start_gift_hop() {
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, s_gift);
+  lv_anim_set_exec_cb(&a, set_y_offset);
+  lv_anim_set_values(&a, 0, -10);
+  lv_anim_set_duration(&a, 180);
+  lv_anim_set_reverse_duration(&a, 220);
+  lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+  lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+  lv_anim_set_repeat_delay(&a, 2000);
   lv_anim_start(&a);
 }
 
@@ -182,6 +266,14 @@ static void create(lv_obj_t* tile) {
   s_tile = tile;
   s_full_face = container(tile);
 
+  // The room, behind everything else (made first). Each spot gets its picture in refresh().
+  s_room = container(tile);
+  for (int spot = 0; spot < pet::kRoomSpots; spot++) {
+    s_room_items[spot] = sprite(s_room, item_sprite(0), kSpriteScale);
+    lv_obj_align(s_room_items[spot], LV_ALIGN_CENTER, kSpotPlace[spot][0], kSpotPlace[spot][1]);
+    show(s_room_items[spot], false);
+  }
+
   // Four arcs round the edge, with a gap at the bottom for the page dots.
   const int starts[4] = {115, 195, 275, 355};
   const lv_color_t ring_colors[4] = {colors::water, colors::vitamins, colors::activity, colors::tasks};
@@ -197,7 +289,7 @@ static void create(lv_obj_t* tile) {
   // lv_obj_t* disc = backdrop(tile, 260);
   // lv_obj_align(disc, LV_ALIGN_CENTER, 0, 47);
   s_cat = sprite(tile, "cat_idle_s0", kSpriteScale);
-  lv_obj_align(s_cat, LV_ALIGN_CENTER, 0, 30);
+  lv_obj_align(s_cat, LV_ALIGN_CENTER, 0, kCatY);
   lv_obj_add_flag(s_cat, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_remove_flag(s_cat, LV_OBJ_FLAG_SCROLL_CHAIN); // a stroke pets the cat instead of changing page
   on_stroke(s_cat, 140, pet_the_cat);
@@ -220,6 +312,10 @@ static void create(lv_obj_t* tile) {
   button_fill(s_chip_done, colors::tasks, colors::ink);
   lv_obj_align(s_chip_done, LV_ALIGN_TOP_MID, 136, 132); // just right of the chip
   on_click(s_chip_done, complete_chip_task);
+  s_recap = button(s_full_face, LV_SYMBOL_LIST, colors::pink, 40, 30);
+  lv_obj_align(s_recap, LV_ALIGN_TOP_MID, -136, 132); // just left of the chip, opposite the tick
+  on_click(s_recap, show_evening_recap);
+  show(s_recap, false);
 
   s_icon = sprite(tile, "icon_zz", kSpriteScale);
   lv_obj_align(s_icon, LV_ALIGN_CENTER, 110, -50);
@@ -270,6 +366,21 @@ static void create(lv_obj_t* tile) {
   s_away_text = label(tile, &lv_font_montserrat_20, colors::pink, "");
   lv_obj_align(s_away_text, LV_ALIGN_CENTER, 0, 40);
   show(s_away_text, false);
+
+  // This week's boss in the corner, with its HP under it. Tap it to see the fight in Progress.
+  s_boss = sprite(s_full_face, "boss_blob", kSpriteScale);
+  lv_obj_align(s_boss, LV_ALIGN_CENTER, kBossX, kBossY);
+  lv_obj_add_flag(s_boss, LV_OBJ_FLAG_CLICKABLE);
+  on_click(s_boss, [] { open_overlay(progress_overlay); });
+  s_boss_bar = bar(s_full_face, 48, 6, colors::alert);
+  lv_obj_align(s_boss_bar, LV_ALIGN_CENTER, kBossX, kBossY + 34);
+
+  s_gift = sprite(s_full_face, "icon_gift", kSpriteScale);
+  lv_obj_align(s_gift, LV_ALIGN_CENTER, kGiftX, kGiftY);
+  lv_obj_add_flag(s_gift, LV_OBJ_FLAG_CLICKABLE);
+  on_click(s_gift, [] { game().open_gift(now()); });
+  show(s_gift, false);
+  start_gift_hop();
 
   s_status = button(s_full_face, "", colors::background, 250, 30);
   lv_obj_set_style_border_width(s_status, 0, 0);
@@ -499,16 +610,51 @@ static void refresh_markers() {
   }
 }
 
+// A picture whose sprite can change size (room items, the boss): resize it to fit the new picture.
+static void set_sized_sprite(lv_obj_t* picture, const std::string& name) {
+  set_sprite(picture, name);
+  lv_obj_set_size(picture, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+}
+
+// The room's items, the boss and a waiting present.
+static void refresh_room() {
+  pet::Game& g = game();
+  show(s_room, !screen_dimmed());
+  for (int spot = 0; spot < pet::kRoomSpots; spot++) {
+    int item = g.placed_item((pet::RoomSpot)spot);
+    if (item == s_room_shown[spot]) continue;
+    s_room_shown[spot] = item;
+    show(s_room_items[spot], item >= 0);
+    if (item >= 0) set_sized_sprite(s_room_items[spot], item_sprite(item));
+  }
+
+  const pet::Boss& boss = g.state.boss;
+  bool boss_here = boss.hp > 0; // a beaten boss is gone until Monday
+  show(s_boss, boss_here);
+  show(s_boss_bar, boss_here);
+  if (boss_here) {
+    std::string picture = boss_sprite(boss.hp, boss.max_hp);
+    if (picture != s_boss_shown) {
+      s_boss_shown = picture;
+      set_sized_sprite(s_boss, picture);
+    }
+    lv_bar_set_value(s_boss_bar, boss.max_hp ? 100 * boss.hp / boss.max_hp : 0, LV_ANIM_OFF);
+  }
+  show(s_gift, g.state.room.gifts_waiting > 0);
+}
+
 static void refresh() {
   pet::Game& g = game();
   pet::Time t = now();
   refresh_clock();
   show(s_full_face, !screen_dimmed());
+  refresh_room();
   refresh_rings();
   set_text(button_label(s_status), "%s - Lv %d - %d coin%s  " LV_SYMBOL_RIGHT, pet::life_stage_name(g.life_stage(t)),
            g.state.level, g.state.coins, g.state.coins == 1 ? "" : "s");
   refresh_markers();
   refresh_chip();
+  show(s_recap, g.recap_time(t));
   refresh_buttons();
   refresh_cat();
 }
@@ -568,6 +714,19 @@ static void on_event(const pet::Event& event) {
   case EventType::FocusDone:
     react("happy", "icon_sparkle", 3000);
     hop(24);
+    break;
+  case EventType::BossHit:
+    hit_boss(event.value);
+    break;
+  case EventType::GiftFound:
+    react("happy", "icon_sparkle", 2500);
+    hop(24);
+    break;
+  case EventType::GiftOpened:
+  case EventType::BossLoot:
+  case EventType::ItemBought:
+    react("happy", "icon_heart", 3000);
+    hop(20);
     break;
   case EventType::FocusFailed:
   case EventType::ActivityDiscarded:

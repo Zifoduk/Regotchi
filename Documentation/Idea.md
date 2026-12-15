@@ -222,7 +222,7 @@ Finishing tasks should feel good straight away, not only add to a number on the 
 
 ### Order for finishing the product
 
-Steps 1 to 8 above are built, step 9 is partly built, and the first half of step 10 is built. Everything below is
+Steps 1 to 8 above are built, step 9 is partly built, and step 10 is built with placeholder art. Everything below is
 what is left, in the order to do it. Earlier steps make the later ones safer or cheaper, so the order matters.
 
 1. **Run it on the board for a week.** Use it daily. This produces the real list of bugs and tuning before more is
@@ -242,9 +242,11 @@ what is left, in the order to do it. Earlier steps make the later ones safer or 
 4. **Real art.** Start with the 5 body stages and an idle animation (the weight feature depends on them), then the
    pill-bottle, drinking and scale sprites. Draw the room items, boss damage states and gift in step 5 as that work
    starts. Replace the placeholders from `tools/make_placeholders.py` as each real sprite arrives.
-5. **Gamification v3, items 1, 2 and 7:** the room and shop (the coin sink), levels that unlock items, and mystery
-   gifts. These add saved data, so follow section 5 of the coding rules and use the migration path from step 2.
-6. **Gamification v3, item 3:** the boss on the Home screen, with damage numbers and a knock-out.
+5. **Gamification v3, items 1, 2 and 7 (built):** the room on Home with four spots, the Shop page below Home,
+   levels that unlock shop items, mystery gifts (found after quests, opened by tapping them) and boss loot. Not
+   yet: hats, backgrounds and idle animations as unlocks, and the "best shape" plaque.
+6. **Gamification v3, item 3 (built):** the boss in the corner of Home, more battered as its HP drops, with
+   "-5" damage numbers flying into it; the knock-out celebration was already there.
 7. **Voice tasks.** Choose the speech-to-text backend (most likely a Whisper server over Wi-Fi), then build the
    recording and upload on the board. Until then the board cannot add tasks.
 8. **Web config page.** Task editing, naming several vitamins, history charts and CSV export. It builds on the

@@ -45,9 +45,11 @@ extern const std::vector<const Overlay*> kOverlays;
 // toast.cpp
 void toast_init();
 // celebration.cpp: the animation and sound for a big moment (see notifications.cpp for which event gets which)
-enum class Celebration { None, Quest, LevelUp, PerfectDay, KnockOut, Milestone };
+enum class Celebration { None, Quest, LevelUp, PerfectDay, KnockOut, Milestone, Gift };
 void celebration_init();
-void celebrate(Celebration kind, const std::string& heading, const std::string& message, const char* sound_name);
+// picture: a sprite the celebration shows (Gift: what came out of the present; "" = a coin)
+void celebrate(Celebration kind, const std::string& heading, const std::string& message, const char* sound_name,
+               const std::string& picture = "");
 // sound.cpp
 void sound_init();
 void update_alarm_sound();

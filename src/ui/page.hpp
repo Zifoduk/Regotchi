@@ -56,12 +56,14 @@ extern const Page activity_page;    // pages/activity.cpp
 extern const Page tasks_page;       // pages/tasks.cpp
 extern const Page alarm_page;       // pages/alarm.cpp
 extern const Page settings_page;    // pages/settings.cpp
+extern const Page shop_page;        // pages/shop.cpp
 
 extern const Overlay progress_overlay;      // overlays/progress.cpp
 extern const Overlay new_task_overlay;      // overlays/new_task.cpp
 extern const Overlay alarm_ringing_overlay; // overlays/alarm_ringing.cpp
 extern const Overlay wifi_overlay;          // overlays/wifi.cpp
-// The daily ceremonies: ui.cpp opens one the first time the screen wakes in its part of the day.
+// The daily ceremonies: ui.cpp opens one the first time the screen wakes in its part of the day. The evening
+// recap (the wrap-up, or the report card on Sundays) comes back on every wake until it is dismissed.
 extern const Overlay morning_card_overlay; // overlays/morning_card.cpp
 extern const Overlay wrap_up_overlay;      // overlays/wrap_up.cpp
 extern const Overlay report_card_overlay;  // overlays/report_card.cpp
@@ -79,6 +81,9 @@ void go_to(const Page& page);
 void go_home();
 void open_overlay(const Overlay& overlay); // closes any other overlay first
 void close_overlay(const Overlay& overlay);
+// The evening recap (ui.cpp). Its own button dismisses it: it then stops coming back until tomorrow evening.
+void show_evening_recap();    // open tonight's recap again (Home's recap button); nothing outside recap time
+void dismiss_evening_recap(); // close it for tonight
 
 // ============================================================ Feedback
 // A pop-up message at the top of the screen. Several queue up and show in turn.

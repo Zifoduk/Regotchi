@@ -108,12 +108,17 @@ std::string Game::serialize() const {
   o << "volume " << vol[kSoundAlarm] << " " << vol[kSoundTouch] << " " << vol[kSoundMisc] << " " << vol[kSoundReminder]
     << "\n";
   o << "boss " << s.boss.week << " " << s.boss.hp << " " << s.boss.max_hp << " " << s.boss.defeated << "\n";
+  const Room& r = s.room;
+  o << "room " << r.owned;
+  for (int spot : r.placed) o << " " << spot;
+  o << "\n";
+  o << "gifts " << r.gifts_waiting << " " << r.gifts_opened << "\n";
   for (const auto& [d, l] : s.days) {
     o << "day " << d << " " << l.active_minutes << " " << l.activities << " " << l.first_activity_minute << " "
       << l.tasks_done << " " << l.pets << " " << l.coins << " " << l.quests_done << " " << l.vit_reminded << " "
       << l.perfect << " " << l.weighed << " " << l.checked_in << " " << l.weigh_reminded << " " << l.goals_closed << " "
       << join(l.glass_minutes) << " " << join(l.vit_minutes) << " " << l.activity_xp << " " << l.water_reminded << " "
-      << l.activity_reminded << "\n";
+      << l.activity_reminded << " " << l.gifts_found << "\n";
   }
   return o.str();
 }
@@ -187,6 +192,11 @@ bool Game::deserialize(const std::string& text) {
         if (!in.fail() && !(in >> s.settings.volume[kSoundReminder])) in.clear(); // older saves: no reminder volume
       } else if (key == "boss")
         in >> s.boss.week >> s.boss.hp >> s.boss.max_hp >> s.boss.defeated;
+      else if (key == "room") { // older saves have no room or gifts lines: the room starts empty
+        in >> s.room.owned;
+        for (int& spot : s.room.placed) in >> spot;
+      } else if (key == "gifts")
+        in >> s.room.gifts_waiting >> s.room.gifts_opened;
       else if (key == "day") {
         int d = 0;
         DayLog l;
@@ -196,6 +206,7 @@ bool Game::deserialize(const std::string& text) {
             l.goals_closed >> glasses >> vits;
         // Older saves have no activity_xp, or no reminder flags after it.
         if (!(in >> l.activity_xp >> l.water_reminded >> l.activity_reminded)) in.clear();
+        if (!(in >> l.gifts_found)) in.clear(); // older saves: no gifts found
         l.glass_minutes = split(glasses);
         l.vit_minutes = split(vits);
         s.days[d] = l;
@@ -207,6 +218,13 @@ bool Game::deserialize(const std::string& text) {
   }
   if (version == 0 || s.water_goal <= 0) return false;
   upgrade(s, version);
+  // A spot can only hold an item that exists, is owned and belongs in that spot (the UI looks items up by it).
+  for (int spot = 0; spot < kRoomSpots; spot++) {
+    int item = s.room.placed[spot];
+    bool fits =
+        item >= 0 && item < kRoomItemCount && bit_is_set(s.room.owned, item) && (int)kRoomItems[item].spot == spot;
+    if (!fits) s.room.placed[spot] = -1;
+  }
   // Saves from before the weight plan existed: start it at the first weigh-in.
   if (s.plan.pace <= 0) s.plan.pace = balance::kDefaultPaceKgWeek;
   if (s.plan.start_day < 0 && !s.weights.empty()) {

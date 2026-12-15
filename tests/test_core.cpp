@@ -217,13 +217,22 @@ TEST(ceremony_follows_the_time_of_day) {
   Game g = fresh(at(0, 8));                      // Friday
   CHECK(g.ceremony(at(0, 5)) == Ceremony::None); // too early for the morning card
   CHECK(g.ceremony(at(0, 7)) == Ceremony::Morning);
-  CHECK(g.ceremony(at(0, 19, 59)) == Ceremony::Morning);
-  CHECK(g.ceremony(at(0, 20)) == Ceremony::Evening);
+  CHECK(g.ceremony(at(0, 20, 59)) == Ceremony::Morning);
+  CHECK(g.ceremony(at(0, 21)) == Ceremony::Evening);
   CHECK(g.ceremony(at(1, 1)) == Ceremony::Evening);  // 01:00 still belongs to Friday
   CHECK(g.ceremony(at(1, 4)) == Ceremony::None);     // Saturday has begun
   CHECK(g.ceremony(at(2, 12)) == Ceremony::Morning); // Sunday morning
   CHECK(g.ceremony(at(2, 21)) == Ceremony::Report);  // Sunday evening: the week's report card
   CHECK(g.ceremony(at(3, 3)) == Ceremony::Report);   // 03:00 Monday is still Sunday's game day
+}
+
+TEST(recap_time_runs_from_wrap_up_to_day_end) {
+  Game g = fresh(at(0, 8)); // Friday
+  CHECK(!g.recap_time(at(0, 20, 59)));
+  CHECK(g.recap_time(at(0, 21))); // the wrap-up
+  CHECK(g.recap_time(at(1, 3)));  // 03:00 still belongs to Friday
+  CHECK(!g.recap_time(at(1, 4))); // Saturday has begun
+  CHECK(g.recap_time(at(2, 22))); // Sunday: the report card
 }
 
 TEST(day_summary_counts_goals_quests_and_coins) {
@@ -431,6 +440,142 @@ TEST(weekly_boss) {
   CHECK_EQ(g.state.boss.defeated, 1);
   g.tick(at(3, 8)); // Monday: a new boss
   CHECK_EQ(g.state.boss.hp, balance::kBossHp);
+}
+
+static const Event* find_event(const std::vector<Event>& events, EventType type) {
+  for (const Event& event : events)
+    if (event.type == type) return &event;
+  return nullptr;
+}
+
+TEST(boss_hits_and_loot) {
+  Game g = fresh(at(0, 8));
+  g.take_events();
+  g.drink(at(0, 9));
+  const std::vector<Event> events = g.take_events();
+  const Event* hit = find_event(events, EventType::BossHit);
+  CHECK(hit != nullptr);
+  if (hit) CHECK_EQ(hit->value, balance::kRewardGlass.damage);
+
+  for (int h = 10; h < 20; h++) move(g, 0, h, 59);
+  CHECK_EQ(g.state.boss.hp, 0);
+  const std::vector<Event> after = g.take_events();
+  const Event* loot = find_event(after, EventType::BossLoot);
+  CHECK(loot != nullptr);
+  if (loot) {
+    CHECK(g.owns_item(loot->value));
+    CHECK(kRoomItems[loot->value].rarity != Rarity::Common);
+    CHECK_EQ(g.placed_item(kRoomItems[loot->value].spot), loot->value); // its spot was empty
+  }
+  // Undoing a habit after the K.O. heals nobody and takes no loot back.
+  g.undo_drink(at(0, 21));
+  CHECK_EQ(g.state.boss.hp, 0);
+}
+
+// ------------------------------------------------------------------ the cat's room
+
+TEST(shop_buy_place_and_undo) {
+  Game g = fresh(at(0, 8));
+  const int rug = 0, plant = 1, star_rug = 5, golden_fish = 9;
+  CHECK(g.item_unlocked(rug));
+  CHECK(!g.item_unlocked(plant)); // level 2
+  CHECK_EQ(g.next_unlock(), plant);
+  CHECK(!g.buy_item(rug, at(0, 9))); // no coins yet
+
+  g.state.coins = 1000;
+  CHECK(g.buy_item(rug, at(0, 9)));
+  CHECK_EQ(g.state.coins, 1000 - balance::kItemPrices[rug].coins);
+  CHECK(g.owns_item(rug));
+  CHECK_EQ(g.placed_item(RoomSpot::Rug), rug); // an empty spot is filled straight away
+  CHECK(!g.buy_item(rug, at(0, 9)));           // only one of each
+
+  g.undo_buy(rug, at(0, 9));
+  CHECK_EQ(g.state.coins, 1000);
+  CHECK(!g.owns_item(rug));
+  CHECK_EQ(g.placed_item(RoomSpot::Rug), -1);
+
+  CHECK(!g.buy_item(plant, at(0, 9))); // still locked
+  g.state.level = 6;
+  CHECK(g.buy_item(rug, at(0, 9)));
+  CHECK(g.buy_item(star_rug, at(0, 9)));
+  CHECK_EQ(g.placed_item(RoomSpot::Rug), rug); // a full spot keeps what it has
+  g.place_item(star_rug);
+  CHECK_EQ(g.placed_item(RoomSpot::Rug), star_rug);
+  g.place_item(star_rug); // again: take it out
+  CHECK_EQ(g.placed_item(RoomSpot::Rug), -1);
+  g.place_item(plant); // not owned
+  CHECK_EQ(g.placed_item(RoomSpot::Floor), -1);
+
+  g.state.level = 99;
+  CHECK(!g.item_unlocked(golden_fish)); // legendary items are never sold
+  CHECK(!g.buy_item(golden_fish, at(0, 9)));
+  CHECK(!g.buy_item(-1, at(0, 9)));
+  CHECK(!g.buy_item(kRoomItemCount, at(0, 9)));
+  CHECK_EQ(g.next_unlock(), -1);
+}
+
+TEST(level_up_unlocks_shop_items) {
+  Game g = fresh(at(0, 8));
+  g.state.xp = g.xp_for_next_level() - 1;
+  g.take_events();
+  g.drink(at(0, 9));
+  const std::vector<Event> events = g.take_events();
+  const Event* unlocked = find_event(events, EventType::ItemUnlocked);
+  CHECK(unlocked != nullptr);
+  if (unlocked) CHECK_EQ(unlocked->value, 1); // the potted plant comes at level 2
+  CHECK(g.item_unlocked(1));
+}
+
+TEST(mystery_gifts) {
+  Game g = fresh(at(0, 8));
+  g.add_task("Stretch", day_of(at(0, 8)), -1);
+  g.complete_task(1, at(0, 8));
+  perfect_day(g, 0); // a Perfect Day always brings a present
+  CHECK_EQ(g.day(day_of(at(0, 9))).gifts_found, 1);
+  CHECK_EQ(g.state.room.gifts_waiting, 1);
+  for (int i = 0; i < 6; i++) g.pet(at(0, 21)); // more quests may be done, but one gift a day is the limit
+  CHECK_EQ(g.state.room.gifts_waiting, 1);
+
+  g.take_events();
+  g.open_gift(at(0, 21));
+  CHECK_EQ(g.state.room.gifts_waiting, 0);
+  const std::vector<Event> first = g.take_events();
+  const Event* opened = find_event(first, EventType::GiftOpened);
+  CHECK(opened != nullptr);
+  if (opened) CHECK(g.owns_item(opened->value));
+  g.open_gift(at(0, 21)); // nothing left to open
+  CHECK_EQ(g.state.room.gifts_opened, 1);
+
+  // Once every item is owned, a present holds coins.
+  g.state.room.owned = (1u << kRoomItemCount) - 1;
+  g.state.room.gifts_waiting = 1;
+  int coins = g.state.coins;
+  g.open_gift(at(0, 21));
+  CHECK_EQ(g.state.coins, coins + balance::kGiftCoins);
+  const std::vector<Event> second = g.take_events();
+  opened = find_event(second, EventType::GiftOpened);
+  CHECK(opened != nullptr);
+  if (opened) CHECK_EQ(opened->value, -1);
+}
+
+TEST(room_saves_and_loads) {
+  Game g = fresh(at(0, 8));
+  g.state.coins = 500;
+  g.buy_item(0, at(0, 9));
+  g.state.room.gifts_waiting = 2;
+  std::string text = g.serialize();
+  Game h;
+  CHECK(h.deserialize(text));
+  CHECK(h.serialize() == text);
+  CHECK(h.owns_item(0));
+  CHECK_EQ(h.placed_item(RoomSpot::Rug), 0);
+  CHECK_EQ(h.state.room.gifts_waiting, 2);
+
+  // A spot holding an item that is not owned, doesn't exist or belongs elsewhere is emptied on loading.
+  std::string broken = text;
+  broken.replace(broken.find("room 1 -1 -1 -1 0"), 17, "room 1 0 77 -1 -1");
+  CHECK(h.deserialize(broken));
+  for (int spot = 0; spot < kRoomSpots; spot++) CHECK_EQ(h.state.room.placed[spot], -1);
 }
 
 // ------------------------------------------------------------------ activity timer

@@ -11,7 +11,7 @@ that covers the pages until it's closed.
 ```
                      column 0    1          2       3      4       5
   row 0 (swipe ←→):  Weigh-in  Activity   Tasks   HOME   Alarm   Settings
-  row 1 (swipe ↑):   Plan
+  row 1 (swipe ↑):   Plan                          Shop
 
   Overlays: Progress (from Home's status line), New task (from Tasks), Wi-Fi (from Settings),
             Alarm ringing (by itself), and the daily ceremonies: Morning card, Wrap-up and
@@ -209,17 +209,23 @@ To use a variable inside the lambda, list it in the brackets: `[i] { tap_row(i);
 The first time someone wakes the screen (from dimmed or off, by a touch or picking it up; not a reminder
 lighting it up) in a part of the day, the cat presents that part's
 ceremony: the **Morning card** (today's quests) from 07:00, the evening **Wrap-up** (the day's goals, coins and
-the streak flame) from 20:00, and on Sundays the week's **Report card** instead of the wrap-up.
+the streak flame) from 21:00, and on Sundays the week's **Report card** instead of the wrap-up.
 `present_ceremony()` in [ui.cpp](../../src/ui/ui.cpp) opens it; the game decides which one belongs to the time
-(`Game::ceremony`) and what they show (`day_summary`, `week_report`). Each is shown once a day, and not over
-an overlay you left open. Which ones were shown is only kept until the device restarts.
+(`Game::ceremony`, `Game::recap_time`) and what they show (`day_summary`, `week_report`). None opens over an
+overlay you left open.
+
+The morning card is shown once a day. The evening recap (wrap-up or report card) comes back on every wake until
+it is dismissed with its own button ("Good night" / "See you next week", which call `dismiss_evening_recap()`),
+up to 04:00. At 21:00 it also comes up by itself if the screen is on and showing Home. After midnight its title
+says it is yesterday's recap (or last week's report). From 21:00 to 04:00 a small recap button left of Home's chip
+opens it again (`show_evening_recap()`). Which ones were shown or dismissed is only kept until the device restarts.
 
 ## Celebrations
 
-A big moment (a quest done, a level-up, a Perfect Day, a boss beaten, a weight milestone or a plan week on
-target) gets its own animation and tune, drawn above everything by
+A big moment (a quest done, a level-up, a Perfect Day, a boss beaten, a weight milestone, a plan week on
+target, a mystery gift opened or boss loot) gets its own animation and tune, drawn above everything by
 [celebration.cpp](../../src/ui/celebration.cpp): a banner with a heading over the message, plus sparkles,
-falling coins, confetti, the boss being knocked out or floating hearts. They queue up and play in turn, and take
+falling coins, confetti, the boss being knocked out, floating hearts, or a present that wobbles and opens. They queue up and play in turn, and take
 no touches. While the screen is dimmed the message shows as a plain pop-up instead. Which event gets which
 celebration is a column in `notifications.cpp` (below); the cat on Home also reacts in its own way.
 

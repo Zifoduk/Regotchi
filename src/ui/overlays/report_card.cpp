@@ -1,6 +1,7 @@
 // Report card: on Sunday evening it takes the wrap-up's place. The cat presents the week: a grade from the
 // share of daily goals met, perfect days, coins, how the weekly boss fared, and the streak.
-// Tap "See you next week" to close it. ui.cpp opens it (see present_ceremony).
+// Tap "See you next week" to dismiss it; until then it comes back each time the screen wakes. After midnight the
+// title says it is last week's report. ui.cpp opens it (see present_ceremony).
 #include "ui/page.hpp"
 
 namespace ui {
@@ -8,6 +9,7 @@ namespace ui {
 static const int kGradeSize = 96;
 
 // ============================================================ Widgets
+static lv_obj_t* s_title; // "Week report", or "Last week's report" after midnight
 static lv_obj_t* s_grade_disc;
 static lv_obj_t* s_grade;
 static lv_obj_t* s_comment; // a kind word for the grade
@@ -22,8 +24,8 @@ static lv_obj_t* s_streak;
 static bool s_boss_lying = false; // the boss picture is turned on its side
 
 static void create(lv_obj_t* layer) {
-  lv_obj_t* title = label(layer, &lv_font_montserrat_28, colors::pink, "Week report");
-  lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 34);
+  s_title = label(layer, &lv_font_montserrat_28, colors::pink);
+  lv_obj_align(s_title, LV_ALIGN_TOP_MID, 0, 34);
 
   s_grade_disc = lv_obj_create(layer);
   lv_obj_remove_style_all(s_grade_disc);
@@ -61,12 +63,13 @@ static void create(lv_obj_t* layer) {
 
   lv_obj_t* done = button(layer, "See you next week", colors::accent, 200, 44);
   lv_obj_align(done, LV_ALIGN_BOTTOM_MID, 0, -34);
-  on_click(done, [] { close_overlay(report_card_overlay); });
+  on_click(done, dismiss_evening_recap);
 }
 
 static void refresh() {
   pet::Game& g = game();
   pet::WeekReport report = g.week_report(pet::day_of(now()));
+  set_text(s_title, "%s", pet::day_minute(now()) >= 24 * 60 ? "Last week's report" : "Week report");
 
   lv_color_t grade_color = colors::activity;
   const char* comment = "A fresh week starts tomorrow";

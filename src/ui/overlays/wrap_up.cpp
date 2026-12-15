@@ -1,6 +1,8 @@
-// Evening wrap-up: the first time the screen wakes in the evening, the cat sums up the day: the four daily
-// goals, quests and coins, and the streak flame. If enough goals are met for the streak to grow tonight, the
-// flame grows in front of you. Tap "Good night" to close it. ui.cpp opens it (see present_ceremony).
+// Evening wrap-up: from 21:00, when the screen wakes (or over Home as 21:00 comes), the cat sums up the day: the
+// four daily goals, quests and coins, and the streak flame. If enough goals are met for the streak to grow tonight,
+// the flame grows in front of you. Tap "Good night" to dismiss it; until then it comes back each time the screen
+// wakes, up to 04:00. After midnight it is titled "Yesterday's recap" in gold, so it is clearly the day just gone.
+// ui.cpp opens it (see present_ceremony); Home's recap button opens it again.
 #include "ui/page.hpp"
 
 namespace ui {
@@ -8,6 +10,7 @@ namespace ui {
 static const uint32_t kGrowAfterMs = 900; // the flame grows this long after the wrap-up opens
 
 // ============================================================ Widgets
+static lv_obj_t* s_title;    // "Today's wrap-up", or "Yesterday's recap" after midnight
 static lv_obj_t* s_goals[4]; // water, vitamins, activity, tasks
 static lv_obj_t* s_totals;   // "Quests 2/3 - +34 coins"
 static lv_obj_t* s_perfect;
@@ -41,8 +44,8 @@ static void grow(lv_timer_t*) {
 }
 
 static void create(lv_obj_t* layer) {
-  lv_obj_t* title = label(layer, &lv_font_montserrat_28, colors::pink, "Today's wrap-up");
-  lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 40);
+  s_title = label(layer, &lv_font_montserrat_28, colors::pink);
+  lv_obj_align(s_title, LV_ALIGN_TOP_MID, 0, 40);
 
   // The four goals in two rows of two.
   for (int i = 0; i < 4; i++) {
@@ -67,7 +70,7 @@ static void create(lv_obj_t* layer) {
 
   lv_obj_t* done = button(layer, "Good night", colors::accent, 160, 44);
   lv_obj_align(done, LV_ALIGN_BOTTOM_MID, 0, -40);
-  on_click(done, [] { close_overlay(wrap_up_overlay); });
+  on_click(done, dismiss_evening_recap);
 }
 
 static void refresh() {
@@ -76,6 +79,11 @@ static void refresh() {
   int today = pet::day_of(t);
   const pet::State& s = g.state;
   pet::DaySummary summary = g.day_summary(today);
+
+  // Past midnight the game day is still running, but on the calendar it is yesterday's.
+  bool yesterday = pet::day_minute(t) >= 24 * 60;
+  set_text(s_title, "%s", yesterday ? "Yesterday's recap" : "Today's wrap-up");
+  set_text_color(s_title, yesterday ? colors::gold : colors::pink);
 
   // Each goal in its habit colour when met, grey when not.
   std::vector<const pet::Task*> tasks = g.tasks_today(t);
@@ -94,8 +102,8 @@ static void refresh() {
     set_text(s_goals[i], "%s %s", met[i] ? LV_SYMBOL_OK : "-", texts[i].c_str());
     set_text_color(s_goals[i], met[i] ? habit_colors[i] : colors::dim);
   }
-  set_text(s_totals, "Quests %d/%d  -  +%d coin%s today", summary.quests_done, summary.quests, summary.coins,
-           summary.coins == 1 ? "" : "s");
+  set_text(s_totals, "Quests %d/%d  -  +%d coin%s%s", summary.quests_done, summary.quests, summary.coins,
+           summary.coins == 1 ? "" : "s", yesterday ? "" : " today");
   show(s_perfect, summary.perfect);
 
   // The flame: today's streak, or tonight's once it has grown.

@@ -107,5 +107,7 @@ std::string clock_text(int minute);                       // 1025 -> "17:05" (wr
 std::string date_text(int game_day);                      // "3 Mar"
 std::string cat_sprite(const char* mood, int body_stage); // ("happy", 2) -> "cat_happy_s2"
 std::string flame_sprite(int streak);                     // the streak flame for a streak: "" for none, then 3 sizes
+std::string item_sprite(int item);                        // a room item's picture: 0 -> "item_rug_round"; "" if none
+std::string boss_sprite(int hp, int max_hp);              // the weekly boss, more battered as its HP drops
 
 } // namespace ui

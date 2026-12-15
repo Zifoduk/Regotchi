@@ -35,6 +35,7 @@ void Game::give_reward(int d, balance::Reward reward) {
     state.coins += bonus;
     day_log.coins += bonus;
     emit(EventType::LevelUp, state.level);
+    announce_unlocks(state.level); // features/room.cpp
   }
   needs_save = true;
 }
@@ -50,9 +51,11 @@ void Game::damage_boss(int d, int damage) {
   if (boss.hp == 0) return; // already beaten this week
   if (damage > 0) {
     boss.hp = std::max(0, boss.hp - damage);
+    emit(EventType::BossHit, damage);
     if (boss.hp == 0) {
       boss.defeated++;
       emit(EventType::BossDefeated, boss.week, boss_name(boss.week));
+      drop_boss_loot(boss.week); // features/room.cpp
       give_reward(d, balance::kRewardBoss);
     }
   } else if (damage < 0) {

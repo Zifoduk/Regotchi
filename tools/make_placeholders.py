@@ -34,6 +34,11 @@ PAL = {
     "Y": (0xFF, 0xD9, 0x66, 255),  # reward gold
     "O": (0xE0, 0xA9, 0x3A, 255),  # gold shade
     "R": (0xE8, 0x50, 0x5B, 255),  # alert red
+    "V": (0x7B, 0xD8, 0x8F, 255),  # leaf green
+    "E": (0x3E, 0x8E, 0x5A, 255),  # leaf shade
+    "M": (0xC9, 0x8A, 0x5A, 255),  # wood
+    "N": (0x9A, 0x5B, 0x3C, 255),  # wood shade
+    "U": (0xB7, 0x9C, 0xFF, 255),  # purple
 }
 BASE = PAL["P"]
 BLACK = PAL["K"]
@@ -408,6 +413,232 @@ ICONS = {
         "..KDDGGGGGGDDK..",
         "...KKKKKKKKKK...",
     ],
+    # The weekly boss on Home, more battered as its HP drops (boss_blob is the healthy one, above).
+    "boss_blob_hurt": [
+        "................",
+        "......KKKK......",
+        "....KKGWWGKK....",
+        "...KGGWKWWGGK...",
+        "..KGGWKGKGKGGK..",
+        "..KGGKKGGKGKGK..",
+        ".KGGGGGGGGGGGGK.",
+        ".KGGGKKKKKKGGGK.",
+        ".KGGKWKWKWKKGGK.",
+        ".KGGGGGGGGGGGGK.",
+        ".KDGGGGGGGGGGDK.",
+        "..KDDGGGGGGDDK..",
+        "...KKKKKKKKKK...",
+    ],
+    "boss_blob_beaten": [
+        "................",
+        "................",
+        "......KKKK......",
+        "....KKGWWGKK....",
+        "...KGGWKWWGGK...",
+        "..KGKGKGGKGKGK..",
+        "..KGGKGGGGKGGK..",
+        ".KGKGKGGGKGKGGK.",
+        ".KGRGGGGGGGGRGK.",
+        ".KGGKGKGKGKGGGK.",
+        ".KGGGKGKGKGGGGK.",
+        ".KDGGGGGGGGGGDK.",
+        "..KDDKKKKKKDDK..",
+        "...KK......KK...",
+    ],
+    # A mystery gift waiting on the floor.
+    "icon_gift": [
+        "....KK....KK....",
+        "...KYYK..KYYK...",
+        "....KYYKKYYK....",
+        ".KKKKKKYYKKKKKK.",
+        ".KAAAAAKYKAAAAK.",
+        ".KAAAAAKYKAAAAK.",
+        ".KKKKKKKKKKKKKK.",
+        "..KAAAAKYKAAAK..",
+        "..KAWAAKYKAAAK..",
+        "..KAAAAKYKAAAK..",
+        "..KAAAAKYKAAAK..",
+        "..KAAAAKYKAAAK..",
+        "..KKKKKKKKKKKK..",
+    ],
+    # Room items: "item_" + the key in kRoomItems (src/game/features/room.cpp). Rugs are wide and flat.
+    "item_plant": [
+        "......KK.KK.....",
+        ".....KVVKVVK....",
+        "..KK.KVEKEVK.KK.",
+        ".KVVKKVEEEVKKVVK",
+        ".KVEEKVVEVVKEEVK",
+        "..KVEEKVEVKEEVK.",
+        "...KKVEKEKEVKK..",
+        ".....KKVEVKK....",
+        "......KKEKK.....",
+        "....KKKKKKKKK...",
+        "....KMMMMMMMK...",
+        "....KNNNNNNNK...",
+        ".....KMMMMMK....",
+        ".....KMMMMMK....",
+        ".....KNNNNNK....",
+        "......KKKKK.....",
+    ],
+    "item_fish_picture": [
+        "KKKKKKKKKKKKKKKK",
+        "KMMMMMMMMMMMMMMK",
+        "KMLLLLLLLLLLLLMK",
+        "KMLLLLLLLLLLLLMK",
+        "KMLLLKKKLLLKLLMK",
+        "KMLLKAAAKLKAKLMK",
+        "KMLKAWKAAKAAKLMK",
+        "KMLKAAAAAAAAKLMK",
+        "KMLLKAAAKLKAKLMK",
+        "KMLLLKKKLLLKLLMK",
+        "KMLLLLLLLLLLLLMK",
+        "KMBBBBBBBBBBBBMK",
+        "KMMMMMMMMMMMMMMK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_clock": [
+        ".....KKKKKK.....",
+        "...KKAAAAAAKK...",
+        "..KAWWWKWWWWAK..",
+        ".KAWWWWKWWWWWAK.",
+        ".KAWWWWKWWWWWAK.",
+        "KAWWWWWKWWWWWWAK",
+        "KAWWWWWKKKKWWWAK",
+        "KAWWWWWWWWWWWWAK",
+        "KAWWWWWWWWWWWWAK",
+        ".KAWWWWWWWWWWAK.",
+        ".KAWWWWWWWWWWAK.",
+        "..KAWWWWWWWWAK..",
+        "...KKAAAAAAKK...",
+        ".....KKKKKK.....",
+    ],
+    "item_scratch_post": [
+        "..KKKKKKKKKKKK..",
+        "..KAAAAAAAAAAK..",
+        "..KKKKKKKKKKKK..",
+        "......KMMK......",
+        "......KNMK......",
+        "......KMNK......",
+        "......KMMK......",
+        "......KNMK......",
+        "......KMNK......",
+        "......KMMK......",
+        "......KNMK......",
+        "......KMNK......",
+        "......KMMK......",
+        "..KKKKKKKKKKKK..",
+        ".KAAAAAAAAAAAAK.",
+        ".KKKKKKKKKKKKKK.",
+    ],
+    "item_moon_poster": [
+        "KKKKKKKKKKKKKKKK",
+        "KDDDDDDDDDDDDDDK",
+        "KDDDDDDKKKDDDWDK",
+        "KDWDDDKYYYKDDDDK",
+        "KDDDDKYYYKDDDDDK",
+        "KDDDDKYYKDDDDDDK",
+        "KDDDDKYYKDDDWDDK",
+        "KDDDDKYYYKDDDDDK",
+        "KDDWDDKYYYKKDDDK",
+        "KDDDDDDKYYYYKDDK",
+        "KDDDDDDDKKKKDDDK",
+        "KDDDDDWDDDDDDDDK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_fish_bowl": [
+        "....KKKKKKKK....",
+        "...KLLLLLLLLK...",
+        "..KKKKKKKKKKKK..",
+        ".KLLLLLLLLLLLLK.",
+        "KLLLLLLLLLLLLLLK",
+        "KLLLKKKLLLLLLLLK",
+        "KLLKYYYKLKLLLLLK",
+        "KLKYKYYYKYKLLLLK",
+        "KLLKYYYKLKLLLWLK",
+        "KBLLKKKLLLLLLLBK",
+        "KBBBBBBBBBBBBBBK",
+        ".KBBBBBBBBBBBBK.",
+        "..KKKKKKKKKKKK..",
+        ".KGGGGGGGGGGGGK.",
+        ".KKKKKKKKKKKKKK.",
+    ],
+    "item_bunting": [
+        "KK............KK",
+        "KAKK........KKVK",
+        "KAAAKKKKKKKKKVVK",
+        ".KAAKBBBKYYYKVK.",
+        "..KAKBBBKYYYKK..",
+        "...KKKBKKKYK....",
+        "......K...K.....",
+    ],
+    "item_golden_fish": [
+        "KKKKKKKKKKKKKKKK",
+        "KDDDDDDDDDDDDDDK",
+        "KDDDDKKKKDDDDDDK",
+        "KDDDKYYYYKDDKKDK",
+        "KDDKYWKYYYKKYKDK",
+        "KDKYYYYYYYYYYKDK",
+        "KDDKYYYYYYKKYKDK",
+        "KDDDKOOOOKDDKKDK",
+        "KDDDDKKKKDDDDDDK",
+        "KDDDDDDDDDDDDDDK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_rainbow_lamp": [
+        "....KKKKKKKK....",
+        "...KRRRRRRRRK...",
+        "..KYYYYYYYYYYK..",
+        ".KVVVVVVVVVVVVK.",
+        ".KBBBBBBBBBBBBK.",
+        ".KUUUUUUUUUUUUK.",
+        "..KKKKKKKKKKKK..",
+        "......KGGK......",
+        "......KGGK......",
+        "......KGGK......",
+        "......KGGK......",
+        "......KGGK......",
+        "....KKKKKKKK....",
+        "...KGGGGGGGGK...",
+        "...KKKKKKKKKK...",
+    ],
+}
+
+
+def rug(fill, edge, motif):
+    """A flat oval rug for the floor under the cat, 72 x 10: wide enough to show either side of its feet.
+    motif(x, y) gives a pattern colour for a pixel inside the border, or None for the fill colour."""
+    w, h = 72, 10
+
+    def inside(x, y):
+        nx, ny = (x + 0.5 - w / 2) / (w / 2), (y + 0.5 - h / 2) / (h / 2)
+        return 0 <= x < w and 0 <= y < h and nx * nx + ny * ny <= 1
+
+    def near_outside(x, y, dist):
+        return any(not inside(x + dx, y + dy) for dx in range(-dist, dist + 1) for dy in range(-dist, dist + 1)
+                   if abs(dx) + abs(dy) <= dist)
+
+    rows = []
+    for y in range(h):
+        row = ""
+        for x in range(w):
+            if not inside(x, y):
+                row += "."
+            elif near_outside(x, y, 1):
+                row += "K"
+            elif near_outside(x, y, 2):
+                row += edge
+            else:
+                row += motif(x, y) or fill
+        rows.append(row)
+    return rows
+
+
+# Room items that are rugs (see rug() above); added to ICONS below.
+RUGS = {
+    "item_rug_round": rug("P", "A", lambda x, y: "A" if x % 12 in (5, 6) else None),
+    "item_rug_star": rug("B", "L", lambda x, y: "Y" if (x % 12 == 6 and y in (4, 5)) or
+                         (x % 12 in (5, 7) and y in (4, 5) and x % 24 == 6) else None),
+    "item_rug_royal": rug("R", "Y", lambda x, y: "Y" if abs(x - 35.5) + 2 * abs(y - 4.5) < 6 else None),
 }
 
 
@@ -458,6 +689,7 @@ def main():
             slim(base[mood], factor).save(OUT / f"{name}.png")
             written.append(name)
 
+    ICONS.update(RUGS)
     for name, rows in ICONS.items():
         if (ART / f"{name}.png").exists():
             continue

@@ -43,7 +43,7 @@ def bgra(pixel):
 
 BACKGROUND_PREFIX = "view_"
 CAT_SIZE = 256  # cats are stored at 256 px (and 128 px as "<name>_half"); LVGL never scales an indexed image
-DOUBLED_PREFIXES = ("icon_", "boss_")  # also stored doubled, as "<name>_2x"
+DOUBLED_PREFIXES = ("icon_", "boss_", "item_")  # also stored doubled, as "<name>_2x"
 BACKGROUND_SIZE = 466  # the screen: backgrounds are scaled to this here, so LVGL draws them 1:1 (no per-frame transform)
 BACKGROUND_BRIGHTNESS = 0.4  # 1.0 = as drawn; lower keeps the white text readable on the pastel scenes
 

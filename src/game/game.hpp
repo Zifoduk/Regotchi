@@ -111,6 +111,21 @@ struct PlanInfo {
   float required_kg = 0;     // where that line is today
 };
 
+// ============================================================ The cat's room
+enum class Rarity { Common, Rare, Legendary };
+
+// One thing that can go in the cat's room. The price and the level that unlocks it are in
+// balance::kItemPrices, at the same index.
+struct RoomItem {
+  const char* key;  // a short id for the UI's picture ("rug_round" -> sprite "item_rug_round")
+  const char* name; // shown in the shop
+  RoomSpot spot;
+  Rarity rarity;
+};
+extern const RoomItem kRoomItems[]; // features/room.cpp; the order is saved, so add new items at the end
+extern const int kRoomItemCount;
+const char* rarity_name(Rarity rarity);
+
 // Names shown in the UI.
 extern const char* const kActivityTypes[]; // "Walk", "Weights", ...
 extern const int kActivityTypeCount;
@@ -214,11 +229,25 @@ class Game {
   // ---- Rewards: XP, levels, coins, weekly boss (features/rewards.cpp)
   int xp_for_next_level() const;
 
+  // ---- The cat's room: shop, level unlocks, mystery gifts (features/room.cpp)
+  bool buy_item(int item, Time now); // false if it is locked, not sold, already owned or too dear
+  void undo_buy(int item, Time now); // gives the coins back
+  void place_item(int item);         // put an owned item in its spot (replacing what was there), or take it out
+  void open_gift(Time now);          // unwrap a waiting present: a room item, or coins once every item is owned
+  bool owns_item(int item) const;
+  bool item_unlocked(int item) const;   // in the shop: sold, and the level is high enough
+  int item_price(int item) const;       // coins; 0 = never sold
+  int item_level(int item) const;       // the level that puts it in the shop
+  int placed_item(RoomSpot spot) const; // -1 = empty
+  int next_unlock() const;              // the next item a level-up puts in the shop, -1 if none are left
+
   // ---- Daily goals, quests and streaks (features/goals.cpp)
   std::vector<Quest> quests(Time now) const;
   int daily_goals_met(int day) const; // 0..4: water, vitamins, activity, tasks
   // The daily ceremonies: which one belongs to this time of day, and what they show.
   Ceremony ceremony(Time now) const;
+  // True in the evening recap's part of the day: the wrap-up's (or the Sunday report card's), 21:00 to 04:00.
+  bool recap_time(Time now) const;
   DaySummary day_summary(int day) const;
   WeekReport week_report(int day) const; // the week that `day` is in, from its Monday up to `day`
 
@@ -256,6 +285,13 @@ class Game {
   void take_back_reward(int day, balance::Reward reward);
   void damage_boss(int day, int damage);
   void update_weekly_boss(int day);
+
+  // features/room.cpp
+  void find_gift(int day, uint32_t seed, int chance_percent); // maybe a present (daily limit)
+  int pick_unowned_item(uint32_t seed, Rarity wanted) const;  // -1 if every item is owned
+  void give_item(int item);                                   // own it, and place it if its spot is empty
+  void announce_unlocks(int level);
+  void drop_boss_loot(int week);
 
   // features/goals.cpp
   void check_goals(Time now);

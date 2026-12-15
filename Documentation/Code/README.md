@@ -54,7 +54,7 @@ src/
     time_util.*           days, minutes, dates
     features/             one file per feature:
       water.cpp  vitamins.cpp  activity.cpp  weight.cpp  weight_plan.cpp  tasks.cpp
-      task_parse.*  cat.cpp  focus.cpp  alarm.cpp  rewards.cpp  goals.cpp  reminders.cpp
+      task_parse.*  cat.cpp  focus.cpp  alarm.cpp  rewards.cpp  room.cpp  goals.cpp  reminders.cpp
   ui/
     page.hpp              everything a page needs (include just this)
     page_list.cpp         where each page sits in the swipe row
