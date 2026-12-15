@@ -317,6 +317,40 @@ bool show_screen(const std::string& name) {
   return false;
 }
 
+// ============================================================ The quiet-hours moon
+// During quiet hours (Game::quiet_hours: no reminders, no sound but the alarm) a small crescent moon sits at the
+// top of the screen, on every page and above every overlay and pop-up, so you can tell why the device is silent.
+// It lives on LVGL's system layer, which is drawn above everything else. The dark badge with a black outline
+// keeps the gold moon readable over the page rings, background pictures and plain black alike.
+
+static lv_obj_t* s_moon = nullptr; // the badge, holding the moon
+
+static lv_obj_t* moon_disc(lv_obj_t* parent, int diameter, lv_color_t color) {
+  lv_obj_t* disc = lv_obj_create(parent);
+  lv_obj_remove_style_all(disc);
+  lv_obj_set_size(disc, diameter, diameter);
+  lv_obj_set_style_radius(disc, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(disc, color, 0);
+  lv_obj_set_style_bg_opa(disc, LV_OPA_COVER, 0);
+  lv_obj_remove_flag(disc, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+  return disc;
+}
+
+static void create_quiet_moon() {
+  s_moon = moon_disc(lv_layer_sys(), 32, colors::panel);
+  lv_obj_set_style_border_color(s_moon, colors::background, 0);
+  lv_obj_set_style_border_width(s_moon, 2, 0);
+  lv_obj_align(s_moon, LV_ALIGN_TOP_MID, 0, 4); // above the page titles (y 34 and lower)
+  // A crescent: a gold disc with a badge-coloured disc over its top right.
+  lv_obj_center(moon_disc(s_moon, 18, colors::gold));
+  lv_obj_align(moon_disc(s_moon, 15, colors::panel), LV_ALIGN_CENTER, 5, -4);
+  show(s_moon, false);
+}
+
+static void refresh_quiet_moon() {
+  show(s_moon, s_game->quiet_hours(now()));
+}
+
 // ============================================================ The screen (AMOLED burn-in)
 // While nobody uses the device, the pages lose their background pictures and the page dots, and the
 // whole screen moves a few pixels each minute, round a small square. No pixel then shows the same thing
@@ -358,6 +392,8 @@ static void shift_screen() {
   int y = step < 0 ? 0 : kShiftSteps[step][1] * pet::balance::kPixelShiftPx;
   lv_obj_set_style_translate_x(s_tileview, x, 0);
   lv_obj_set_style_translate_y(s_tileview, y, 0);
+  lv_obj_set_style_translate_x(s_moon, x, 0); // the moon stays up all night: move it too
+  lv_obj_set_style_translate_y(s_moon, y, 0);
 }
 
 // ============================================================ Daily ceremonies
@@ -408,6 +444,7 @@ void update() {
   refresh_pages();
   refresh_overlays();
   update_alarm_sound();
+  refresh_quiet_moon();
   shift_screen();
 }
 
@@ -443,7 +480,8 @@ void init(pet::Game* game, hal::Platform* hw) {
   create_pages(screen);
   create_overlays();
   toast_init();
-  celebration_init(); // above the pop-ups
+  celebration_init();  // above the pop-ups
+  create_quiet_moon(); // above everything
   sound_init();
   s_ready = true;
   update();

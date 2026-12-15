@@ -128,14 +128,14 @@ constexpr int kBrightnessLevels = 4;
 constexpr int kVolumeStep = 10;
 
 // ---- Screen (AMOLED burn-in and power)
-constexpr int kScreenDimAfterSec = 20;   // untouched this long: dim, and show the always-on face
-constexpr int kScreenHomeAfterSec = 60;  // untouched this long: go back to Home
-constexpr int kScreenOffAfterMin = 10;   // untouched this long at night: the panel goes fully off
-constexpr int kScreenDimLevelDay = 70;   // brightness (of 255) while dimmed by day ...
-constexpr int kScreenDimLevelNight = 16; // ... and at night
-constexpr int kPixelShiftPx = 3;         // the dimmed screen moves up to this far from centre ...
-constexpr int kPixelShiftEveryMin = 1;   // ... one step this often, so no pixel shows the same thing all day
-constexpr int kDefaultBrightness = 3;    // Settings > Brightness for a new game (of kBrightnessLevels)
+constexpr int kScreenDimAfterSec = 20;  // untouched this long: dim, and show the always-on face
+constexpr int kScreenHomeAfterSec = 60; // untouched this long: go back to Home
+constexpr int kScreenOffAfterMin = 10;  // untouched this long at night: the panel goes fully off
+constexpr int kScreenDimLevelDay = 70;  // brightness (of 255) while dimmed by day ...
+constexpr int kScreenDimLevelNight = 4; // ... and in quiet hours (4 is about 2% on the panel; 1 is the lowest)
+constexpr int kPixelShiftPx = 3;        // the dimmed screen moves up to this far from centre ...
+constexpr int kPixelShiftEveryMin = 1;  // ... one step this often, so no pixel shows the same thing all day
+constexpr int kDefaultBrightness = 3;   // Settings > Brightness for a new game (of kBrightnessLevels)
 
 // ---- History kept on the device
 constexpr int kKeepDays = 60;

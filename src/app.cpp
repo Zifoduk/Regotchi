@@ -85,7 +85,8 @@ void app_update() {
   ui::Screen screen = choose_screen(idle, night);
   ui::set_screen(screen);
 
-  // Brightness: the Settings level while awake, full while the alarm rings, low while dimmed.
+  // Brightness: the Settings level while awake, full while the alarm rings, low while dimmed: a little brighter by
+  // day, and very low in quiet hours (when the moon shows), so the always-on face doesn't light up a dark room.
   static const uint8_t kLevels[] = {100, 160, 210, 255}; // Settings > Brightness 1..4
   int setting = std::clamp(s_game.state.settings.brightness, 1, 4);
   uint8_t level = kLevels[setting - 1];
@@ -94,7 +95,7 @@ void app_update() {
   else if (screen == ui::Screen::Off)
     level = 0;
   else if (screen == ui::Screen::Dimmed)
-    level = night ? balance::kScreenDimLevelNight : balance::kScreenDimLevelDay;
+    level = s_game.quiet_hours(s_hw->local_time()) ? balance::kScreenDimLevelNight : balance::kScreenDimLevelDay;
   if (level != s_brightness) {
     s_brightness = level;
     s_hw->set_brightness(level);

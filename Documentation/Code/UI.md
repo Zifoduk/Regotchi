@@ -200,6 +200,8 @@ To use a variable inside the lambda, list it in the brackets: `[i] { tap_row(i);
 2. Refresh the pages: only the one on screen and its neighbours (you see those while swiping).
    A page in row 1 is only refreshed while you're in its column.
 3. Refresh any open overlay, and keep the alarm sound going while the alarm rings.
+   Show the quiet-hours moon at the top of the screen while `Game::quiet_hours()` is true. It sits on
+   LVGL's system layer, so it stays above every page, overlay and pop-up.
 4. While the screen is dimmed, move everything a few pixels once a minute (against AMOLED burn-in).
 
 ## The daily ceremonies
