@@ -152,8 +152,8 @@ static void create(lv_obj_t* tile) {
   s_date = label(tile, &lv_font_montserrat_16, colors::dim, "");
   lv_obj_align(s_date, LV_ALIGN_TOP_MID, 0, 96);
 
-  lv_obj_t* disc = backdrop(tile, 260);
-  lv_obj_align(disc, LV_ALIGN_CENTER, 0, 47);
+  // lv_obj_t* disc = backdrop(tile, 260);
+  // lv_obj_align(disc, LV_ALIGN_CENTER, 0, 47);
   s_cat = sprite(tile, "cat_idle_s0", kSpriteScale);
   lv_obj_align(s_cat, LV_ALIGN_CENTER, 0, 30);
   lv_obj_add_flag(s_cat, LV_OBJ_FLAG_CLICKABLE);

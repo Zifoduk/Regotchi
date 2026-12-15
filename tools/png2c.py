@@ -10,6 +10,8 @@ small number per pixel saying which palette colour it is:
   up to 16 colours  -> I4: 4 bits a pixel (a 128x128 cat: 8 KB instead of 64 KB)
   up to 256 colours -> I8: 8 bits a pixel
   more              -> ARGB8888: 32 bits a pixel, the colour itself
+Full-screen backgrounds (names starting "view_") are stored as RGB565 instead: LVGL draws it straight
+from flash, whereas an indexed image is first decoded into a 32-bit copy in RAM (196 KB for 224x224).
 Every sprite has its own palette, so the 16-colour limit is per sprite, not shared.
 
 Usage: python3 tools/png2c.py --out build/generated
@@ -37,6 +39,20 @@ def clean_pixels(im):
 def bgra(pixel):
     r, g, b, a = pixel
     return bytes((b, g, r, a))
+
+
+BACKGROUND_PREFIX = "view_"
+BACKGROUND_BRIGHTNESS = 0.4  # 1.0 = as drawn; lower keeps the white text readable on the pastel scenes
+
+
+# 16 bits a pixel (5 red, 6 green, 5 blue), low byte first. Opaque only: transparency is dropped.
+def encode_rgb565(pixels, w):
+    data = bytearray()
+    for r, g, b, _ in pixels:
+        r, g, b = (int(c * BACKGROUND_BRIGHTNESS) for c in (r, g, b))
+        value = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+        data += bytes((value & 0xFF, value >> 8))
+    return bytes(data), "RGB565", w * 2
 
 
 # The pixel data and LVGL colour format for one sprite, choosing the smallest format that fits.
@@ -78,7 +94,8 @@ def main():
     for name, path in sorted(sprites.items()):
         im = Image.open(path)
         w, h = im.size
-        data, cf, stride = encode(list(clean_pixels(im)), w)
+        pixels = list(clean_pixels(im))
+        data, cf, stride = (encode_rgb565 if name.startswith(BACKGROUND_PREFIX) else encode)(pixels, w)
         formats[cf] = formats.get(cf, 0) + 1
         total += len(data)
         c.append(f"static const uint8_t data_{name}[] = {{")

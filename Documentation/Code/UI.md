@@ -233,6 +233,14 @@ arrays. Refer to one by its file name without `.png`: `sprite(tile, "icon_heart"
 The cat's sprites are named `cat_<mood>_s<body stage>`, e.g. `cat_happy_s2`. Build the name with
 `cat_sprite("happy", stage)`.
 
+### Page backgrounds
+
+A sprite named `view_*` is a full-screen scene (224 × 224, stretched to the screen). Give a page one with
+`.background = "view_2"` in its `Page`; the framework draws it behind the page's widgets
+(`background()` in `widgets.hpp`). `png2c.py` stores these as RGB565 so LVGL draws them straight from
+flash (an indexed image would be decoded into a 196 KB copy in RAM on every draw), and darkens them by
+`BACKGROUND_BRIGHTNESS` so the text stays readable. About 98 KB of flash each; pages can share one.
+
 ## Seeing your page without clicking around
 
 The simulator can run a script and save screenshots. Coordinates are screen pixels (0..465):
