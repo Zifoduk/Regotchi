@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "game/time_util.hpp"
 
@@ -23,6 +24,24 @@ enum class Calibration {
   NotStill,  // the device moved during the measurement
   NoSensor,
 };
+
+// A Wi-Fi network found by a scan.
+struct WifiNetwork {
+  std::string ssid;      // the network's name
+  int bars = 0;          // signal strength, 1 (weak) to 4 (strong)
+  bool secured = false;  // needs a password
+};
+
+struct WifiStatus {
+  bool connected = false;
+  bool connecting = false;
+  std::string ssid;  // the network connected to, or being tried
+};
+
+// A Wi-Fi password is 8 to 63 characters; an open network has none.
+inline bool wifi_password_ok(const std::string& password) {
+  return password.empty() || (password.size() >= 8 && password.size() <= 63);
+}
 
 class Platform {
  public:
@@ -53,6 +72,19 @@ class Platform {
   // last second: it records which way the screen faces, so FaceDown and PickUp work however
   // the sensor is mounted. The result is kept across restarts.
   virtual Calibration calibrate_motion() { return Calibration::NoSensor; }
+
+  // Wi-Fi. While connected, the device sets its clock from the internet. The device keeps
+  // the remembered networks itself (in flash) and reconnects to them after a restart.
+  virtual bool has_wifi() { return false; }
+  virtual WifiStatus wifi_status() { return {}; }
+  virtual void wifi_scan() {}  // look for networks in the background
+  virtual bool wifi_scanning() { return false; }
+  virtual std::vector<WifiNetwork> wifi_networks() { return {}; }  // found by the last scan, strongest first
+  virtual std::vector<std::string> wifi_remembered() { return {}; }  // newest first
+  // Remember a network (password "" for an open one) and connect to it now.
+  virtual void wifi_join(const std::string& ssid, const std::string& password) { (void)ssid, (void)password; }
+  virtual void wifi_connect(const std::string& ssid) { (void)ssid; }  // connect now to a remembered network
+  virtual void wifi_forget(const std::string& ssid) { (void)ssid; }
 
   // Persistent storage (NVS / flash on the device, a file in the simulator).
   virtual bool load(std::string& out) = 0;

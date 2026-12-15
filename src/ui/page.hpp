@@ -27,6 +27,7 @@ struct Page {
   void (*refresh)();
   // Optional: react to game events (see game/events.hpp), whether on screen or not.
   void (*on_event)(const pet::Event& event) = nullptr;
+  const char* background = nullptr;
 };
 
 // ============================================================ What an overlay file provides
@@ -48,20 +49,21 @@ struct Overlay {
 
 // ============================================================ All pages and overlays
 // Each is defined at the bottom of its own file. Where the pages sit is in page_list.cpp.
-extern const Page home_page;              // pages/home.cpp
-extern const Page weigh_in_page;          // pages/weigh_in.cpp
-extern const Page weight_plan_page;       // pages/weight_plan.cpp
-extern const Page activity_page;          // pages/activity.cpp
-extern const Page tasks_page;             // pages/tasks.cpp
-extern const Page alarm_page;             // pages/alarm.cpp
-extern const Page settings_page;          // pages/settings.cpp
+extern const Page home_page;        // pages/home.cpp
+extern const Page weigh_in_page;    // pages/weigh_in.cpp
+extern const Page weight_plan_page; // pages/weight_plan.cpp
+extern const Page activity_page;    // pages/activity.cpp
+extern const Page tasks_page;       // pages/tasks.cpp
+extern const Page alarm_page;       // pages/alarm.cpp
+extern const Page settings_page;    // pages/settings.cpp
 
-extern const Overlay progress_overlay;       // overlays/progress.cpp
-extern const Overlay new_task_overlay;       // overlays/new_task.cpp
-extern const Overlay alarm_ringing_overlay;  // overlays/alarm_ringing.cpp
+extern const Overlay progress_overlay;      // overlays/progress.cpp
+extern const Overlay new_task_overlay;      // overlays/new_task.cpp
+extern const Overlay alarm_ringing_overlay; // overlays/alarm_ringing.cpp
+extern const Overlay wifi_overlay;          // overlays/wifi.cpp
 
 // Extra things one page offers another.
-void settings_scroll_to_plan();  // pages/settings.cpp: show the Weight plan settings
+void settings_scroll_to_plan(); // pages/settings.cpp: show the Weight plan settings
 
 // ============================================================ The game and the device
 pet::Game& game();   // the one game; call its actions, read game().state
@@ -71,7 +73,7 @@ pet::Time now();     // the current local time, to pass to the game
 // ============================================================ Moving around
 void go_to(const Page& page);
 void go_home();
-void open_overlay(const Overlay& overlay);  // closes any other overlay first
+void open_overlay(const Overlay& overlay); // closes any other overlay first
 void close_overlay(const Overlay& overlay);
 
 // ============================================================ Feedback
@@ -81,11 +83,11 @@ void toast(const std::string& text);
 void toast_undo(const std::string& text, std::function<void()> undo);
 // A named sound effect: "tap", "drink", "reward", "fanfare"... (the list is in sound.cpp).
 void sound(const char* name);
-void preview_sound(pet::SoundGroup group);  // a short sample at that group's volume
+void preview_sound(pet::SoundGroup group); // a short sample at that group's volume
 
 // ============================================================ Refreshing
 // Hand new game events out (pop-ups, sounds, on_event), then refresh what is on screen.
 // It runs every second and after every tap for you; call it yourself only from a timer.
 void update();
 
-}  // namespace ui
+} // namespace ui

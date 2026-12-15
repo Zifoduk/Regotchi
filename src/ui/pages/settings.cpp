@@ -26,6 +26,7 @@ static lv_obj_t* s_plan_note;
 static lv_obj_t* s_sound_switch;
 static SettingRow s_volume[pet::KSoundGroupCount];
 static SettingRow s_brightness, s_focus;
+static lv_obj_t* s_wifi_button;
 
 // A grey row with `name` on the left. Put a control on its right yourself.
 static lv_obj_t* plain_row(lv_obj_t* list, const char* name) {
@@ -181,6 +182,16 @@ static void create(lv_obj_t* tile) {
   s_focus = stepper_row(s_list, "Focus trip", balance::kFocusStep,
                         [](int step) { game().set_focus_minutes(game().state.settings.focus_minutes + step); });
   hint("Lay me face down to start a focus trip");
+  if (hw().has_wifi()) {
+    lv_obj_t* wifi_row = plain_row(s_list, "Wi-Fi");
+    s_wifi_button = button(wifi_row, "", colors::accent, 170, 36);
+    lv_obj_align(s_wifi_button, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_label_set_long_mode(button_label(s_wifi_button), LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_width(button_label(s_wifi_button), 150);
+    lv_obj_set_style_text_align(button_label(s_wifi_button), LV_TEXT_ALIGN_CENTER, 0);
+    on_click(s_wifi_button, [] { open_overlay(wifi_overlay); });
+    hint("On Wi-Fi, I set my clock from the internet");
+  }
   lv_obj_t* calibrate = button(s_list, "Calibrate motion", colors::accent, 220, 44);
   on_click(calibrate, start_calibration);
   hint("Lay me flat, screen up, then tap");
@@ -233,6 +244,13 @@ static void refresh() {
   set_switch(s_sound_switch, s.settings.sound);
   set_text(s_brightness.value, "%d / %d", s.settings.brightness, balance::kBrightnessLevels);
   set_text(s_focus.value, "%d min", s.settings.focus_minutes);
+  if (s_wifi_button) {
+    hal::WifiStatus wifi = hw().wifi_status();
+    if (wifi.connected)
+      set_text(button_label(s_wifi_button), "%s", wifi.ssid.c_str());
+    else
+      set_text(button_label(s_wifi_button), wifi.connecting ? "Connecting..." : "Set up");
+  }
   for (int g = 0; g < pet::KSoundGroupCount; g++) {
     int v = s.settings.volume[g];
     if (v == 0)

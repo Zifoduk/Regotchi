@@ -32,16 +32,21 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # ---- LVGL: keep in step with config/lv_conf.h (the simulator's settings)
 CONFIG_LV_COLOR_DEPTH_16=y
-CONFIG_LV_USE_CLIB_MALLOC=y
+# LVGL's memory goes in PSRAM (main/board_lvgl_memory.cpp); internal RAM is kept for the display and Wi-Fi
+CONFIG_LV_USE_CUSTOM_MALLOC=y
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
 CONFIG_LV_OS_FREERTOS=y
 CONFIG_LV_DEF_REFR_PERIOD=16
 CONFIG_LV_DPI_DEF=200
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
-CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=y
+# LVGL's drawing code stays in flash: in internal RAM it took 85 KB, which the display (a ~46 KB
+# block per frame) and Wi-Fi need more. Turning this on again makes the screen fail while Wi-Fi connects.
+# CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM is not set
 CONFIG_LV_OBJ_STYLE_CACHE=y
 CONFIG_LV_CACHE_DEF_SIZE=262144
+# Indexed sprites: decode once into the cache (see config/lv_conf.h)
+CONFIG_LV_BIN_DECODER_RAM_LOAD=y
 CONFIG_LV_USE_LOG=y
 CONFIG_LV_LOG_LEVEL_WARN=y
 CONFIG_LV_LOG_PRINTF=y
@@ -55,5 +60,17 @@ CONFIG_LV_FONT_MONTSERRAT_48=y
 CONFIG_LV_FONT_DEFAULT_MONTSERRAT_16=y
 CONFIG_LV_USE_THEME_DEFAULT=y
 CONFIG_LV_THEME_DEFAULT_DARK=y
-# ---- Wi-Fi: put its buffers in PSRAM where possible, so the display keeps its internal RAM
+# ---- Wi-Fi (only used to fetch the time): keep it out of internal RAM, which the display needs
+# for its ~46 KB copy of each frame. Without this the screen stays black once Wi-Fi starts.
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# Wi-Fi code runs from flash, not internal RAM (slower, which doesn't matter for a time sync)
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+# Fewer receive buffers (they must be in internal RAM), and no packet aggregation
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=2
+# Fewer send buffers: each holds ~1.6 KB of internal RAM all the time. (Dynamic ones aren't
+# allowed while Wi-Fi prefers PSRAM, and preferring PSRAM saves far more.)
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_MGMT_SBUF_NUM=8
+CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
+CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n

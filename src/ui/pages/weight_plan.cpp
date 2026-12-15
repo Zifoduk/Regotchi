@@ -138,6 +138,7 @@ const Page weight_plan_page = {
     .name = "Weight plan",
     .create = create,
     .refresh = refresh,
+    .background = "view_1",
 };
 
 }  // namespace ui

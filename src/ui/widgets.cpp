@@ -7,7 +7,7 @@
 #include <cstring>
 
 #include "game/time_util.hpp"
-#include "sprites.h"  // generated from assets/sprites/ by tools/png2c.py
+#include "sprites.h" // generated from assets/sprites/ by tools/png2c.py
 #include "ui/page.hpp"
 
 namespace ui {
@@ -32,13 +32,15 @@ lv_obj_t* button(lv_obj_t* parent, const char* text, lv_color_t color, int width
   lv_obj_set_style_radius(b, height / 2, 0);
   lv_obj_set_style_shadow_width(b, 0, 0);
   lv_obj_set_style_pad_all(b, 0, 0);
-  lv_obj_set_style_bg_color(b, color, LV_STATE_PRESSED);  // lights up while pressed
+  lv_obj_set_style_bg_color(b, color, LV_STATE_PRESSED); // lights up while pressed
   lv_obj_t* l = label(b, &lv_font_montserrat_16, colors::text, text);
   lv_obj_center(l);
   return b;
 }
 
-lv_obj_t* button_label(lv_obj_t* button) { return lv_obj_get_child(button, 0); }
+lv_obj_t* button_label(lv_obj_t* button) {
+  return lv_obj_get_child(button, 0);
+}
 
 void button_fill(lv_obj_t* button, lv_color_t fill, lv_color_t text_color) {
   lv_obj_set_style_bg_color(button, fill, 0);
@@ -58,7 +60,7 @@ lv_obj_t* sprite(lv_obj_t* parent, const std::string& name, int scale) {
   lv_image_set_src(img, picture);
   lv_obj_set_size(img, picture->header.w * scale, picture->header.h * scale);
   lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH);
-  lv_image_set_antialias(img, false);  // keep the pixels square and sharp
+  lv_image_set_antialias(img, false); // keep the pixels square and sharp
   return img;
 }
 
@@ -68,7 +70,15 @@ void set_sprite(lv_obj_t* img, const std::string& name) {
     LV_LOG_WARN("missing sprite %s", name.c_str());
     return;
   }
-  if (lv_image_get_src(img) != picture) lv_image_set_src(img, picture);  // only redraw if it changed
+  if (lv_image_get_src(img) != picture) lv_image_set_src(img, picture); // only redraw if it changed
+}
+
+lv_obj_t* background(lv_obj_t* parent, const std::string& name) {
+  lv_obj_t* img = sprite(parent, name, 1);
+  lv_obj_set_size(img, kScreen, kScreen);
+  lv_obj_align(img, LV_ALIGN_CENTER, 0, 0);
+  lv_obj_move_background(img);
+  return img;
 }
 
 lv_obj_t* backdrop(lv_obj_t* parent, int diameter) {
@@ -89,19 +99,21 @@ lv_obj_t* ring(lv_obj_t* parent, int size, int width, int start_deg, int end_deg
   lv_arc_set_bg_angles(arc, start_deg, end_deg);
   lv_arc_set_range(arc, 0, 100);
   lv_arc_set_value(arc, 0);
-  lv_obj_remove_style(arc, nullptr, LV_PART_KNOB);  // no draggable knob: it only shows progress
+  lv_obj_remove_style(arc, nullptr, LV_PART_KNOB); // no draggable knob: it only shows progress
   lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_style_arc_width(arc, width, LV_PART_MAIN);
   lv_obj_set_style_arc_width(arc, width, LV_PART_INDICATOR);
   lv_obj_set_style_arc_color(arc, color, LV_PART_INDICATOR);
   lv_obj_set_style_arc_color(arc, color, LV_PART_MAIN);
-  lv_obj_set_style_arc_opa(arc, LV_OPA_20, LV_PART_MAIN);  // the empty part is faint
+  lv_obj_set_style_arc_opa(arc, LV_OPA_20, LV_PART_MAIN); // the empty part is faint
   lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
   lv_obj_set_style_arc_rounded(arc, true, LV_PART_MAIN);
   return arc;
 }
 
-lv_obj_t* page_ring(lv_obj_t* parent, lv_color_t color) { return ring(parent, kScreen - 16, 12, 115, 425, color); }
+lv_obj_t* page_ring(lv_obj_t* parent, lv_color_t color) {
+  return ring(parent, kScreen - 16, 12, 115, 425, color);
+}
 
 lv_obj_t* bar(lv_obj_t* parent, int width, int height, lv_color_t color) {
   lv_obj_t* b = lv_bar_create(parent);
@@ -128,24 +140,28 @@ lv_obj_t* make_switch(lv_obj_t* parent) {
 
 void set_switch(lv_obj_t* sw, bool on) {
   if (on == lv_obj_has_state(sw, LV_STATE_CHECKED)) return;
-  if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
-  else lv_obj_remove_state(sw, LV_STATE_CHECKED);
+  if (on)
+    lv_obj_add_state(sw, LV_STATE_CHECKED);
+  else
+    lv_obj_remove_state(sw, LV_STATE_CHECKED);
 }
 
 lv_obj_t* container(lv_obj_t* parent) {
   lv_obj_t* box = lv_obj_create(parent);
-  lv_obj_remove_style_all(box);  // no background, border or padding
+  lv_obj_remove_style_all(box); // no background, border or padding
   lv_obj_set_size(box, kScreen, kScreen);
   lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_remove_flag(box, LV_OBJ_FLAG_CLICKABLE);  // let touches through to what's behind
+  lv_obj_remove_flag(box, LV_OBJ_FLAG_CLICKABLE); // let touches through to what's behind
   return box;
 }
 
 void show(lv_obj_t* widget, bool visible) {
   bool hidden = lv_obj_has_flag(widget, LV_OBJ_FLAG_HIDDEN);
   if (visible == !hidden) return;
-  if (visible) lv_obj_remove_flag(widget, LV_OBJ_FLAG_HIDDEN);
-  else lv_obj_add_flag(widget, LV_OBJ_FLAG_HIDDEN);
+  if (visible)
+    lv_obj_remove_flag(widget, LV_OBJ_FLAG_HIDDEN);
+  else
+    lv_obj_add_flag(widget, LV_OBJ_FLAG_HIDDEN);
 }
 
 void set_text(lv_obj_t* l, const char* fmt, ...) {
@@ -154,10 +170,12 @@ void set_text(lv_obj_t* l, const char* fmt, ...) {
   va_start(args, fmt);
   std::vsnprintf(text, sizeof text, fmt, args);
   va_end(args);
-  if (std::strcmp(lv_label_get_text(l), text) != 0) lv_label_set_text(l, text);  // avoid needless redraws
+  if (std::strcmp(lv_label_get_text(l), text) != 0) lv_label_set_text(l, text); // avoid needless redraws
 }
 
-void set_text_color(lv_obj_t* l, lv_color_t color) { lv_obj_set_style_text_color(l, color, 0); }
+void set_text_color(lv_obj_t* l, lv_color_t color) {
+  lv_obj_set_style_text_color(l, color, 0);
+}
 
 // ============================================================ Reacting to touches
 //
@@ -171,7 +189,9 @@ static void run_action(lv_event_t* e) {
   update();
 }
 
-static void delete_action(lv_event_t* e) { delete (Action*)lv_event_get_user_data(e); }
+static void delete_action(lv_event_t* e) {
+  delete (Action*)lv_event_get_user_data(e);
+}
 
 void on_lv_event(lv_obj_t* widget, lv_event_code_t event, Action action) {
   Action* kept = new Action(std::move(action));
@@ -179,7 +199,9 @@ void on_lv_event(lv_obj_t* widget, lv_event_code_t event, Action action) {
   lv_obj_add_event_cb(widget, delete_action, LV_EVENT_DELETE, kept);
 }
 
-void on_click(lv_obj_t* widget, Action action) { on_lv_event(widget, LV_EVENT_CLICKED, std::move(action)); }
+void on_click(lv_obj_t* widget, Action action) {
+  on_lv_event(widget, LV_EVENT_CLICKED, std::move(action));
+}
 
 void on_click_and_repeat(lv_obj_t* widget, Action action) {
   on_lv_event(widget, LV_EVENT_CLICKED, action);
@@ -207,10 +229,10 @@ static void stroke_event(lv_event_t* e) {
   Stroke* stroke = (Stroke*)lv_event_get_user_data(e);
   lv_event_code_t code = lv_event_get_code(e);
   if (code == LV_EVENT_PRESSED) {
-    stroke->moved = 0;  // finger down: start counting
+    stroke->moved = 0; // finger down: start counting
   } else if (code == LV_EVENT_PRESSING) {
     lv_point_t step;
-    lv_indev_get_vect(lv_indev_active(), &step);  // how far the finger moved since last time
+    lv_indev_get_vect(lv_indev_active(), &step); // how far the finger moved since last time
     stroke->moved += std::abs(step.x) + std::abs(step.y);
     if (stroke->moved > stroke->distance_needed) {
       stroke->moved = 0;
@@ -241,7 +263,7 @@ std::string format(const char* fmt, ...) {
 }
 
 std::string clock_text(int minute) {
-  minute = ((minute % 1440) + 1440) % 1440;  // 1440 minutes in a day: 25:00 -> 01:00
+  minute = ((minute % 1440) + 1440) % 1440; // 1440 minutes in a day: 25:00 -> 01:00
   return format("%02d:%02d", minute / 60, minute % 60);
 }
 
@@ -253,6 +275,8 @@ std::string date_text(int game_day) {
   return format("%d %s", day, kMonths[(month - 1) % 12]);
 }
 
-std::string cat_sprite(const char* mood, int body_stage) { return format("cat_%s_s%d", mood, body_stage); }
+std::string cat_sprite(const char* mood, int body_stage) {
+  return format("cat_%s_s%d", mood, body_stage);
+}
 
-}  // namespace ui
+} // namespace ui

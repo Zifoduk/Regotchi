@@ -82,6 +82,7 @@ const Page weigh_in_page = {
     .name = "Weigh-in",
     .create = create,
     .refresh = refresh,
+    .background = "view_1",
 };
 
 }  // namespace ui

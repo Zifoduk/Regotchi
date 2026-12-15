@@ -30,6 +30,7 @@ const std::vector<PagePlace> kPageLayout = {
 const std::vector<const Overlay*> kOverlays = {
     &progress_overlay,
     &new_task_overlay,
+    &wifi_overlay,
     &alarm_ringing_overlay,
 };
 

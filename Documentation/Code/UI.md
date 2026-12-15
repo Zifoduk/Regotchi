@@ -13,7 +13,8 @@ that covers the pages until it's closed.
   row 0 (swipe ←→):  Weigh-in  Activity   Tasks   HOME   Alarm   Settings
   row 1 (swipe ↑):   Plan
 
-  Overlays: Progress (from Home's status line), New task (from Tasks), Alarm ringing (by itself)
+  Overlays: Progress (from Home's status line), New task (from Tasks), Wi-Fi (from Settings),
+            Alarm ringing (by itself)
 ```
 
 The layout lives in [page_list.cpp](../../src/ui/page_list.cpp). Each page is one file in

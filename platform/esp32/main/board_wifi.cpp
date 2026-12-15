@@ -2,12 +2,11 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <mutex>
 #include <sstream>
-#include <vector>
 
 #include "esp_event.h"
 #include "esp_log.h"
@@ -29,14 +28,16 @@ const char* const kNvsKey = "networks";
 // UK: GMT, and BST from the last Sunday in March 01:00 to the last Sunday in October 02:00.
 const char* const kTimezone = "GMT0BST,M3.5.0/1,M10.5.0";
 const char* const kTimeServer = "pool.ntp.org";
-constexpr int kMaxNetworks = 5;
+constexpr size_t kMaxNetworks = 5;       // remembered
+constexpr size_t kMaxFound = 12;         // shown after a scan
 constexpr int kConnectTimeoutMs = 15000; // per network
 constexpr int kRetryMs = 60000;          // between rounds when nothing connected
 
-// Set by the event handler, waited on by the Wi-Fi task.
+// Set by the event handler and the main loop, waited on by the Wi-Fi task.
 constexpr EventBits_t kConnected = 1 << 0;    // got an IP address
 constexpr EventBits_t kDisconnected = 1 << 1; // the network dropped, or an attempt failed
-constexpr EventBits_t kListChanged = 1 << 2;  // a network was added: try again now
+constexpr EventBits_t kStartOver = 1 << 2;    // the networks changed: try again from the newest
+constexpr EventBits_t kScanWanted = 1 << 3;   // the Wi-Fi screen wants a list of networks
 
 struct Network {
   std::string ssid;
@@ -44,7 +45,15 @@ struct Network {
 };
 
 EventGroupHandle_t s_events = nullptr;
+bool s_started = false; // Wi-Fi came up (if not, the RTC keeps the time on its own)
 std::atomic<bool> s_time_synced{false};
+std::atomic<bool> s_scanning{false};
+
+// Shared between the Wi-Fi task and the main loop: only touch them with s_mutex locked.
+std::mutex s_mutex;
+std::vector<Network> s_networks; // remembered, newest first; a copy of what is in NVS
+std::vector<hal::WifiNetwork> s_found;
+std::string s_ssid; // the network connected to or being tried, "" if none
 
 // Saved as text, one network per line: the name, a tab, then the password.
 std::vector<Network> load_networks() {
@@ -69,14 +78,23 @@ std::vector<Network> load_networks() {
   return networks;
 }
 
-bool save_networks(const std::vector<Network>& networks) {
+void save_networks(const std::vector<Network>& networks) {
   std::string text;
   for (const Network& network : networks) text += network.ssid + "\t" + network.password + "\n";
   nvs_handle_t handle;
-  if (nvs_open(kNvsNamespace, NVS_READWRITE, &handle) != ESP_OK) return false;
-  bool ok = nvs_set_str(handle, kNvsKey, text.c_str()) == ESP_OK && nvs_commit(handle) == ESP_OK;
+  if (nvs_open(kNvsNamespace, NVS_READWRITE, &handle) != ESP_OK) return;
+  if (nvs_set_str(handle, kNvsKey, text.c_str()) != ESP_OK || nvs_commit(handle) != ESP_OK)
+    ESP_LOGE(TAG, "couldn't save the networks");
   nvs_close(handle);
-  return ok;
+}
+
+void set_ssid(const std::string& ssid) {
+  std::lock_guard<std::mutex> lock(s_mutex);
+  s_ssid = ssid;
+}
+
+bool has_bits(EventBits_t bits) {
+  return (xEventGroupGetBits(s_events) & bits) != 0;
 }
 
 // Runs on ESP-IDF's event task: only flip bits here, the Wi-Fi task does the work.
@@ -106,6 +124,7 @@ bool try_connect(const Network& network) {
   xEventGroupClearBits(s_events, kConnected | kDisconnected);
   esp_wifi_set_config(WIFI_IF_STA, &config);
   ESP_LOGI(TAG, "trying %s", network.ssid.c_str());
+  set_ssid(network.ssid);
   esp_wifi_connect();
 
   EventBits_t bits =
@@ -115,25 +134,96 @@ bool try_connect(const Network& network) {
     esp_wifi_disconnect();
     xEventGroupWaitBits(s_events, kDisconnected, pdFALSE, pdFALSE, pdMS_TO_TICKS(2000));
   }
+  set_ssid("");
   return false;
 }
 
-// Tries each remembered network in turn (newest first). When one connects, waits until it drops.
-void wifi_task(void*) {
-  for (;;) {
-    for (const Network& network : load_networks()) {
-      if (!try_connect(network)) continue;
-      xEventGroupWaitBits(s_events, kDisconnected, pdFALSE, pdFALSE, portMAX_DELAY);
-      ESP_LOGI(TAG, "lost %s", network.ssid.c_str());
-      break;
-    }
-    // Wait a while before the next round, or less if a network is added in the meantime.
-    xEventGroupWaitBits(s_events, kListChanged, pdTRUE, pdFALSE, pdMS_TO_TICKS(kRetryMs));
+// Tries each remembered network in turn, newest first, until one connects.
+void connect_to_remembered() {
+  std::vector<Network> networks;
+  {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    networks = s_networks;
+  }
+  for (const Network& network : networks) {
+    if (has_bits(kScanWanted | kStartOver)) return; // someone is waiting on the Wi-Fi screen: see to them first
+    if (try_connect(network)) return;
   }
 }
 
-bool same_ssid(const Network& network, const std::string& ssid) {
-  return network.ssid == ssid;
+void disconnect() {
+  esp_wifi_disconnect();
+  xEventGroupWaitBits(s_events, kDisconnected, pdFALSE, pdFALSE, pdMS_TO_TICKS(2000));
+  set_ssid("");
+}
+
+int bars_of(int rssi) {
+  if (rssi >= -55) return 4;
+  if (rssi >= -67) return 3;
+  if (rssi >= -78) return 2;
+  return 1;
+}
+
+// Looks for networks (takes a few seconds). Works whether connected or not.
+void scan() {
+  xEventGroupClearBits(s_events, kScanWanted);
+  std::vector<hal::WifiNetwork> found;
+  if (esp_wifi_scan_start(nullptr, true) == ESP_OK) {
+    uint16_t count = 0;
+    esp_wifi_scan_get_ap_num(&count);
+    std::vector<wifi_ap_record_t> records(count);
+    if (count > 0) esp_wifi_scan_get_ap_records(&count, records.data());
+    records.resize(count);
+    std::sort(records.begin(), records.end(),
+              [](const wifi_ap_record_t& a, const wifi_ap_record_t& b) { return a.rssi > b.rssi; });
+    for (const wifi_ap_record_t& record : records) {
+      std::string ssid((const char*)record.ssid);
+      // Skip hidden networks, and the weaker access points of a network already listed.
+      bool listed = std::any_of(found.begin(), found.end(), [&](const hal::WifiNetwork& n) { return n.ssid == ssid; });
+      if (ssid.empty() || listed) continue;
+      found.push_back({ssid, bars_of(record.rssi), record.authmode != WIFI_AUTH_OPEN});
+      if (found.size() == kMaxFound) break;
+    }
+  }
+  esp_wifi_clear_ap_list(); // free the driver's copy of the results
+  {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_found = found;
+  }
+  s_scanning = false;
+}
+
+// Connects to the remembered networks and keeps connected. Also runs the scans, so that a
+// scan never collides with a connection attempt (the Wi-Fi driver can't do both at once).
+void wifi_task(void*) {
+  for (;;) {
+    if (!has_bits(kConnected)) connect_to_remembered();
+    bool connected = has_bits(kConnected);
+    EventBits_t wake = kScanWanted | kStartOver | (connected ? kDisconnected : 0);
+    EventBits_t bits =
+        xEventGroupWaitBits(s_events, wake, pdFALSE, pdFALSE, connected ? portMAX_DELAY : pdMS_TO_TICKS(kRetryMs));
+    if (connected && (bits & kDisconnected)) {
+      ESP_LOGI(TAG, "lost the network");
+      set_ssid("");
+    }
+    if (bits & kScanWanted) scan();
+    if (bits & kStartOver) {
+      xEventGroupClearBits(s_events, kStartOver);
+      if (has_bits(kConnected)) disconnect();
+    }
+  }
+}
+
+void start_over() {
+  xEventGroupSetBits(s_events, kStartOver);
+}
+
+void remember(const std::string& ssid, const std::string& password) {
+  std::lock_guard<std::mutex> lock(s_mutex);
+  std::erase_if(s_networks, [&](const Network& network) { return network.ssid == ssid; });
+  s_networks.insert(s_networks.begin(), {ssid, password}); // newest is tried first
+  if (s_networks.size() > kMaxNetworks) s_networks.resize(kMaxNetworks);
+  save_networks(s_networks);
 }
 
 } // namespace
@@ -141,8 +231,9 @@ bool same_ssid(const Network& network, const std::string& ssid) {
 void wifi_start() {
   setenv("TZ", kTimezone, 1);
   tzset();
-
+  s_networks = load_networks();
   s_events = xEventGroupCreate();
+
   esp_netif_init();
   esp_event_loop_create_default();
   esp_netif_create_default_wifi_sta();
@@ -164,30 +255,68 @@ void wifi_start() {
   sntp.sync_cb = on_time_synced;
   esp_netif_sntp_init(&sntp); // waits for a connection by itself, then syncs about once an hour
 
+  s_started = true;
   xTaskCreate(wifi_task, "wifi", 4096, nullptr, 2, nullptr);
 }
 
-bool wifi_add(const std::string& ssid, const std::string& password) {
-  if (ssid.empty() || ssid.size() > 32 || password.size() < 8 || password.size() > 63) return false;
-  std::vector<Network> networks = load_networks();
-  std::erase_if(networks, [&](const Network& network) { return same_ssid(network, ssid); });
-  networks.insert(networks.begin(), {ssid, password}); // newest is tried first
-  if ((int)networks.size() > kMaxNetworks) networks.resize(kMaxNetworks);
-  if (!save_networks(networks)) return false;
-  if (s_events) xEventGroupSetBits(s_events, kListChanged);
-  return true;
+hal::WifiStatus wifi_status() {
+  hal::WifiStatus status;
+  if (!s_started) return status;
+  std::lock_guard<std::mutex> lock(s_mutex);
+  status.ssid = s_ssid;
+  status.connected = has_bits(kConnected) && !s_ssid.empty();
+  status.connecting = !status.connected && !s_ssid.empty();
+  return status;
 }
 
-bool wifi_forget(const std::string& ssid) {
-  std::vector<Network> networks = load_networks();
-  if (std::erase_if(networks, [&](const Network& network) { return same_ssid(network, ssid); }) == 0) return false;
-  return save_networks(networks);
+void wifi_scan() {
+  if (!s_started || s_scanning) return;
+  s_scanning = true;
+  xEventGroupSetBits(s_events, kScanWanted);
 }
 
-void wifi_print() {
-  bool connected = s_events && (xEventGroupGetBits(s_events) & kConnected);
-  std::printf("[wifi] %s\n", connected ? "connected" : "not connected");
-  for (const Network& network : load_networks()) std::printf("[wifi]   %s\n", network.ssid.c_str());
+bool wifi_scanning() {
+  return s_scanning;
+}
+
+std::vector<hal::WifiNetwork> wifi_networks() {
+  std::lock_guard<std::mutex> lock(s_mutex);
+  return s_found;
+}
+
+std::vector<std::string> wifi_remembered() {
+  std::lock_guard<std::mutex> lock(s_mutex);
+  std::vector<std::string> names;
+  for (const Network& network : s_networks) names.push_back(network.ssid);
+  return names;
+}
+
+void wifi_join(const std::string& ssid, const std::string& password) {
+  if (!s_started || ssid.empty() || ssid.size() > 32 || !hal::wifi_password_ok(password)) return;
+  remember(ssid, password);
+  start_over();
+}
+
+void wifi_connect(const std::string& ssid) {
+  std::string password;
+  {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    auto it = std::find_if(s_networks.begin(), s_networks.end(), [&](const Network& n) { return n.ssid == ssid; });
+    if (it == s_networks.end()) return;
+    password = it->password;
+  }
+  wifi_join(ssid, password); // moves it to the front, so it's tried first
+}
+
+void wifi_forget(const std::string& ssid) {
+  bool current;
+  {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    std::erase_if(s_networks, [&](const Network& network) { return network.ssid == ssid; });
+    save_networks(s_networks);
+    current = s_ssid == ssid;
+  }
+  if (current && s_started) start_over(); // drop it and try the others
 }
 
 bool wifi_take_time(pet::Time& out) {

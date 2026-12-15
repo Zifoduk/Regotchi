@@ -32,5 +32,8 @@
 
 /* Cache decoded/transformed images a little to keep scaled sprites cheap. */
 #define LV_CACHE_DEF_SIZE (256 * 1024)
+// Sprites are indexed (tools/png2c.py): decode each one to full colour once and keep it in the
+// cache above. Without this LVGL decodes them in strips while drawing, which breaks scaled sprites.
+#define LV_BIN_DECODER_RAM_LOAD 1
 
 #endif

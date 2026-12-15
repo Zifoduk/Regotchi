@@ -2,7 +2,7 @@
 //
 // The board package (waveshare/esp32_s3_touch_amoled_1_75) brings up the CO5300 panel,
 // the CST9217 touch and an LVGL task. This file adds the hal::Platform (clock, brightness,
-// sound, saves), the IMU gestures and a small USB serial console for testing:
+// sound, saves, Wi-Fi), the IMU gestures and a small USB serial console for testing:
 //
 //   time 2026-12-14 18:30[:05]   set the clock (tools/esp32.sh does this after flashing)
 //   shake | tap | facedown | pickup   fake a gesture
@@ -10,9 +10,6 @@
 //   imu                               stream accelerometer readings (send again to stop)
 //   calibrate                         lay it flat, screen up, keep still, then send (also in Settings)
 //   vol 0..100                        speaker volume
-//   wifi                              list remembered networks and whether we're connected
-//   wifi add NAME PASSWORD            remember a network (the clock then sets itself)
-//   wifi forget NAME                  forget a network
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -52,6 +49,16 @@ class BoardPlatform : public hal::Platform {
   }
 
   hal::Calibration calibrate_motion() override { return board::imu_calibrate(); }
+
+  bool has_wifi() override { return true; }
+  hal::WifiStatus wifi_status() override { return board::wifi_status(); }
+  void wifi_scan() override { board::wifi_scan(); }
+  bool wifi_scanning() override { return board::wifi_scanning(); }
+  std::vector<hal::WifiNetwork> wifi_networks() override { return board::wifi_networks(); }
+  std::vector<std::string> wifi_remembered() override { return board::wifi_remembered(); }
+  void wifi_join(const std::string& ssid, const std::string& password) override { board::wifi_join(ssid, password); }
+  void wifi_connect(const std::string& ssid) override { board::wifi_connect(ssid); }
+  void wifi_forget(const std::string& ssid) override { board::wifi_forget(ssid); }
 
   void tone(int freq_hz, int ms, int volume) override { board::audio_tone(freq_hz, ms, volume); }
   void play_clip(const int16_t* samples, size_t count, bool loop, int volume) override {
@@ -126,7 +133,7 @@ void handle_motion() {  // main loop, LVGL locked
 
 // ------------------------------------------------------------------ USB console
 
-struct Command { char text[128]; };  // room for `wifi add`, a 32-character name and a 63-character password
+struct Command { char text[64]; };
 QueueHandle_t g_command_queue;
 
 void console_task(void*) {
@@ -160,7 +167,7 @@ void console_start() {
 void print_help() {
   std::printf(
       "commands: time YYYY-MM-DD HH:MM[:SS] | shake | tap | facedown | pickup | task | print | reset | imu | calibrate | "
-      "vol N | mem | wifi | wifi add NAME PASSWORD | wifi forget NAME\n");
+      "vol N | mem\n");
 }
 
 void run_command(const char* s) {  // main loop, LVGL locked
@@ -189,19 +196,12 @@ void run_command(const char* s) {  // main loop, LVGL locked
   } else if (std::sscanf(s, "vol %d", &v) == 1) {
     board::audio_set_volume(v);
   } else if (!std::strcmp(s, "mem")) {
-    std::printf("[mem] internal free %u (min %u), psram free %u\n",
+    // The display needs a free block of ~46 KB (DMA-capable internal RAM) for every frame it sends.
+    std::printf("[mem] internal free %u (min %u, largest block %u), psram free %u\n",
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-  } else if (!std::strncmp(s, "wifi add ", 9)) {
-    // The password is the last word, so network names may contain spaces.
-    const char* last_space = std::strrchr(s + 9, ' ');
-    bool ok = last_space && board::wifi_add(std::string(s + 9, last_space), last_space + 1);
-    std::printf("[wifi] %s\n", ok ? "saved, connecting" : "usage: wifi add <network name> <password (8-63 long)>");
-  } else if (!std::strncmp(s, "wifi forget ", 12)) {
-    std::printf("[wifi] %s\n", board::wifi_forget(s + 12) ? "forgotten" : "not a remembered network");
-  } else if (!std::strcmp(s, "wifi")) {
-    board::wifi_print();
   } else {
     print_help();
   }

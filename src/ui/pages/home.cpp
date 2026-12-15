@@ -392,6 +392,7 @@ const Page home_page = {
     .create = create,
     .refresh = refresh,
     .on_event = on_event,
+    .background = "view_4",
 };
 
 }  // namespace ui

@@ -10,13 +10,13 @@ namespace ui {
 static const int kTypeButtons = 4;
 
 // ============================================================ Widgets
-static lv_obj_t* s_ring;  // today's minutes against the goal
+static lv_obj_t* s_ring; // today's minutes against the goal
 
-static lv_obj_t* s_idle;  // the idle view
+static lv_obj_t* s_idle; // the idle view
 static lv_obj_t* s_today;
 static lv_obj_t* s_type_buttons[kTypeButtons];
 
-static lv_obj_t* s_live;  // the live view
+static lv_obj_t* s_live; // the live view
 static lv_obj_t* s_type;
 static lv_obj_t* s_clock;
 static lv_obj_t* s_live_today;
@@ -25,7 +25,7 @@ static lv_obj_t* s_pause;
 static lv_obj_t* s_discard;
 
 // ============================================================ Page state
-static int s_chosen_type = -1;  // -1 = not chosen: use the last type you did
+static int s_chosen_type = -1; // -1 = not chosen: use the last type you did
 
 static void create_idle_view(lv_obj_t* tile) {
   s_idle = container(tile);
@@ -34,8 +34,8 @@ static void create_idle_view(lv_obj_t* tile) {
 
   for (int i = 0; i < kTypeButtons && i < pet::kActivityTypeCount; i++) {
     s_type_buttons[i] = button(s_idle, pet::kActivityTypes[i], colors::activity, 136, 50);
-    int x = (i % 2) ? 72 : -72;  // two columns
-    int y = -58 + (i / 2) * 60;  // two rows
+    int x = (i % 2) ? 72 : -72; // two columns
+    int y = -58 + (i / 2) * 60; // two rows
     lv_obj_align(s_type_buttons[i], LV_ALIGN_CENTER, x, y);
     on_click(s_type_buttons[i], [i] {
       s_chosen_type = i;
@@ -70,8 +70,10 @@ static void create_live_view(lv_obj_t* tile) {
   s_pause = button(s_live, "", colors::activity, 128, 54);
   lv_obj_align(s_pause, LV_ALIGN_CENTER, -70, 104);
   on_click(s_pause, [] {
-    if (game().activity_running()) game().activity_pause(now());
-    else game().activity_resume(now());
+    if (game().activity_running())
+      game().activity_pause(now());
+    else
+      game().activity_resume(now());
   });
 
   lv_obj_t* finish = button(s_live, LV_SYMBOL_OK " Finish", colors::vitamins, 128, 54);
@@ -118,26 +120,31 @@ static void refresh() {
 
   bool running = session.paused_at == 0;
   const char* type = pet::kActivityTypes[session.type];
-  if (running) set_text(s_type, "%s", type);
-  else set_text(s_type, "%s  -  PAUSED", type);
+  if (running)
+    set_text(s_type, "%s", type);
+  else
+    set_text(s_type, "%s  -  PAUSED", type);
   set_text_color(s_type, running ? colors::activity : colors::gold);
 
   int seconds = g.activity_elapsed(t);
-  if (seconds >= 3600) set_text(s_clock, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
-  else set_text(s_clock, "%02d:%02d", seconds / 60, seconds % 60);
+  if (seconds >= 3600)
+    set_text(s_clock, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
+  else
+    set_text(s_clock, "%02d:%02d", seconds / 60, seconds % 60);
   set_text_color(s_clock, running ? colors::text : colors::dim);
 
   set_text(s_live_today, "Today %d / %d min", today, g.state.activity_goal);
   set_sprite(s_cat, cat_sprite(running ? "active" : "idle", g.state.shown_stage));
   set_text(button_label(s_pause), running ? LV_SYMBOL_PAUSE " Pause" : LV_SYMBOL_PLAY " Resume");
   button_fill(s_pause, running ? colors::panel : colors::activity, running ? colors::text : colors::ink);
-  show(s_discard, !running);  // only discard a paused session
+  show(s_discard, !running); // only discard a paused session
 }
 
 const Page activity_page = {
     .name = "Activity",
     .create = create,
     .refresh = refresh,
+    .background = "view_2",
 };
 
-}  // namespace ui
+} // namespace ui

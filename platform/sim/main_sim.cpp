@@ -58,6 +58,14 @@ const char* const kCannedSpeech[] = {
     "Water the plants tonight", "Reply to emails at 3 pm",
 };
 
+// Pretend Wi-Fi, so the Wi-Fi screen can be tried: a scan takes a moment and finds a few
+// made-up networks, and any password connects. Remembered networks last until the simulator closes.
+constexpr uint32_t kSimScanMs = 1500;
+uint32_t g_wifi_scan_until = 0;
+bool g_wifi_scanned = false;
+std::vector<std::string> g_wifi_remembered;
+std::string g_wifi_ssid;  // the network "connected" to
+
 class SimPlatform : public hal::Platform {
  public:
   pet::Time local_time() override { return (pet::Time)g_game_time; }
@@ -82,6 +90,30 @@ class SimPlatform : public hal::Platform {
     if (g_audio) SDL_LockAudioDevice(g_audio);
     f();
     if (g_audio) SDL_UnlockAudioDevice(g_audio);
+  }
+
+  bool has_wifi() override { return true; }
+  hal::WifiStatus wifi_status() override { return {.connected = !g_wifi_ssid.empty(), .ssid = g_wifi_ssid}; }
+  void wifi_scan() override {
+    g_wifi_scan_until = g_ms + kSimScanMs;
+    g_wifi_scanned = true;
+  }
+  bool wifi_scanning() override { return g_ms < g_wifi_scan_until; }
+  std::vector<hal::WifiNetwork> wifi_networks() override {
+    if (!g_wifi_scanned || wifi_scanning()) return {};
+    return {{"Home WiFi", 4, true}, {"Neighbours 5G", 2, true}, {"Cafe Guest", 1, false}};
+  }
+  std::vector<std::string> wifi_remembered() override { return g_wifi_remembered; }
+  void wifi_join(const std::string& ssid, const std::string& password) override {
+    std::printf("[sim] joining %s (password %zu characters)\n", ssid.c_str(), password.size());
+    std::erase(g_wifi_remembered, ssid);
+    g_wifi_remembered.insert(g_wifi_remembered.begin(), ssid);
+    g_wifi_ssid = ssid;
+  }
+  void wifi_connect(const std::string& ssid) override { g_wifi_ssid = ssid; }
+  void wifi_forget(const std::string& ssid) override {
+    std::erase(g_wifi_remembered, ssid);
+    if (g_wifi_ssid == ssid) g_wifi_ssid.clear();
   }
 
   void speech_begin() override { std::printf("[sim] listening...\n"); }

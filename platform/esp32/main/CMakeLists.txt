@@ -25,13 +25,16 @@ idf_component_register(
     board_audio.cpp
     board_imu.cpp
     board_wifi.cpp
+    board_lvgl_memory.cpp
     ${SHARED_SOURCES}
     ${GEN_DIR}/sprites.c
     ${GEN_DIR}/clips.c
   INCLUDE_DIRS . ${ROOT}/src ${GEN_DIR}
   REQUIRES waveshare__esp32_s3_touch_amoled_1_75 waveshare__qmi8658 lvgl__lvgl
            nvs_flash esp_timer esp_driver_i2c esp_driver_usb_serial_jtag
-           esp_wifi esp_netif esp_event)
+           esp_wifi esp_netif esp_event
+  # Link every file here, even ones nothing in main calls: LVGL calls board_lvgl_memory.cpp.
+  WHOLE_ARCHIVE)
 
 # Sprites: the same PNG -> C conversion as the desktop build (needs Pillow in ESP-IDF's Python).
 file(GLOB SPRITE_PNGS CONFIGURE_DEPENDS ${ROOT}/assets/sprites/art/*.png ${ROOT}/assets/sprites/placeholder/*.png)

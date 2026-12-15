@@ -15,18 +15,24 @@ namespace ui {
 
 static pet::Game* s_game = nullptr;
 static hal::Platform* s_hw = nullptr;
-static bool s_ready = false;  // every widget exists, so refreshing is safe
+static bool s_ready = false; // every widget exists, so refreshing is safe
 
-pet::Game& game() { return *s_game; }
-hal::Platform& hw() { return *s_hw; }
-pet::Time now() { return s_hw->local_time(); }
+pet::Game& game() {
+  return *s_game;
+}
+hal::Platform& hw() {
+  return *s_hw;
+}
+pet::Time now() {
+  return s_hw->local_time();
+}
 
 // ============================================================ Pages
 
 // LVGL's "tileview" holds the pages as tiles in a grid and handles the swiping.
 static lv_obj_t* s_tileview = nullptr;
-static std::vector<lv_obj_t*> s_tiles;  // one per kPageLayout entry, same order
-static std::vector<lv_obj_t*> s_dots;   // one per column
+static std::vector<lv_obj_t*> s_tiles; // one per kPageLayout entry, same order
+static std::vector<lv_obj_t*> s_dots;  // one per column
 
 static bool page_exists_at(int column, int row) {
   for (const PagePlace& place : kPageLayout)
@@ -61,20 +67,23 @@ static const PagePlace& place_of(const Page& page) {
   return kPageLayout[0];
 }
 
-static int home_column() { return place_of(home_page).column; }
+static int home_column() {
+  return place_of(home_page).column;
+}
 
 static void create_pages(lv_obj_t* screen) {
   s_tileview = lv_tileview_create(screen);
   lv_obj_set_size(s_tileview, kScreen, kScreen);
   lv_obj_set_style_bg_color(s_tileview, colors::background, 0);
   lv_obj_set_scrollbar_mode(s_tileview, LV_SCROLLBAR_MODE_OFF);
-  lv_obj_add_event_cb(s_tileview, [](lv_event_t*) { update(); }, LV_EVENT_VALUE_CHANGED, nullptr);  // page changed
+  lv_obj_add_event_cb(s_tileview, [](lv_event_t*) { update(); }, LV_EVENT_VALUE_CHANGED, nullptr); // page changed
 
   int columns = 0;
   for (const PagePlace& place : kPageLayout) {
-    lv_obj_t* tile = lv_tileview_add_tile(s_tileview, (uint8_t)place.column, (uint8_t)place.row,
-                                          swipe_directions(place));
+    lv_obj_t* tile =
+        lv_tileview_add_tile(s_tileview, (uint8_t)place.column, (uint8_t)place.row, swipe_directions(place));
     lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
+    if (place.page->background) background(tile, place.page->background);
     place.page->create(tile);
     s_tiles.push_back(tile);
     columns = std::max(columns, place.column + 1);
@@ -121,7 +130,7 @@ struct OpenState {
   lv_obj_t* layer = nullptr;
   uint32_t opened_at = 0;
 };
-static std::vector<OpenState> s_overlays;  // one per kOverlays entry, same order
+static std::vector<OpenState> s_overlays; // one per kOverlays entry, same order
 
 static OpenState& state_of(const Overlay& overlay) {
   for (size_t i = 0; i < kOverlays.size(); i++)
@@ -129,7 +138,9 @@ static OpenState& state_of(const Overlay& overlay) {
   return s_overlays[0];
 }
 
-static bool is_open(const OpenState& state) { return !lv_obj_has_flag(state.layer, LV_OBJ_FLAG_HIDDEN); }
+static bool is_open(const OpenState& state) {
+  return !lv_obj_has_flag(state.layer, LV_OBJ_FLAG_HIDDEN);
+}
 
 static void create_overlays() {
   for (const Overlay* overlay : kOverlays) {
@@ -139,7 +150,7 @@ static void create_overlays() {
     lv_obj_set_size(layer, kScreen, kScreen);
     lv_obj_set_style_bg_color(layer, colors::background, 0);
     lv_obj_set_style_bg_opa(layer, LV_OPA_COVER, 0);
-    lv_obj_add_flag(layer, LV_OBJ_FLAG_CLICKABLE);  // swallow touches meant for the page behind
+    lv_obj_add_flag(layer, LV_OBJ_FLAG_CLICKABLE); // swallow touches meant for the page behind
     lv_obj_remove_flag(layer, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(layer, LV_OBJ_FLAG_HIDDEN);
     s_overlays.push_back({layer, 0});
@@ -149,7 +160,7 @@ static void create_overlays() {
 
 void open_overlay(const Overlay& overlay) {
   for (const Overlay* other : kOverlays)
-    if (!other->show_when) close_overlay(*other);  // one at a time
+    if (!other->show_when) close_overlay(*other); // one at a time
   OpenState& state = state_of(overlay);
   state.opened_at = lv_tick_get();
   if (overlay.on_open) overlay.on_open();
@@ -228,13 +239,19 @@ void update() {
 void on_motion(hal::Motion motion) {
   pet::Time t = now();
   switch (motion) {
-    case hal::Motion::Shake: s_game->play(t); break;
-    case hal::Motion::DeskTap:
-      s_game->drink(t);
-      toast_undo("Tap! Glass of water logged", [] { game().undo_drink(now()); });
-      break;
-    case hal::Motion::FaceDown: s_game->focus_start(t); break;
-    case hal::Motion::PickUp: s_game->focus_abort(t); break;
+  case hal::Motion::Shake:
+    s_game->play(t);
+    break;
+  case hal::Motion::DeskTap:
+    s_game->drink(t);
+    toast_undo("Tap! Glass of water logged", [] { game().undo_drink(now()); });
+    break;
+  case hal::Motion::FaceDown:
+    s_game->focus_start(t);
+    break;
+  case hal::Motion::PickUp:
+    s_game->focus_abort(t);
+    break;
   }
   update();
 }
@@ -258,4 +275,4 @@ void init(pet::Game* game, hal::Platform* hw) {
   update();
 }
 
-}  // namespace ui
+} // namespace ui
