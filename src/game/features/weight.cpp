@@ -56,6 +56,11 @@ void Game::log_weight(float kg, Time now) {
   check_goals(now);
 }
 
+void Game::set_weigh_in_minute(int minute) {
+  state.weigh_in_minute = wrap_minute(minute);
+  needs_save = true;
+}
+
 void Game::set_weight_goal(float kg, Time now) {
   if (!sensible_kg(kg)) return;
   state.goal_kg = round_to_tenth(kg);
@@ -131,11 +136,12 @@ void Game::update_body_stage(Time now) {
   emit(EventType::StageChanged, state.shown_stage);
 }
 
-// Once a second: remind about an overdue weigh-in (once a day, in the morning).
+// Once a second: the daily weigh-in reminder at the chosen time, if you haven't weighed in yet today.
+// (A weigh-in is only *required* weekly: see weigh_in_due.)
 void Game::tick_weigh_in_reminder(Time now) {
+  if (quiet_hours(now)) return;
   DayLog& today = edit_day(day_of(now));
-  if (today.weigh_reminded || day_minute(now) < balance::kWeighInReminderMin) return;
-  if (!weight(now).weigh_in_due) return;
+  if (today.weigh_reminded || today.weighed || day_minute(now) < state.weigh_in_minute) return;
   today.weigh_reminded = true;
   emit(EventType::WeighInDue);
 }

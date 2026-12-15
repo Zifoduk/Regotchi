@@ -108,13 +108,19 @@ bool Game::is_night(Time now) const {
   return minute >= balance::kNightStartMin || minute < balance::kNightEndMin;
 }
 
-// Checked in this order: the first that matches wins.
+// Checked in this order: the first that matches wins. An ignored reminder shows its own sad face.
 Mood Game::mood(Time now) const {
   if (activity_running()) return Mood::Active;
   if (is_night(now) && !state.alarm.ringing) return Mood::Sleep;
+  Ignored left = ignored(now);
+  if (left.water) return Mood::Thirsty;
+  if (left.vitamin) return Mood::Unwell;
+  if (left.weigh_in) return Mood::Heavy;
+  if (left.activity) return Mood::Restless;
   Stats s = stats(now);
   int lowest = std::min({s.hydration, s.energy, s.health, s.mood});
   if (s.health < balance::kSickHealth) return Mood::Sick;
+  if (tasks_cleared(now)) return Mood::Happy; // every task done: happy for the rest of the day
   if (s.average() < balance::kSadAverage || lowest < balance::kSadMinimum) return Mood::Sad;
   if (s.average() >= balance::kHappyAverage) return Mood::Happy;
   return Mood::Idle;

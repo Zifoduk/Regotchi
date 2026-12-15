@@ -50,6 +50,7 @@ std::string Game::serialize() const {
   o << "adopted " << s.adopted_at << "\n";
   o << "last_day " << s.last_day << "\n";
   o << "goals " << s.water_goal << " " << s.activity_goal << "\n";
+  o << "reminders " << s.weigh_in_minute << " " << s.activity_minute << "\n";
   o << "progress " << s.xp << " " << s.level << " " << s.coins << " " << s.bond << "\n";
   const Streaks& k = s.streaks;
   o << "streaks " << k.water << " " << k.vitamins << " " << k.activity << " " << k.tasks << " " << k.overall << " "
@@ -79,13 +80,15 @@ std::string Game::serialize() const {
     << " " << s.last_activity_type << "\n";
   o << "settings " << s.settings.sound << " " << s.settings.brightness << " " << s.settings.focus_minutes << "\n";
   const int* vol = s.settings.volume;
-  o << "volume " << vol[kSoundAlarm] << " " << vol[kSoundTouch] << " " << vol[kSoundMisc] << "\n";
+  o << "volume " << vol[kSoundAlarm] << " " << vol[kSoundTouch] << " " << vol[kSoundMisc] << " " << vol[kSoundReminder]
+    << "\n";
   o << "boss " << s.boss.week << " " << s.boss.hp << " " << s.boss.max_hp << " " << s.boss.defeated << "\n";
   for (const auto& [d, l] : s.days) {
     o << "day " << d << " " << l.active_minutes << " " << l.activities << " " << l.first_activity_minute << " "
       << l.tasks_done << " " << l.pets << " " << l.coins << " " << l.quests_done << " " << l.vit_reminded << " "
       << l.perfect << " " << l.weighed << " " << l.checked_in << " " << l.weigh_reminded << " " << l.goals_closed << " "
-      << join(l.glass_minutes) << " " << join(l.vit_minutes) << " " << l.activity_xp << "\n";
+      << join(l.glass_minutes) << " " << join(l.vit_minutes) << " " << l.activity_xp << " " << l.water_reminded << " "
+      << l.activity_reminded << "\n";
   }
   return o.str();
 }
@@ -114,6 +117,8 @@ bool Game::deserialize(const std::string& text) {
         in >> s.last_day;
       else if (key == "goals")
         in >> s.water_goal >> s.activity_goal;
+      else if (key == "reminders") // older saves have no reminders line: the State defaults stay
+        in >> s.weigh_in_minute >> s.activity_minute;
       else if (key == "progress")
         in >> s.xp >> s.level >> s.coins >> s.bond;
       else if (key == "streaks") {
@@ -153,9 +158,10 @@ bool Game::deserialize(const std::string& text) {
         in >> a.active >> a.type >> a.start >> a.paused_at >> a.paused_total >> s.last_activity_type;
       } else if (key == "settings")
         in >> s.settings.sound >> s.settings.brightness >> s.settings.focus_minutes;
-      else if (key == "volume")
+      else if (key == "volume") {
         in >> s.settings.volume[kSoundAlarm] >> s.settings.volume[kSoundTouch] >> s.settings.volume[kSoundMisc];
-      else if (key == "boss")
+        if (!in.fail() && !(in >> s.settings.volume[kSoundReminder])) in.clear(); // older saves: no reminder volume
+      } else if (key == "boss")
         in >> s.boss.week >> s.boss.hp >> s.boss.max_hp >> s.boss.defeated;
       else if (key == "day") {
         int d = 0;
@@ -164,7 +170,8 @@ bool Game::deserialize(const std::string& text) {
         in >> d >> l.active_minutes >> l.activities >> l.first_activity_minute >> l.tasks_done >> l.pets >> l.coins >>
             l.quests_done >> l.vit_reminded >> l.perfect >> l.weighed >> l.checked_in >> l.weigh_reminded >>
             l.goals_closed >> glasses >> vits;
-        if (!(in >> l.activity_xp)) in.clear(); // older saves have no activity_xp
+        // Older saves have no activity_xp, or no reminder flags after it.
+        if (!(in >> l.activity_xp >> l.water_reminded >> l.activity_reminded)) in.clear();
         l.glass_minutes = split(glasses);
         l.vit_minutes = split(vits);
         s.days[d] = l;

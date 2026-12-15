@@ -46,18 +46,21 @@ void Game::undo_task(int id, Time now) {
 }
 
 // Today's list: tasks for today, tasks with no date, overdue open tasks, and
-// anything completed today. Open tasks come first, then by due time.
+// anything completed today. Grouped as the Tasks page shows them: completed first
+// (they stay at the top), then late ones (task_overdue), then the rest; each group
+// in due time order.
 std::vector<const Task*> Game::tasks_today(Time now) const {
   int d = day_of(now);
   std::vector<const Task*> list;
   for (const Task& task : state.tasks) {
     bool open = task.done_day == -1;
-    bool for_today = task.day == d || task.day == -1 || (task.day < d && open);  // overdue ones carry over
+    bool for_today = task.day == d || task.day == -1 || (task.day < d && open); // overdue ones carry over
     if (for_today && (open || task.done_day == d)) list.push_back(&task);
   }
-  std::stable_sort(list.begin(), list.end(), [](const Task* a, const Task* b) {
-    bool a_done = a->done_day != -1, b_done = b->done_day != -1;
-    if (a_done != b_done) return !a_done;
+  auto group = [&](const Task* task) { return task->done_day != -1 ? 0 : task_overdue(*task, now) ? 1 : 2; };
+  std::stable_sort(list.begin(), list.end(), [&](const Task* a, const Task* b) {
+    int a_group = group(a), b_group = group(b);
+    if (a_group != b_group) return a_group < b_group;
     int a_time = a->due_minute < 0 ? kNoTime : a->due_minute;
     int b_time = b->due_minute < 0 ? kNoTime : b->due_minute;
     return a_time < b_time;
@@ -72,8 +75,24 @@ const Task* Game::next_task(Time now) const {
   return nullptr;
 }
 
-// Once a second: remind about each task when its time comes (once).
+bool Game::task_overdue(const Task& task, Time now) const {
+  if (task.done_day != -1 || task.due_minute < 0 || quiet_hours(now)) return false;
+  int d = day_of(now);
+  if (task.day > d) return false;
+  if (task.day >= 0 && task.day < d) return true; // from an earlier day and still open
+  return day_minute(now) >= task.due_minute + balance::kTaskIgnoredMin;
+}
+
+bool Game::tasks_cleared(Time now) const {
+  std::vector<const Task*> list = tasks_today(now);
+  for (const Task* task : list)
+    if (task->done_day == -1) return false;
+  return !list.empty();
+}
+
+// Once a second: remind about each task when its time comes (once, never in quiet hours).
 void Game::tick_tasks(Time now) {
+  if (quiet_hours(now)) return;
   int d = day_of(now);
   int minute = day_minute(now);
   for (Task& task : state.tasks) {

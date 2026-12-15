@@ -42,7 +42,7 @@ Weight tracking is a core part of the product and cannot be turned off.
 - The cat's body follows your **7-day rolling average**, not a single weigh-in, so daily fluctuations don't swing it around.
 - There are **5 body stages** from round to athletic. The cat moves one stage at a time, with a short transformation animation.
 - Stages are measured relative to your **starting weight and goal weight**, so the cat shows progress toward your goal rather than an absolute number.
-- **Weigh-in cadence:** at least once a week, with a daily weigh-in optional. If you miss the weekly weigh-in, the cat holds up a scale and some stats decay faster until you log one.
+- **Weigh-in cadence:** at least once a week, with a daily reminder at a time you choose. If you miss the weekly weigh-in, the cat holds up a scale and some stats decay faster until you log one. If you ignore the daily reminder for an hour, the cat looks heavy and sad and its scale icon flashes.
 - **Milestones:** each kg (or 1% of body weight) lost triggers a celebration and a reward.
 - **Weight-loss programme:** a calculated plan from your starting weight to your goal. Choose either a weekly pace (the goal date is worked out) or a target date (the pace is worked out, capped at a safe 1% of body weight a week). The plan page shows how much to lose by the end of this week, whether you're on track, ahead or behind, a chart of your average against the plan line, and how many weeks you've hit the target. Each week on target earns a reward.
 
@@ -51,6 +51,12 @@ Weight tracking is a core part of the product and cannot be turned off.
 - **Home first:** everyday actions happen on the main screen without swiping. Water and vitamins are one-tap buttons beside the cat, with an Undo toast in case of a mistaken tap.
 - **Water:** tap the water button and the cat drinks. A tap on the desk (detected by the IMU) also logs a glass.
 - **Vitamins:** at reminder time the vitamin button turns green and the cat holds up a pill bottle; one tap confirms it.
+- **Reminders:** water every hour from 09:00 until the goal is met; vitamins, the weigh-in and activity once a day at
+  times set in Settings; each task at its due time. Reminders have their own chime and volume. Quiet hours run
+  from 22:00 to 09:00: no reminders and no sound except the alarm.
+- **Ignored reminders:** the cat gets sad in its own way (thirsty, unwell, heavy, restless) and the matching button
+  or ring flashes, until you do it. Water counts as ignored after 15 minutes, the others after an hour. A task
+  15 minutes past its time flashes red.
 - **Alarm:** the cat wakes you with a chiptune meow and stays sleepy until you pet it.
 - **Activity:** a live timer you run while you exercise (Walk, Weights, Dance, Other) with Pause, Resume and Finish. Minutes can't be typed in afterwards, so the activity is real. Discarding needs a hold so it can't happen by accident.
 - **Clock:** the idle screen is a watch face with the cat living in it. It has day and night cycles, and the cat sleeps at night.
@@ -113,6 +119,43 @@ Weight tracking is a core part of the product and cannot be turned off.
 
 - Friends' devices connect over Wi-Fi. Cats can visit each other, and friends can see each other's streaks.
 - Co-op weekly boss with a partner.
+
+### Reminder rewards and penalties (idea, not built)
+
+The reminders and the "ignored" sad faces are built (see section 2). The gamification on top of them is not yet.
+The idea: answering a reminder quickly is rewarded, and the longer one is ignored, the worse the outcome.
+
+- **Quick response bonus:** extra XP or coins for logging soon after a reminder (for example within 5 minutes),
+  shrinking the longer you wait.
+- **Growing cost of ignoring:** each reminder left undone costs more the longer it sits: a little mood or bond at
+  first, then XP or coins, then health for the boss fight (the weekly boss heals a little).
+- **Per habit:**
+  - **Water:** each hourly reminder answered adds to a "hydration combo"; each ignored hour breaks it and costs a
+    little more than the last.
+  - **Weigh-in:** weighing in within the hour keeps a "daily weigh-in" streak; the cost grows with each hour missed.
+  - **Vitamins:** taking a dose within the hour keeps the vitamin streak "on time"; late doses still count but earn
+    less, and more so the later they are.
+  - **Activity:** starting within the hour of the reminder earns a "showed up" bonus; ignoring it lowers energy
+    faster the longer it goes on.
+  - **Tasks:** finishing a task before or on time earns a bonus; a task that sits overdue earns less the longer it is
+    late.
+- **Bonus water:** glasses past the goal already earn a bonus reward; this could grow into a "hydration hero" quest
+  or badge.
+- **Keep it kind:** this must sit with "No shame" below. Penalties should be small, capped each day, never touch
+  streak freezes, and stop during quiet hours and sick days.
+
+### Positive outcomes for tasks
+
+Finishing tasks should feel good straight away, not only add to a number on the Progress sheet.
+
+- **Built:** each finished task makes the cat celebrate for a few seconds (happy face, tick, heart and a hop), and
+  once every task on today's list is done the cat stays happy for the rest of the day. Tasks can be ticked off from
+  Home with the ✓ beside the "Next:" chip.
+- **Clear the list (idea, not built):** finishing every task of the day earns a one-off bonus (XP, coins and boss
+  damage), with a toast and its own small celebration. Only once a day, and only with at least 2 tasks on the list,
+  so adding one task and ticking it straight off can't farm it. Undoing a task takes the bonus back (the undo rule).
+- **Later:** cleared days count towards the "tidy" personality trait and a "list cleared" streak, and a task done
+  on time adds a little extra (see the Tasks line under "Reminder rewards and penalties" above).
 
 ### Comeback design
 

@@ -6,6 +6,7 @@
 //   1. take the game's new events -> pop-ups and sounds (notifications.cpp)
 //                                 -> each page's on_event (e.g. the cat hops on Home)
 //   2. refresh the page on screen and its neighbours, and any open overlay
+//   3. while the screen is dimmed, nudge everything a few pixels (against AMOLED burn-in)
 #include "ui/ui.hpp"
 
 #include <algorithm>
@@ -35,12 +36,14 @@ pet::Time now() {
 struct Tile {
   lv_obj_t* tile = nullptr;           // the tileview's tile
   lv_obj_t* content = nullptr;        // the page's widgets: the page builds into this
+  lv_obj_t* background = nullptr;     // the page's background picture, or nullptr (hidden while dimmed)
   lv_obj_t* picture = nullptr;        // shows the snapshot while the pages slide (see "Fast swiping")
   lv_draw_buf_t* snapshot = nullptr;  // the page drawn once, or nullptr when the page is live
 };
 static lv_obj_t* s_tileview = nullptr;
 static std::vector<Tile> s_tiles; // one per kPageLayout entry, same order
 static std::vector<lv_obj_t*> s_dots;  // one per column
+static lv_obj_t* s_dot_row = nullptr;  // holds the dots (hidden while dimmed)
 
 static bool page_exists_at(int column, int row) {
   for (const PagePlace& place : kPageLayout)
@@ -143,7 +146,7 @@ static void create_pages(lv_obj_t* screen) {
     lv_obj_set_size(tile.content, kScreen, kScreen);
     lv_obj_remove_flag(tile.content, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(tile.content, LV_OBJ_FLAG_CLICKABLE); // touches go to the tile, as before
-    if (place.page->background) background(tile.content, place.page->background);
+    if (place.page->background) tile.background = background(tile.content, place.page->background);
     place.page->create(tile.content);
     tile.picture = lv_image_create(tile.tile);
     lv_obj_remove_flag(tile.picture, LV_OBJ_FLAG_CLICKABLE);
@@ -160,7 +163,7 @@ static void create_pages(lv_obj_t* screen) {
       s_tileview, [](lv_event_t*) { lv_async_call(thaw_pages_when_still, nullptr); }, LV_EVENT_SCROLL_END, nullptr);
 
   // Page dots in the gap at the bottom of the ring: orange = doing, pink = home, grey = settings.
-  lv_obj_t* dots = lv_obj_create(screen);
+  lv_obj_t* dots = s_dot_row = lv_obj_create(screen);
   lv_obj_remove_style_all(dots);
   lv_obj_set_size(dots, LV_SIZE_CONTENT, 10);
   lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
@@ -288,6 +291,57 @@ void go_home() {
   if (current_place().page != &home_page) go_to(home_page);
 }
 
+// ============================================================ The screen (AMOLED burn-in)
+// While nobody uses the device, the pages lose their background pictures and the page dots, and the
+// whole screen moves a few pixels each minute, round a small square. No pixel then shows the same thing
+// all day, which is what wears an AMOLED panel unevenly.
+
+static Screen s_screen = Screen::Awake;
+static bool s_wake_request = false;
+static int s_shift_step = -1;  // which step of kShiftSteps the screen is at; -1 = centred
+
+// The order the screen visits the spots round the centre: a 3 x 3 grid, in a loop.
+static const int kShiftSteps[][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
+
+bool screen_dimmed() {
+  return s_screen != Screen::Awake;
+}
+
+bool take_wake_request() {
+  bool wanted = s_wake_request;
+  s_wake_request = false;
+  return wanted;
+}
+
+// Ask app.cpp to light the screen up (see notifications.cpp).
+void wake_screen() {
+  s_wake_request = true;
+}
+
+static void shift_screen() {
+  int step = -1;
+  if (screen_dimmed()) {
+    int minutes = (int)(now() / 60) / std::max(1, pet::balance::kPixelShiftEveryMin);
+    step = minutes % (int)(sizeof(kShiftSteps) / sizeof(kShiftSteps[0]));
+  }
+  if (step == s_shift_step) return;
+  s_shift_step = step;
+  int x = step < 0 ? 0 : kShiftSteps[step][0] * pet::balance::kPixelShiftPx;
+  int y = step < 0 ? 0 : kShiftSteps[step][1] * pet::balance::kPixelShiftPx;
+  lv_obj_set_style_translate_x(s_tileview, x, 0);
+  lv_obj_set_style_translate_y(s_tileview, y, 0);
+}
+
+void set_screen(Screen screen) {
+  if (screen == s_screen) return;
+  s_screen = screen;
+  bool dimmed = screen_dimmed();
+  for (Tile& tile : s_tiles)
+    if (tile.background) show(tile.background, !dimmed);
+  show(s_dot_row, !dimmed);
+  update();  // the pages switch face now, not at the next second
+}
+
 // ============================================================ The update cycle
 
 void update() {
@@ -300,6 +354,7 @@ void update() {
   refresh_pages();
   refresh_overlays();
   update_alarm_sound();
+  shift_screen();
 }
 
 // ============================================================ Motion gestures

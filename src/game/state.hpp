@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "game/balance.hpp"
 #include "game/time_util.hpp"
 
 namespace pet {
@@ -42,6 +43,8 @@ struct DayLog {
   bool checked_in = false; // the user did something today (gives bond)
   bool weigh_reminded = false;
   bool goals_closed = false; // streaks already worked out for this day
+  uint32_t water_reminded = 0;    // bits: the hours (9 = 09:00 ...) we already reminded about water
+  bool activity_reminded = false; // the daily activity reminder has gone off
 
   int glasses() const { return (int)glass_minutes.size(); }
   bool took_vitamin(int i) const { return i < (int)vit_minutes.size() && vit_minutes[i] >= 0; }
@@ -124,11 +127,12 @@ struct Boss {
 };
 
 // ============================================================ Device settings
-enum SoundGroup { kSoundAlarm, kSoundTouch, kSoundMisc, KSoundGroupCount };
+// kSoundReminder: the notification chime for reminders (water, vitamins, weigh-in, activity, tasks).
+enum SoundGroup { kSoundAlarm, kSoundTouch, kSoundMisc, kSoundReminder, KSoundGroupCount };
 struct Settings {
   bool sound = true;
-  int volume[KSoundGroupCount] = {80, 50, 100};
-  int brightness = 4; // 1 .. balance::kBrightnessLevels
+  int volume[KSoundGroupCount] = {80, 50, 100, 100};
+  int brightness = balance::kDefaultBrightness; // 1 .. balance::kBrightnessLevels
   int focus_minutes = 25;
 };
 
@@ -142,6 +146,10 @@ struct State {
   int water_goal = 0;    // glasses a day
   int activity_goal = 0; // minutes a day
   std::vector<Vitamin> vitamins;
+
+  // Reminder times (time of day). Set here, not in new_game(), so older saves get them too.
+  int weigh_in_minute = balance::kWeighInReminderMin;
+  int activity_minute = balance::kDefaultActivityReminderMin;
 
   // Weight
   std::vector<WeightEntry> weights; // one per day, oldest first

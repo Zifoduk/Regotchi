@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -268,6 +269,51 @@ TEST(tasks_today_and_carry_over) {
   CHECK_EQ(g.tasks_today(at(2, 9)).size(), 2u);
 }
 
+TEST(done_tasks_stay_at_the_top) {
+  Game g = fresh();
+  int d = day_of(at(0, 9));
+  int early = g.add_task("Early", d, 10 * 60);
+  int late = g.add_task("Late", d, 18 * 60);
+  int untimed = g.add_task("Any time", d, -1);
+  g.complete_task(late, at(0, 9));
+  std::vector<const Task*> list = g.tasks_today(at(0, 9));
+  CHECK_EQ(list.size(), 3u);
+  CHECK_EQ(list[0]->id, late); // done first
+  CHECK_EQ(list[1]->id, early);
+  CHECK_EQ(list[2]->id, untimed);
+  g.undo_task(late, at(0, 9)); // undone: back in time order
+  CHECK_EQ(g.tasks_today(at(0, 9))[1]->id, late);
+  int soon = g.add_task("Soon", d, 9 * 60 + 50); // 5 minutes past at 9:55: not late yet
+  int yesterday = g.add_task("From yesterday", d - 1, 20 * 60);
+  g.complete_task(untimed, at(0, 9, 55));
+  list = g.tasks_today(at(0, 9, 55)); // done, then late (by group, not time), then the rest
+  CHECK_EQ(list.size(), 5u);
+  CHECK_EQ(list[0]->id, untimed);
+  CHECK_EQ(list[1]->id, yesterday);
+  CHECK_EQ(list[2]->id, soon);
+  CHECK_EQ(list[3]->id, early);
+  CHECK_EQ(list[4]->id, late);
+}
+
+TEST(cat_is_happy_when_the_task_list_is_cleared) {
+  Game g = fresh(at(0, 8));
+  g.log_weight(80, at(0, 8)); // no weigh-in owed, no reminder ignored before 9:00
+  int d = day_of(at(0, 8));
+  CHECK(!g.tasks_cleared(at(0, 8))); // no tasks: nothing to clear
+  int a = g.add_task("Call mum", d, -1);
+  int b = g.add_task("Buy cat food", -1, -1);
+  g.complete_task(a, at(0, 8, 10));
+  CHECK(!g.tasks_cleared(at(0, 8, 10)));
+  CHECK(g.mood(at(0, 8, 10)) != Mood::Happy);
+  g.complete_task(b, at(0, 8, 20));
+  CHECK(g.tasks_cleared(at(0, 8, 20)));
+  CHECK(g.mood(at(0, 8, 20)) == Mood::Happy);
+  g.undo_task(b, at(0, 8, 30));
+  CHECK(!g.tasks_cleared(at(0, 8, 30)));
+  g.complete_task(b, at(0, 8, 40));
+  CHECK(!g.tasks_cleared(at(1, 8))); // a new day: yesterday's done tasks are off the list
+}
+
 TEST(alarm_rings_snoozes_and_stops) {
   Game g = fresh(at(0, 6)); // Friday
   g.set_alarm(true, 7 * 60);
@@ -417,6 +463,175 @@ TEST(settings_are_clamped) {
   CHECK_EQ(g.state.focus.end - g.state.focus.start, 10 * kMinute);
 }
 
+// ------------------------------------------------------------------ reminders and quiet hours
+
+// Run the once-a-second tick at a time and return what it announced.
+static std::vector<Event> tick_at(Game& g, Time now) {
+  g.take_events();
+  g.tick(now);
+  return g.take_events();
+}
+
+TEST(quiet_hours_hold_reminders) {
+  Game g = fresh(at(0, 8));
+  CHECK(g.quiet_hours(at(0, 8, 59)));
+  CHECK(!g.quiet_hours(at(0, 9)));
+  CHECK(!g.quiet_hours(at(0, 21, 59)));
+  CHECK(g.quiet_hours(at(0, 22)));
+  CHECK(g.quiet_hours(at(1, 1))); // past midnight, still the same game day
+  g.set_weigh_in_minute(7 * 60);  // set inside quiet hours: waits until 09:00
+  CHECK(!has_event(tick_at(g, at(0, 8, 30)), EventType::WeighInDue));
+  CHECK(!has_event(tick_at(g, at(0, 8, 30)), EventType::WaterDue));
+  std::vector<Event> nine = tick_at(g, at(0, 9));
+  CHECK(has_event(nine, EventType::WeighInDue));
+  CHECK(has_event(nine, EventType::VitaminDue));
+  CHECK(has_event(nine, EventType::WaterDue));
+  int d = day_of(at(0, 9));
+  g.add_task("Late call", d, 23 * 60);
+  CHECK(!has_event(tick_at(g, at(0, 23)), EventType::TaskDue));
+  CHECK(!g.ignored(at(0, 23)).any());
+}
+
+TEST(water_reminder_every_hour_until_goal) {
+  Game g = fresh(at(0, 8));
+  std::vector<Event> nine = tick_at(g, at(0, 9));
+  CHECK(has_event(nine, EventType::WaterDue));
+  CHECK(!has_event(tick_at(g, at(0, 9, 10)), EventType::WaterDue)); // once an hour
+  CHECK(!g.ignored(at(0, 9, 14)).water);
+  CHECK(g.ignored(at(0, 9, 15)).water);
+  CHECK(g.mood(at(0, 9, 15)) == Mood::Thirsty);
+  g.drink(at(0, 9, 20));
+  CHECK(!g.ignored(at(0, 9, 30)).water);
+  CHECK(has_event(tick_at(g, at(0, 10)), EventType::WaterDue));
+  CHECK(g.ignored(at(0, 10, 15)).water); // the 09:20 glass was last hour
+  // Started late in the hour: no reminder (it would already count as ignored) until the next hour.
+  Game late = fresh(at(0, 11, 30));
+  CHECK(!has_event(tick_at(late, at(0, 11, 30)), EventType::WaterDue));
+  CHECK(!late.ignored(at(0, 11, 45)).water);
+  // No more reminders once the goal is met.
+  for (int i = 0; i < g.state.water_goal; i++) g.drink(at(0, 10, 30));
+  CHECK(!has_event(tick_at(g, at(0, 11)), EventType::WaterDue));
+  CHECK(!g.ignored(at(0, 11, 30)).water);
+}
+
+TEST(bonus_glasses_past_the_goal) {
+  Game g = fresh();
+  for (int i = 0; i < g.state.water_goal; i++) g.drink(at(0, 10));
+  int xp = g.state.xp, coins = g.state.coins;
+  CHECK(g.is_bonus_glass(g.state.water_goal + 1));
+  g.drink(at(0, 11));
+  CHECK_EQ(g.state.xp - xp, balance::kRewardBonusGlass.xp);
+  CHECK_EQ(g.state.coins - coins, balance::kRewardBonusGlass.coins);
+  g.undo_drink(at(0, 11));
+  CHECK_EQ(g.state.xp, xp);
+  CHECK_EQ(g.state.coins, coins);
+  for (int i = 0; i < balance::kWaterRewardExtra; i++) g.drink(at(0, 12));
+  xp = g.state.xp;
+  g.drink(at(0, 13)); // past the bonus glasses: no reward
+  CHECK(!g.is_bonus_glass(g.state.water_goal + balance::kWaterRewardExtra + 1));
+  CHECK_EQ(g.state.xp, xp);
+}
+
+TEST(daily_weigh_in_reminder_and_heavy_cat) {
+  Game g = fresh(at(0, 8));
+  g.log_weight(80, at(0, 8));
+  CHECK(!has_event(tick_at(g, at(0, 9)), EventType::WeighInDue)); // already weighed today
+  g.set_weigh_in_minute(10 * 60);
+  g.take_vitamin(0, at(1, 9, 30));
+  CHECK(!has_event(tick_at(g, at(1, 9, 59)), EventType::WeighInDue));
+  CHECK(has_event(tick_at(g, at(1, 10)), EventType::WeighInDue));
+  CHECK(!g.ignored(at(1, 10, 59)).weigh_in);
+  CHECK(g.ignored(at(1, 11)).weigh_in);
+  CHECK(g.mood(at(1, 11)) == Mood::Heavy);
+  g.log_weight(80, at(1, 11, 5));
+  CHECK(!g.ignored(at(1, 11, 10)).weigh_in);
+}
+
+TEST(ignored_vitamin_makes_the_cat_unwell) {
+  Game g = fresh(at(0, 8));
+  g.log_weight(80, at(0, 8));
+  tick_at(g, at(0, 9));
+  CHECK(!g.ignored(at(0, 9, 59)).vitamin);
+  CHECK(g.ignored(at(0, 10)).vitamin);
+  CHECK(g.mood(at(0, 10)) == Mood::Unwell);
+  g.take_vitamin(0, at(0, 10, 5));
+  CHECK(!g.ignored(at(0, 10, 10)).vitamin);
+}
+
+TEST(activity_reminder_and_restless_cat) {
+  Game g = fresh(at(0, 8));
+  g.log_weight(80, at(0, 8));
+  g.take_vitamin(0, at(0, 9));
+  g.set_activity_minute(14 * 60);
+  std::vector<Event> due = tick_at(g, at(0, 14));
+  CHECK(has_event(due, EventType::ActivityDue));
+  CHECK(!g.ignored(at(0, 14, 59)).activity);
+  CHECK(g.ignored(at(0, 15)).activity);
+  CHECK(g.mood(at(0, 15)) == Mood::Restless);
+  g.activity_start(0, at(0, 15, 5));
+  CHECK(!g.ignored(at(0, 15, 10)).activity); // a running timer counts as doing it
+  g.activity_finish(at(0, 15, 15));
+  CHECK(g.ignored(at(0, 15, 20)).activity); // 10 of 30 minutes: still short of the goal
+  g.activity_start(0, at(0, 15, 20));
+  g.activity_finish(at(0, 15, 45));
+  CHECK(!g.ignored(at(0, 15, 50)).activity);
+  // A goal already met: no reminder.
+  Game h = fresh(at(0, 8));
+  move(h, 0, 10, 30);
+  CHECK(!has_event(tick_at(h, at(0, 18)), EventType::ActivityDue));
+}
+
+TEST(tasks_overdue_after_their_time) {
+  Game g = fresh(at(0, 8));
+  int d = day_of(at(0, 9));
+  int id = g.add_task("Call mum", d, 17 * 60);
+  const Task& task = g.state.tasks[0];
+  CHECK(has_event(tick_at(g, at(0, 17)), EventType::TaskDue));
+  CHECK(!g.task_overdue(task, at(0, 17, 14)));
+  CHECK(g.task_overdue(task, at(0, 17, 15)));
+  CHECK(!g.task_overdue(task, at(0, 22, 30))); // quiet hours
+  CHECK(g.task_overdue(task, at(1, 9, 30)));   // carried over to the next day
+  g.complete_task(id, at(1, 9, 40));
+  CHECK(!g.task_overdue(task, at(1, 9, 45)));
+  g.add_task("Tomorrow", d + 2, 9 * 60);
+  CHECK(!g.task_overdue(g.state.tasks[1], at(1, 12)));
+}
+
+TEST(reminder_settings_save_and_old_saves_load) {
+  Game g = fresh(at(0, 8));
+  g.set_weigh_in_minute(7 * 60 + 30);
+  g.set_activity_minute(-15);
+  CHECK_EQ(g.state.activity_minute, 24 * 60 - 15);
+  g.set_volume(kSoundReminder, 40);
+  tick_at(g, at(0, 9));
+  g.state.days[day_of(at(0, 9))].activity_reminded = true;
+  std::string text = g.serialize();
+  Game h;
+  CHECK(h.deserialize(text));
+  CHECK(h.serialize() == text);
+  CHECK_EQ(h.state.weigh_in_minute, 7 * 60 + 30);
+  CHECK_EQ(h.state.settings.volume[kSoundReminder], 40);
+  CHECK(h.day(day_of(at(0, 9))).activity_reminded);
+  CHECK(bit_is_set(h.day(day_of(at(0, 9))).water_reminded, 9));
+
+  // An older save: no reminders line, three volumes, day lines ending at activity_xp.
+  std::string old_save;
+  std::istringstream lines(text);
+  std::string line;
+  while (std::getline(lines, line)) {
+    if (line.rfind("reminders", 0) == 0) continue;
+    if (line.rfind("volume", 0) == 0) line = "volume 80 50 100";
+    if (line.rfind("day", 0) == 0) line = line.substr(0, line.rfind(' ', line.rfind(' ') - 1));
+    old_save += line + "\n";
+  }
+  Game old;
+  CHECK(old.deserialize(old_save));
+  CHECK_EQ(old.state.weigh_in_minute, balance::kWeighInReminderMin);
+  CHECK_EQ(old.state.activity_minute, balance::kDefaultActivityReminderMin);
+  CHECK_EQ(old.state.settings.volume[kSoundReminder], 100);
+  CHECK(!old.day(day_of(at(0, 9))).activity_reminded);
+}
+
 // ------------------------------------------------------------------ weight plan
 
 TEST(plan_starts_at_first_weigh_in) {
@@ -476,6 +691,38 @@ TEST(plan_weekly_weigh_ins_on_the_line_are_met) {
   for (int d = 1; d <= 20; d++) f.log_weight(100.f - (float)d / 7.f, at(d, 8));
   CHECK_EQ(f.plan(at(20, 9)).status, 0);
   CHECK_EQ(f.plan(at(20, 9)).weeks_met, 2);
+}
+
+// The trend is a straight line through the last 3 weeks of weigh-ins; the needed pace runs
+// from the 7-day average to the goal on the plan's goal date.
+TEST(plan_trend_and_needed_pace) {
+  Game g = fresh(at(0, 8));
+  g.log_weight(100, at(0, 8));
+  PlanInfo p = g.plan(at(0, 9));
+  CHECK(!p.has_trend); // one weigh-in: no trend yet
+  CHECK(p.has_required);
+  CHECK(std::fabs(p.required_pace - 0.5f) < 0.001f); // the plan itself: 10 kg in 20 weeks
+
+  g.log_weight(99, at(30, 8)); // an old weigh-in, outside the 3 weeks below: ignored
+  for (int d = 31; d <= 44; d++) g.log_weight(99.f - 0.1f * (float)(d - 30), at(d, 8)); // 0.7 kg a week
+  p = g.plan(at(44, 9));
+  CHECK(p.has_trend);
+  CHECK(std::fabs(p.trend_pace - 0.7f) < 0.01f);
+  CHECK(std::fabs(p.trend_kg - 97.6f) < 0.01f);
+  // Average 97.9 kg (mean day 41), goal 90 kg on day 140: 7.9 kg in 99 days.
+  CHECK(std::fabs(p.required_pace - 7.9f / (99.f / 7.f)) < 0.01f);
+  CHECK(!p.goal_reached);
+
+  g.set_weight_goal(98, at(44, 10));
+  p = g.plan(at(44, 11));
+  CHECK(p.goal_reached);
+  CHECK(!p.has_required);
+
+  Game gaining = fresh(at(0, 8));
+  gaining.log_weight(80, at(0, 8));
+  CHECK(!gaining.plan(at(3, 9)).has_trend); // needs weigh-ins a week apart
+  gaining.log_weight(81, at(7, 8));
+  CHECK(std::fabs(gaining.plan(at(7, 9)).trend_pace + 1.f) < 0.01f); // gaining 1 kg a week
 }
 
 // ------------------------------------------------------------------ spoken tasks

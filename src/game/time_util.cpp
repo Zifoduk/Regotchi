@@ -22,6 +22,11 @@ int week_of_day(int day) { return (int)floor_div(day + 3, 7); }
 
 Time day_start(int day) { return (Time)day * kDay + balance::kDayStartHour * kHour; }
 
+int wrap_minute(int minute) {
+  const int kMinutesPerDay = 24 * 60;
+  return ((minute % kMinutesPerDay) + kMinutesPerDay) % kMinutesPerDay;
+}
+
 // Converting between dates and day numbers. These are Howard Hinnant's well-known
 // days_from_civil / civil_from_days algorithms: correct for every date, and you
 // should never need to change them.

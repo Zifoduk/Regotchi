@@ -4,24 +4,40 @@
 //   - the clock and date
 //   - the cat: stroke it to pet it, tap it to make it hop
 //   - water and vitamin buttons on either side: one tap logs a glass or a dose
-//   - a chip above the cat with the next task or the running activity timer
+//   - a chip above the cat with the next task or the running activity timer, and a tick button beside a
+//     task to complete it from here
 //   - a status line at the bottom that opens the Progress overlay
 //
 // The cat shows its mood (happy, sad, sleepy...) and briefly "reacts" to things you do.
+// A reminder left undone makes the cat sad in its own way (thirsty, heavy, unwell, restless), with a
+// matching icon, and flashes its button or ring. A task left past its time turns the chip red.
+//
+// While nobody uses it (the screen is dimmed) Home becomes a calm always-on face against AMOLED burn-in:
+// only the cat, its icon and a grey clock that drifts to a new spot every minute.
 #include <cstdlib>
 
 #include "ui/page.hpp"
 
 namespace ui {
 
+// Where the clock and date drift to on the always-on face, one spot a minute (x, y offsets in px).
+// How long the cat celebrates a finished task (happy, with a tick and a heart).
+static const uint32_t kTaskDoneReactionMs = 4000;
+
+static const int kClockDrift[][2] = {{0, 0}, {-28, 6}, {24, 12}, {-14, 18}, {30, 4}, {-30, 14}, {12, 20}, {-6, 8}};
+
 // ============================================================ Widgets
 static lv_obj_t* s_tile;
+static lv_obj_t* s_full_face;  // everything hidden on the always-on face: rings, buttons, chip, status
 static lv_obj_t* s_rings[4];  // water, vitamins, activity, tasks
+static lv_obj_t* s_activity_chevrons; // chase along the activity ring while a session runs
+static const float kChaseSpeed = 0.5f; // the activity ring's chevrons: half the usual speed
 static lv_obj_t* s_time;
 static lv_obj_t* s_date;
 static lv_obj_t* s_chip;          // "Next: Call mum 17:00" or the activity timer
+static lv_obj_t* s_chip_done;     // the tick beside a task chip: completes that task
 static lv_obj_t* s_cat;
-static lv_obj_t* s_icon;          // small icon next to the cat: Zz, thermometer, scale...
+static lv_obj_t* s_icon;          // small icon next to the cat: Zz, thermometer, scale, glass...
 static lv_obj_t* s_away_text;     // shown instead of the cat during a focus expedition
 static lv_obj_t* s_status;        // "Kitten - Lv 1 - 3 coins >"
 static lv_obj_t* s_water_button;
@@ -30,13 +46,16 @@ static lv_obj_t* s_vitamin_button;
 static lv_obj_t* s_vitamin_text;
 
 // ============================================================ Page state
-static const char* s_icon_name = nullptr;    // which icon is showing (the scale one is tappable)
+static const char* s_icon_name = nullptr;    // which icon is showing (the scale and dumbbell are tappable)
 static const Page* s_chip_opens = nullptr;   // the page the chip opens
+static int s_chip_task_id = 0;               // the task the chip shows (0 = none)
 
 // A short "reaction" (a mood and icon) shown instead of the cat's resting mood.
 static const char* s_reaction_mood = nullptr;
 static const char* s_reaction_icon = nullptr;
 static uint32_t s_reaction_until = 0;
+
+static int s_clock_spot = 0;  // which kClockDrift spot the clock is at
 
 static bool s_hopping = false;
 static int s_breath = 0;  // 0 or kSpriteScale: the idle up-down "breathing"
@@ -97,8 +116,9 @@ static void spawn_heart() {
 
 static void drink() {
   game().drink(now());
-  const pet::DayLog& today = game().day(pet::day_of(now()));
-  toast_undo(format("Glass %d of %d", today.glasses(), game().state.water_goal), [] { game().undo_drink(now()); });
+  int glasses = game().day(pet::day_of(now())).glasses();
+  const char* bonus = game().is_bonus_glass(glasses) ? "Bonus! " : "";
+  toast_undo(format("%sGlass %d of %d", bonus, glasses, game().state.water_goal), [] { game().undo_drink(now()); });
 }
 
 static void take_vitamin() {
@@ -108,6 +128,16 @@ static void take_vitamin() {
     return;
   }
   toast_undo(game().state.vitamins[index].name + " taken", [index] { game().undo_vitamin(index, now()); });
+}
+
+static void complete_chip_task() {
+  int id = s_chip_task_id;
+  for (const pet::Task& task : game().state.tasks) {
+    if (task.id != id || task.done_day != -1) continue;
+    game().complete_task(id, now());
+    toast_undo("Done: " + task.title, [id] { game().undo_task(id, now()); });
+    return;
+  }
 }
 
 static void pet_the_cat() {
@@ -141,11 +171,14 @@ static lv_obj_t* round_button(lv_obj_t* parent, lv_color_t color, const char* ic
 
 static void create(lv_obj_t* tile) {
   s_tile = tile;
+  s_full_face = container(tile);
 
   // Four arcs round the edge, with a gap at the bottom for the page dots.
   const int starts[4] = {115, 195, 275, 355};
   const lv_color_t ring_colors[4] = {colors::water, colors::vitamins, colors::activity, colors::tasks};
-  for (int i = 0; i < 4; i++) s_rings[i] = ring(tile, kScreen - 16, 12, starts[i], starts[i] + 70, ring_colors[i]);
+  for (int i = 0; i < 4; i++)
+    s_rings[i] = ring(s_full_face, kScreen - 16, 12, starts[i], starts[i] + 70, ring_colors[i]);
+  s_activity_chevrons = ring_chevrons(s_full_face, s_rings[2]);
 
   s_time = label(tile, &lv_font_montserrat_48, colors::text, "--:--");
   lv_obj_align(s_time, LV_ALIGN_TOP_MID, 0, 40);
@@ -165,7 +198,7 @@ static void create(lv_obj_t* tile) {
   });
 
   // The chip sits over the empty space above the cat's head.
-  s_chip = button(tile, "", colors::tasks, 220, 30);
+  s_chip = button(s_full_face, "", colors::tasks, 220, 30);
   lv_obj_t* chip_text = button_label(s_chip);
   lv_obj_set_style_text_font(chip_text, &lv_font_montserrat_14, 0);
   lv_label_set_long_mode(chip_text, LV_LABEL_LONG_MODE_DOTS);  // "..." if too long
@@ -174,18 +207,24 @@ static void create(lv_obj_t* tile) {
   on_click(s_chip, [] {
     if (s_chip_opens) go_to(*s_chip_opens);
   });
+  s_chip_done = button(s_full_face, LV_SYMBOL_OK, colors::tasks, 40, 30);
+  button_fill(s_chip_done, colors::tasks, colors::ink);
+  lv_obj_align(s_chip_done, LV_ALIGN_TOP_MID, 136, 124); // just right of the chip
+  on_click(s_chip_done, complete_chip_task);
 
   s_icon = sprite(tile, "icon_zz", kSpriteScale);
   lv_obj_align(s_icon, LV_ALIGN_CENTER, 110, -50);
   show(s_icon, false);
   on_click(s_icon, [] {
-    if (s_icon_name && std::string(s_icon_name) == "icon_scale") go_to(weigh_in_page);
+    if (!s_icon_name) return;
+    if (std::string(s_icon_name) == "icon_scale") go_to(weigh_in_page);
+    if (std::string(s_icon_name) == "icon_dumbbell") go_to(activity_page);
   });
 
-  s_water_button = round_button(tile, colors::water, "icon_glass", &s_water_text);
+  s_water_button = round_button(s_full_face, colors::water, "icon_glass", &s_water_text);
   lv_obj_align(s_water_button, LV_ALIGN_CENTER, -169, 17);
   on_click(s_water_button, drink);
-  s_vitamin_button = round_button(tile, colors::vitamins, "icon_pill", &s_vitamin_text);
+  s_vitamin_button = round_button(s_full_face, colors::vitamins, "icon_pill", &s_vitamin_text);
   lv_obj_align(s_vitamin_button, LV_ALIGN_CENTER, 169, 17);
   on_click(s_vitamin_button, take_vitamin);
 
@@ -193,7 +232,7 @@ static void create(lv_obj_t* tile) {
   lv_obj_align(s_away_text, LV_ALIGN_CENTER, 0, 40);
   show(s_away_text, false);
 
-  s_status = button(tile, "", colors::background, 250, 30);
+  s_status = button(s_full_face, "", colors::background, 250, 30);
   lv_obj_set_style_border_width(s_status, 0, 0);
   lv_obj_set_style_bg_opa(s_status, LV_OPA_TRANSP, 0);
   lv_obj_set_style_text_font(button_label(s_status), &lv_font_montserrat_14, 0);
@@ -201,6 +240,7 @@ static void create(lv_obj_t* tile) {
   lv_obj_align(s_status, LV_ALIGN_BOTTOM_MID, 0, -40);
   on_click(s_status, [] { open_overlay(progress_overlay); });
 
+  lv_obj_move_foreground(s_full_face);  // the chip and buttons sit above the cat's (mostly empty) picture
   lv_timer_create(breathe, 700, nullptr);
 }
 
@@ -213,6 +253,14 @@ static const char* mood_name(pet::Mood mood) {
     case pet::Mood::Sleep: return "sleep";
     case pet::Mood::Sad: return "sad";
     case pet::Mood::Sick: return "sick";
+    case pet::Mood::Thirsty:
+      return "thirsty";
+    case pet::Mood::Heavy:
+      return "heavy";
+    case pet::Mood::Unwell:
+      return "unwell";
+    case pet::Mood::Restless:
+      return "restless";
     default: return "idle";
   }
 }
@@ -222,6 +270,10 @@ static const char* resting_icon(pet::Mood mood) {
   if (game().state.alarm.ringing) return "icon_alarm";
   if (mood == pet::Mood::Sleep) return "icon_zz";
   if (mood == pet::Mood::Sick) return "icon_thermo";
+  if (mood == pet::Mood::Thirsty) return "icon_glass";
+  if (mood == pet::Mood::Unwell) return "icon_pill";
+  if (mood == pet::Mood::Heavy) return "icon_scale";
+  if (mood == pet::Mood::Restless) return "icon_dumbbell";
   if (game().weight(now()).weigh_in_due) return "icon_scale";
   return nullptr;
 }
@@ -236,6 +288,17 @@ static void refresh_clock() {
   pet::date_of(t, year, month, day);
   int weekday = pet::weekday_of_day((int)(t / pet::kDay));
   set_text(s_date, "%s %d %s", kWeekdays[weekday], day, kMonths[month - 1]);
+
+  // On the always-on face the clock is grey (white wears the panel fastest) and moves every minute.
+  bool dimmed = screen_dimmed();
+  set_text_color(s_time, dimmed ? colors::dim : colors::text);
+  int spot = dimmed ? (int)(t / 60) % (int)(sizeof(kClockDrift) / sizeof(kClockDrift[0])) : 0;
+  if (spot == s_clock_spot) return;
+  s_clock_spot = spot;
+  for (lv_obj_t* text : {s_time, s_date}) {
+    lv_obj_set_style_translate_x(text, kClockDrift[spot][0], 0);
+    lv_obj_set_style_translate_y(text, kClockDrift[spot][1], 0);
+  }
 }
 
 static void refresh_rings() {
@@ -254,12 +317,25 @@ static void refresh_rings() {
       tasks.empty() ? 0 : 100 * tasks_done / (int)tasks.size(),
   };
   for (int i = 0; i < 4; i++) lv_arc_set_value(s_rings[i], percent[i] > 100 ? 100 : percent[i]);
+
+  // Ignored reminders and overdue tasks flash their ring.
+  pet::Ignored left = g.ignored(t);
+  bool task_overdue = false;
+  for (const pet::Task* task : tasks)
+    if (g.task_overdue(*task, t)) task_overdue = true;
+  set_flashing(s_rings[0], left.water);
+  set_flashing(s_rings[1], left.vitamin);
+  set_flashing(s_rings[2], left.activity);
+  set_flashing(s_rings[3], task_overdue);
+  // No animation on the always-on face.
+  set_chasing(s_activity_chevrons, g.activity_running() && !screen_dimmed(), kChaseSpeed);
 }
 
 static void refresh_chip() {
   pet::Game& g = game();
   pet::Time t = now();
   lv_obj_t* chip_text = button_label(s_chip);
+  bool overdue = false; // the task shown is past its time: red and flashing
   if (g.state.activity.active) {
     int seconds = g.activity_elapsed(t);
     const char* symbol = g.activity_running() ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE;
@@ -267,19 +343,25 @@ static void refresh_chip() {
              seconds % 60);
     set_border_color(s_chip, colors::activity);
     s_chip_opens = &activity_page;
+    s_chip_task_id = 0;
     show(s_chip, true);
   } else if (const pet::Task* task = g.next_task(t)) {
     if (task->due_minute >= 0)
       set_text(chip_text, "Next: %s  %s", task->title.c_str(), clock_text(task->due_minute).c_str());
     else
       set_text(chip_text, "Next: %s", task->title.c_str());
-    set_border_color(s_chip, colors::tasks);
+    overdue = g.task_overdue(*task, t);
+    set_border_color(s_chip, overdue ? colors::alert : colors::tasks);
     s_chip_opens = &tasks_page;
+    s_chip_task_id = task->id;
     show(s_chip, true);
   } else {
     s_chip_opens = nullptr;
+    s_chip_task_id = 0;
     show(s_chip, false);
   }
+  set_flashing(s_chip, overdue);
+  show(s_chip_done, s_chip_task_id != 0);
 }
 
 static void refresh_buttons() {
@@ -290,6 +372,9 @@ static void refresh_buttons() {
   bool water_done = today.glasses() >= g.state.water_goal;
   lv_color_t water_fill = water_done ? lv_color_mix(colors::water, colors::panel, 70) : colors::panel;
   set_bg_color(s_water_button, water_fill);
+  pet::Ignored left = g.ignored(t);
+  set_flashing(s_water_button, left.water);
+  set_flashing(s_vitamin_button, left.vitamin);
 
   int next = g.next_vitamin(t);
   if (next < 0) {  // all taken
@@ -334,9 +419,14 @@ static void refresh_cat() {
 
   set_sprite(s_cat, cat_sprite(mood_text, g.state.shown_stage));
   s_icon_name = icon;
+  // The icon flashes while it stands for an ignored reminder.
+  pet::Ignored left = g.ignored(t);
+  std::string name = icon ? icon : "";
+  set_flashing(s_icon, (name == "icon_glass" && left.water) || (name == "icon_pill" && left.vitamin) ||
+                           (name == "icon_scale" && left.weigh_in) || (name == "icon_dumbbell" && left.activity));
   if (icon) {
     set_sprite(s_icon, icon);
-    bool tappable = std::string(icon) == "icon_scale";  // tap the scale to go and weigh in
+    bool tappable = name == "icon_scale" || name == "icon_dumbbell"; // tap to go and weigh in, or to move
     if (tappable) lv_obj_add_flag(s_icon, LV_OBJ_FLAG_CLICKABLE);
     else lv_obj_remove_flag(s_icon, LV_OBJ_FLAG_CLICKABLE);
     show(s_icon, true);
@@ -349,6 +439,7 @@ static void refresh() {
   pet::Game& g = game();
   pet::Time t = now();
   refresh_clock();
+  show(s_full_face, !screen_dimmed());
   refresh_rings();
   set_text(button_label(s_status), "%s - Lv %d - %d coin%s  " LV_SYMBOL_RIGHT, pet::life_stage_name(g.life_stage(t)),
            g.state.level, g.state.coins, g.state.coins == 1 ? "" : "s");
@@ -365,7 +456,11 @@ static void on_event(const pet::Event& event) {
     case EventType::Drank: react("happy", "icon_glass", 2200); hop(12); break;
     case EventType::PillTaken: react("happy", "icon_pill", 2200); hop(12); break;
     case EventType::ActivityLogged: react("happy", "icon_sparkle", 3000); hop(20); break;
-    case EventType::TaskDone: react("happy", "icon_check", 2200); hop(16); break;
+    case EventType::TaskDone:
+      react("happy", "icon_check", kTaskDoneReactionMs);
+      hop(20);
+      spawn_heart();
+      break;
     case EventType::WeightLogged: react("happy", "icon_scale", 2200); break;
     case EventType::Played: react("happy", "icon_heart", 2000); hop(24); spawn_heart(); break;
     // Big moments: sparkles and a big hop.

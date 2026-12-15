@@ -34,11 +34,13 @@ void Game::tick(Time now) {
   }
 
   // Each feature checks its own reminders and timers.
+  tick_water(now);             // features/water.cpp
   tick_vitamins(now);          // features/vitamins.cpp
   tick_weigh_in_reminder(now); // features/weight.cpp
   tick_tasks(now);             // features/tasks.cpp
   tick_alarm(now);             // features/alarm.cpp
   tick_activity(now);          // features/activity.cpp
+  tick_activity_reminder(now); // features/activity.cpp
   tick_focus(now);             // features/focus.cpp
   update_body_stage(now);      // features/weight.cpp
 }

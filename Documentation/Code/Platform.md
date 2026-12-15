@@ -29,7 +29,8 @@ Each platform's `main` sets up the screen and touch, then calls:
 - `app_init(platform)`: loads the save (or starts a new game), builds the UI with `ui::init`, and
   starts a once-a-second timer that runs `game.tick()` and `ui::update()`.
 - `app_loop()`, over and over (the simulator): runs LVGL (drawing, touches, animations, timers), sets the brightness
-  (dim after 20 s, back home after 60 s) and saves 2 s after any change.
+  (dim after 20 s, off after 10 min at night or when face down, back home after 60 s; see "Screen" in
+  Decisions.md), tells the UI which of those the screen is in (`ui::set_screen`) and saves 2 s after any change.
 - `app_update()` instead, on the board: the same minus running LVGL, because the board package's own LVGL
   task does that. Running LVGL from two tasks made the low-priority main loop draw frames, slowly.
 - `app_on_motion(gesture)` when the motion sensor sees a gesture.

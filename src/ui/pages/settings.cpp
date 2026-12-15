@@ -1,4 +1,4 @@
-// Settings: a scrolling list of rows. Daily goals, the weight plan, and device options.
+// Settings: a scrolling list of rows. Daily goals, reminder times, the weight plan, and device options.
 //
 // Most rows are "stepper rows": a name on the left and  [-] value [+]  on the right.
 // To add one: make a static SettingRow, create it in create() with stepper_row(), and
@@ -20,6 +20,7 @@ struct SettingRow {
 static lv_obj_t* s_list;
 static lv_obj_t* s_plan_heading;
 static SettingRow s_water, s_activity, s_vitamin;
+static SettingRow s_weigh_in_time, s_activity_time;
 static SettingRow s_goal, s_pace, s_target_date;
 static lv_obj_t* s_plan_mode_button;
 static lv_obj_t* s_plan_note;
@@ -136,6 +137,17 @@ static void create(lv_obj_t* tile) {
     game().set_vitamin_minute(0, game().state.vitamins[0].minute + step);
   });
 
+  // ---- Reminders
+  heading("Reminders");
+  s_weigh_in_time = stepper_row(s_list, "Weigh-in at", balance::kReminderStepMin,
+                                [](int step) { game().set_weigh_in_minute(game().state.weigh_in_minute + step); });
+  s_activity_time = stepper_row(s_list, "Activity at", balance::kReminderStepMin,
+                                [](int step) { game().set_activity_minute(game().state.activity_minute + step); });
+  hint(format("Water: every hour from %s until the goal is met\nQuiet %s - %s: only the alarm sounds",
+              clock_text(balance::kWaterReminderStartMin).c_str(), clock_text(balance::kQuietStartMin).c_str(),
+              clock_text(balance::kQuietEndMin).c_str())
+           .c_str());
+
   // ---- Weight plan
   s_plan_heading = heading("Weight plan");
   s_goal = stepper_row(s_list, "Goal", 1, [](int step) {
@@ -166,7 +178,7 @@ static void create(lv_obj_t* tile) {
   s_sound_switch = make_switch(sound_row);
   lv_obj_align(s_sound_switch, LV_ALIGN_RIGHT_MID, 0, 0);
   on_toggle(s_sound_switch, [](bool on) { game().set_sound(on); });
-  static const char* const kVolumeNames[] = {"Alarm", "Touch", "Effects"};
+  static const char* const kVolumeNames[] = {"Alarm", "Touch", "Effects", "Reminders"};
   for (int g = 0; g < pet::KSoundGroupCount; g++) {
     pet::SoundGroup group = (pet::SoundGroup)g;
     s_volume[g] = stepper_row(s_list, kVolumeNames[g], balance::kVolumeStep, [group](int step) {
@@ -240,6 +252,8 @@ static void refresh() {
   set_text(s_water.value, "%d glasses", s.water_goal);
   set_text(s_activity.value, "%d min", s.activity_goal);
   set_text(s_vitamin.value, "%s", s.vitamins.empty() ? "-" : clock_text(s.vitamins[0].minute).c_str());
+  set_text(s_weigh_in_time.value, "%s", clock_text(s.weigh_in_minute).c_str());
+  set_text(s_activity_time.value, "%s", clock_text(s.activity_minute).c_str());
   refresh_plan();
   set_switch(s_sound_switch, s.settings.sound);
   set_text(s_brightness.value, "%d / %d", s.settings.brightness, balance::kBrightnessLevels);

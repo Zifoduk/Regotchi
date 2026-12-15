@@ -1,6 +1,7 @@
 // The building blocks declared in widgets.hpp.
 #include "ui/widgets.hpp"
 
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -344,6 +345,119 @@ void set_bg_opa(lv_obj_t* w, lv_opa_t opa) {
 
 void set_border_color(lv_obj_t* w, lv_color_t color) {
   if (!lv_color_eq(lv_obj_get_style_border_color(w, LV_PART_MAIN), color)) lv_obj_set_style_border_color(w, color, 0);
+}
+
+// ------------------------------------------------------------ Flashing
+// An endless animation from 0 to 1000 each second: lit for the second half, faint for the first.
+// The opacity only changes (and the widget only redraws) twice a second.
+constexpr uint32_t kFlashPeriodMs = 1000;
+constexpr lv_opa_t kFlashFaint = LV_OPA_20;
+
+static void flash_step(void* widget, int32_t step) {
+  lv_obj_t* w = (lv_obj_t*)widget;
+  lv_opa_t opa = step >= 500 ? (lv_opa_t)LV_OPA_COVER : kFlashFaint;
+  if (lv_obj_get_style_opa(w, LV_PART_MAIN) != opa) lv_obj_set_style_opa(w, opa, 0);
+}
+
+void set_flashing(lv_obj_t* widget, bool flashing) {
+  bool running = lv_anim_get(widget, flash_step) != nullptr;
+  if (flashing == running) return;
+  if (!flashing) {
+    lv_anim_delete(widget, flash_step);
+    flash_step(widget, 1000); // back to fully lit
+    return;
+  }
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, widget);
+  lv_anim_set_exec_cb(&a, flash_step);
+  lv_anim_set_values(&a, 0, 1000);
+  lv_anim_set_duration(&a, kFlashPeriodMs);
+  lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+  lv_anim_start(&a);
+}
+
+// ------------------------------------------------------------ Chevrons along a ring
+// One chevron is the brightest, the one behind it half lit, the rest faint. Each step moves the
+// brightest one along. Only the chevrons whose brightness changes redraw.
+constexpr int kChevronSpacing = 48;    // pixels between chevrons, along the ring
+constexpr int kChaseStepMs = 110;      // time each chevron stays the brightest
+constexpr int kChevronLength = 4;      // from the middle to the tip, along the ring (pixels)
+constexpr int kChevronHalfWidth = 4;   // across the ring: fits inside a 12 px ring
+constexpr lv_opa_t kChevronDim = LV_OPA_30;
+constexpr lv_opa_t kChevronTrail = LV_OPA_60; // the one just behind the brightest
+
+static void chase_step(void* chevrons, int32_t step) {
+  lv_obj_t* box = (lv_obj_t*)chevrons;
+  int count = (int)lv_obj_get_child_count(box);
+  for (int i = 0; i < count; i++) {
+    int behind = (step % count - i + count) % count; // 0 = the brightest
+    lv_opa_t opa = behind == 0 ? (lv_opa_t)LV_OPA_COVER : behind == 1 ? kChevronTrail : kChevronDim;
+    lv_obj_t* chevron = lv_obj_get_child(box, i);
+    if (lv_obj_get_style_opa(chevron, LV_PART_MAIN) != opa) lv_obj_set_style_opa(chevron, opa, 0);
+  }
+}
+
+static void delete_chevron_points(lv_event_t* e) {
+  delete[] (lv_point_precise_t*)lv_event_get_user_data(e);
+}
+
+lv_obj_t* ring_chevrons(lv_obj_t* parent, lv_obj_t* ring) {
+  lv_obj_t* box = container(parent);
+  int32_t start = lv_arc_get_bg_angle_start(ring), end = lv_arc_get_bg_angle_end(ring);
+  if (end <= start) end += 360; // LVGL keeps angles in 0..359: 425 comes back as 65
+  float radius = lv_obj_get_style_width(ring, LV_PART_MAIN) / 2.0f - lv_obj_get_style_pad_left(ring, LV_PART_MAIN) -
+                 lv_obj_get_style_arc_width(ring, LV_PART_MAIN) / 2.0f; // the middle line of the ring
+  float sweep = (end - start) * 3.14159265f / 180.0f;
+  int count = LV_MAX(1, (int)std::lround(sweep * radius / kChevronSpacing));
+
+  // LVGL keeps a pointer to each line's points: they live as long as the box.
+  lv_point_precise_t* points = new lv_point_precise_t[count * 3];
+  lv_obj_add_event_cb(box, delete_chevron_points, LV_EVENT_DELETE, points);
+
+  const int size = 2 * (kChevronLength + kChevronHalfWidth); // each chevron's own square, centred on it
+  const float mid = size / 2.0f;
+  for (int i = 0; i < count; i++) {
+    float rad = start * 3.14159265f / 180.0f + sweep * (i + 0.5f) / count;
+    float nx = std::cos(rad), ny = std::sin(rad); // outwards (y points down, angles go clockwise)
+    float tx = -ny, ty = nx;                       // along the ring, clockwise
+    lv_point_precise_t* p = points + i * 3;
+    p[0] = {(lv_value_precise_t)(mid - tx * kChevronLength + nx * kChevronHalfWidth),
+            (lv_value_precise_t)(mid - ty * kChevronLength + ny * kChevronHalfWidth)};
+    p[1] = {(lv_value_precise_t)(mid + tx * kChevronLength), (lv_value_precise_t)(mid + ty * kChevronLength)};
+    p[2] = {(lv_value_precise_t)(mid - tx * kChevronLength - nx * kChevronHalfWidth),
+            (lv_value_precise_t)(mid - ty * kChevronLength - ny * kChevronHalfWidth)};
+
+    lv_obj_t* line = lv_line_create(box);
+    lv_line_set_points(line, p, 3);
+    lv_obj_set_size(line, size, size);
+    lv_obj_set_style_line_width(line, 2, 0);
+    lv_obj_set_style_line_color(line, colors::text, 0);
+    lv_obj_set_style_line_rounded(line, true, 0);
+    lv_obj_set_pos(line, (int32_t)std::lround(kScreen / 2.0f + nx * radius - mid),
+                   (int32_t)std::lround(kScreen / 2.0f + ny * radius - mid));
+  }
+  show(box, false);
+  return box;
+}
+
+void set_chasing(lv_obj_t* chevrons, bool chasing, float speed) {
+  bool running = lv_anim_get(chevrons, chase_step) != nullptr;
+  if (chasing == running) return;
+  show(chevrons, chasing);
+  if (!chasing) {
+    lv_anim_delete(chevrons, chase_step);
+    return;
+  }
+  int count = (int)lv_obj_get_child_count(chevrons);
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, chevrons);
+  lv_anim_set_exec_cb(&a, chase_step);
+  lv_anim_set_values(&a, 0, count); // linear: each value for an equal time (count wraps to 0)
+  lv_anim_set_duration(&a, (uint32_t)std::lround(count * kChaseStepMs / speed));
+  lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+  lv_anim_start(&a);
 }
 
 // ============================================================ Reacting to touches

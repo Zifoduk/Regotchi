@@ -85,6 +85,11 @@ void toast_undo(const std::string& text, std::function<void()> undo);
 void sound(const char* name);
 void preview_sound(pet::SoundGroup group); // a short sample at that group's volume
 
+// ============================================================ The screen
+// True while nobody is using the device (dimmed or off): pages show a calm, mostly dark face then,
+// to save the AMOLED panel from burn-in. A touch wakes it up.
+bool screen_dimmed();
+
 // ============================================================ Refreshing
 // Hand new game events out (pop-ups, sounds, on_event), then refresh what is on screen.
 // It runs every second and after every tap for you; call it yourself only from a timer.

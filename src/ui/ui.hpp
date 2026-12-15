@@ -18,6 +18,17 @@ void init(pet::Game* game, hal::Platform* hw);  // build every screen, once
 void on_motion(hal::Motion motion);  // shake, desk tap, face down, pick up
 // go_home() (declared in page.hpp) runs after a minute without a touch
 
+// What the panel is doing. app.cpp decides it (from touches, the time and the motion sensor) and sets the
+// brightness; the UI changes what it draws to match.
+enum class Screen {
+  Awake,   // in use: everything shown
+  Dimmed,  // untouched for a while: the always-on face, nudged a few pixels every minute against burn-in
+  Off,     // the panel is off (at night, or lying face down); drawn as Dimmed
+};
+void set_screen(Screen screen);
+// True once after something on screen asked to light it up (a reminder pop-up). app.cpp wakes the screen.
+bool take_wake_request();
+
 // ============================================================ Behind the scenes
 // Shared between the files in src/ui/. Pages don't need these.
 
@@ -37,5 +48,7 @@ void sound_init();
 void update_alarm_sound();
 // notifications.cpp: the pop-up and sound for a game event
 void show_notification(const pet::Event& event);
+// ui.cpp: light the screen up for something the user should see (app.cpp does it, via take_wake_request)
+void wake_screen();
 
 }  // namespace ui

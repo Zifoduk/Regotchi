@@ -159,6 +159,8 @@ Keep things within about 190 px of the centre, or the round screen will cut them
 | `set_text(label, "%d of %d", a, b)` | printf-style text (only redraws if it changed) |
 | `set_text_color(label, colors::alert)` | text colour |
 | `show(widget, true/false)` | show or hide |
+| `set_flashing(widget, true/false)` | blink it about once a second, to say "this needs you" (ignored reminders, overdue tasks) |
+| `ring_chevrons(parent, ring)` / `set_chasing(chevrons, true/false)` | chevrons (> > >) along a ring that light up one after another clockwise, to say "this is running" (an activity session) |
 | `colors::water`, `colors::dim`, ... | the palette, in `widgets.hpp` |
 
 ### Reacting to touches
@@ -197,6 +199,14 @@ To use a variable inside the lambda, list it in the brackets: `[i] { tap_row(i);
 2. Refresh the pages: only the one on screen and its neighbours (you see those while swiping).
    A page in row 1 is only refreshed while you're in its column.
 3. Refresh any open overlay, and keep the alarm sound going while the alarm rings.
+4. While the screen is dimmed, move everything a few pixels once a minute (against AMOLED burn-in).
+
+## The dimmed screen
+
+`app.cpp` decides whether the screen is awake, dimmed or off, and calls `ui::set_screen`. While it is
+dimmed or off, `screen_dimmed()` (in `page.hpp`) is true: the background pictures and page dots are hidden,
+and a page can show a calmer face. Home hides everything but the cat, its icon and a grey, drifting clock.
+Hidden widgets take no touches, so the first touch on the dimmed face just wakes the screen.
 
 ## Pop-ups and sounds for game events
 
@@ -209,10 +219,15 @@ To use a variable inside the lambda, list it in the brackets: `[i] { tap_row(i);
 ```
 
 Change the words or the sound there. `{value}` and `{text}` are filled in from the event (see
-`game/events.hpp` for what each event carries). `nullptr` means "none".
+`game/events.hpp` for what each event carries). `nullptr` means "none". Add `true` at the end of a line
+to light the screen up for that pop-up (the reminders do), so it can be read from across the desk.
 
 Sound effects are short tunes of beeps in [sound.cpp](../../src/ui/sound.cpp). To use a real
 recording instead, put a WAV file named after the sound in `src/audio/` (e.g. `src/audio/fanfare.wav`).
+
+Reminders (water, vitamins, weigh-in, activity, tasks) all use the `notify` chime, which has its own volume
+(Settings > Reminders). To give it a real sound, add `src/audio/notify.wav`. During quiet hours (22:00 - 09:00)
+`sound()` plays nothing except the alarm; the Settings volume preview still plays.
 
 ## Adding a setting
 
@@ -237,7 +252,8 @@ Sprites are PNG files in `assets/sprites/`. `art/` holds the finished art and wi
 arrays. Refer to one by its file name without `.png`: `sprite(tile, "icon_heart", 2)`.
 
 The cat's sprites are named `cat_<mood>_s<body stage>`, e.g. `cat_happy_s2`. Build the name with
-`cat_sprite("happy", stage)`.
+`cat_sprite("happy", stage)`. The moods are idle, happy, active, sleep, sad, sick, and the four sad faces for
+an ignored reminder: thirsty (water), heavy (weigh-in), unwell (vitamins) and restless (activity).
 
 **LVGL never scales a sprite at run time** (it is slow on the board). `scale` is 1 or 2, and `png2c.py` stores
 each size ready-made: a cat is stored at 256 px (scale 2) and 128 px as `<name>_half` (scale 1); an icon or

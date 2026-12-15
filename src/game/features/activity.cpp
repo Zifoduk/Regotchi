@@ -90,6 +90,23 @@ void Game::set_activity_goal(int minutes) {
   needs_save = true;
 }
 
+void Game::set_activity_minute(int minute) {
+  state.activity_minute = wrap_minute(minute);
+  needs_save = true;
+}
+
+// Once a second: the daily reminder at the chosen time, if the goal isn't met yet. While a timer runs it
+// waits, and goes off afterwards if the goal is still short.
+void Game::tick_activity_reminder(Time now) {
+  if (quiet_hours(now) || state.activity.active) return;
+  DayLog& today = edit_day(day_of(now));
+  if (today.activity_reminded || day_minute(now) < state.activity_minute) return;
+  int minutes_left = state.activity_goal - active_minutes_today(now);
+  if (minutes_left <= 0) return;
+  today.activity_reminded = true;
+  emit(EventType::ActivityDue, minutes_left);
+}
+
 // Once a second: look after a forgotten timer.
 void Game::tick_activity(Time now) {
   ActivitySession& session = state.activity;

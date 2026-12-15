@@ -43,17 +43,22 @@ Status key:
 | Water on Home | Round button left of the cat: one tap = one glass | Lowest possible friction for the most frequent action | Default |
 | Vitamins on Home | Round button right of the cat: one tap takes the next untaken dose. It shows the dose time, turns green with "DUE" when it's time, and a tick when all are taken | Same as water | Default |
 | Undo | Water, vitamins and tasks show a toast with an **Undo** button for 4 s. Only the latest action can be undone | One tap is easy to hit by mistake; undo is cheaper than a confirmation | Default |
-| Home chip | Under the date: the running activity timer ("▶ Walk 12:07", tap to open it), otherwise the next task ("Next: Call mum 17:00", tap to open Tasks) | The two things that need attention soonest | Default |
+| Home chip | Under the date: the running activity timer ("▶ Walk 12:07", tap to open it), otherwise the next task ("Next: Call mum 17:00", tap to open Tasks) with a **✓** button beside it that completes that task (with Undo) | The two things that need attention soonest | Default |
 | Progress | A sheet opened by tapping the status line at the bottom of Home (level, XP, coins, streaks, today's totals, quests, boss, bond). Tap to close; closes itself after 15 s | Glanceable without a page of its own | Default |
 | Overlays | Progress, New task and the ringing alarm cover the whole screen; swiping is disabled while one is open | Keeps one thing on screen at a time | Default |
 | Home ring | 4 arcs (water blue, vitamins green, activity orange, tasks purple), gap at the bottom for the page dots | One glance shows the whole day | Default |
 | Notifications | A pink "toast" at the top, 2.6 s each (4 s with Undo), queued. It covers the page title or clock briefly | Never covers the cat | Default |
-| Brightness | Settings has 4 levels: 100, 160, 210, 255 (of 255). Default 4 | — | Default |
-| Dimming | After 20 s untouched: brightness 70/255 by day, 16/255 at night, whatever the setting. Never fully off | AMOLED always-on display; burn-in risk is low because the cat bobs | Default |
+| Brightness | Settings has 4 levels: 100, 160, 210, 255 (of 255). Default 3 (`kDefaultBrightness`) | Full brightness wears an AMOLED fastest; 210 is still bright on a desk | Default |
+| Dimming | After 20 s untouched (`kScreenDimAfterSec`): brightness 70/255 by day, 16/255 at night (`kScreenDimLevelDay/Night`), whatever the setting. The screen shows the always-on face: no background pictures, rings, buttons, chip, status line or page dots; only the cat, its icon and a grey clock that moves to a new spot every minute | AMOLED burn-in comes from bright pixels that stay the same for hours. The clock, rings and buttons never move, and white wears the panel fastest | Default |
+| Pixel shift | While dimmed, the whole screen moves round a 3 × 3 grid of spots up to 3 px from centre (`kPixelShiftPx`), one step a minute (`kPixelShiftEveryMin`) | Spreads the wear so no pixel draws the same edge all day; too small to notice | Default |
+| Screen off | Fully off after 10 min untouched at night (`kScreenOffAfterMin`), and whenever it lies face down. A touch or picking it up wakes it | It shows nothing anyone sees for 8+ hours a night; off is the only state with no wear at all | Default |
+| Wake for pop-ups | The ringing alarm and reminder pop-ups (water, vitamins, tasks, weigh-in, activity, the 4-hour activity cap, the end of a focus trip) light the screen up as if touched, unless it lies face down | Reminders must be seen; the always-on face would hide them. Reminders never come in quiet hours, so this doesn't light up the night | Default |
 | Auto-return | Back to the home screen after 60 s untouched | The cat is the point | Default |
 | Petting | Stroke across the cat (about 140 px of finger movement) | A plain tap makes the cat hop, so pets need a stroke | Default |
 | Units | kg, litres, 24-hour clock | Matches a UK/EU user. Could become a setting | Default |
 | Sounds | Short square-wave chiptunes (tap, drink, reward, fanfare, reminder, alarm, purr) | Matches the 8-bit style | Default |
+| Reminder sound | Every reminder (water, vitamins, weigh-in, activity, tasks) plays its own rising three-note chime, `notify`, with its own volume (Settings > Reminders, default 100 %) | Asked for: a separate notification sound, so a reminder is told apart from a reward | Default |
+| Ignored reminders | The button or ring for it flashes about once a second (water: the blue button, blue ring and glass icon; vitamins: the green button and ring; weigh-in: the scale icon; activity: the orange ring on Home and on the Activity page). An overdue task flashes red on the Tasks page and on the Home chip | Asked for | — |
 
 ## Time
 
@@ -61,6 +66,7 @@ Status key:
 | :--- | :--- | :--- | :--- |
 | Day rollover | 04:00, not midnight | A glass of water at 01:00 still counts for "today" | Default |
 | Night (cat sleeps) | 23:00–07:00 | Typical sleep window; the ringing alarm wakes the cat | Default |
+| Quiet hours | 22:00–09:00 every day: no reminders, no sounds except the alarm, and nothing counts as "ignored". A reminder set inside quiet hours waits until 09:00; one set at 22:00 or later never goes off | Asked for: a global sleeping time | Decided |
 
 ## Stats (each 0–100)
 
@@ -75,18 +81,24 @@ Status key:
 **Mood → sprite** (first match wins):
 
 1. Night → sleep
-2. Health below 40 → sick
-3. Average below 40, or any stat below 15 → sad
-4. Average 75 or more → happy
-5. Otherwise → idle
+2. A reminder ignored (see Trackers) → its own sad face: thirsty (water), unwell (vitamins), heavy (weigh-in),
+   restless (activity), checked in that order
+3. Health below 40 → sick
+4. Every task on today's list done (at least one) → happy, for the rest of the day
+5. Average below 40, or any stat below 15 → sad
+6. Average 75 or more → happy
+7. Otherwise → idle
 
-Short reactions (drinking, pills, activity, rewards) override this for 2–3 s.
+Short reactions (drinking, pills, activity, rewards) override this for 2–3 s; a finished task for 4 s (happy, with a
+tick, a heart and a hop).
 
 ## Trackers
 
 | Decision | Value | Status |
 | :--- | :--- | :--- |
 | Water goal | 8 glasses × 250 ml = 2 L | Default |
+| Water reminders | On the hour, every hour from 09:00 to 21:00, while under the goal. Only in the first 15 minutes of an hour, so turning the device on at 14:30 waits for 15:00. No glass that hour within 15 minutes: the cat is thirsty | Asked for | Default |
+| Bonus glasses | Glasses past the goal earn a bonus reward (8 XP, 2 coins, 8 boss damage) instead of the normal one, for 4 glasses; after that, nothing | Asked for: extra water gives a bonus. The cap stops reward farming | Default |
 | Activity goal | 30 minutes a day | Default |
 | Activity is timed live | Pick a type (Walk, Weights, Dance, Other; the last one used is preselected), press **Start**, and the timer runs while you do it. **Pause/Resume**, **Finish** saves it. There is no way to type in minutes afterwards | Asked for: activity must be real time, not a number entered after | — |
 | Discard | Only while paused: **Hold to discard** (a tap only explains). Replaces "Stop" | A plain Stop button next to Finish would lose a workout by accident | — |
@@ -94,8 +106,9 @@ Short reactions (drinking, pills, activity, rewards) override this for 2–3 s.
 | Forgotten timer | A session auto-pauses at 4 h ("Timer paused" toast). A pause left for 30 min finishes the session automatically | A forgotten timer can't farm rewards or block the next session | Default |
 | Which day it counts for | The day the session started, even if it ends after 04:00 | — | Default |
 | Activity rewards | Per minute: 1 XP (at most 90 activity XP a day), 1 coin per 5 min, 1 boss damage | Rewards time, with a cap so very long sessions don't dominate | Default |
-| Vitamins | One: "Multivitamin" at 09:00; the time is set in Settings (15-minute steps). Several doses are supported by the rules, and the Home button takes them in order | Default |
-| Tasks | Up to 4 shown per day, above a **+ New task** button. Tap a task to complete it (with Undo); tap a completed task to reopen it. Tasks without a date show until done; overdue tasks carry over | Default |
+| Vitamins | One: "Multivitamin" at 09:00; the time is set in Settings (15-minute steps). Several doses are supported by the rules, and the Home button takes them in order. A dose untaken an hour after its reminder makes the cat unwell | Default |
+| Activity reminder | Daily at a time set in Settings (default 18:00), if the activity goal isn't met. It waits while a timer runs. An hour later, with the goal still unmet and no timer running, the cat is restless | Default |
+| Tasks | A scrolling list (up to 20) above a **+ New task** button, in three groups under coloured headings: **Done** (green, kept at the top), **Late** (red) and **To do**; each in time order. A **▼ N more** chip shows while tasks are hidden below, and a small **▲** (no words) while there are more above; tap either to scroll. The list opens scrolled to the bottom each time you come to the page, and jumps to the bottom when a task is added. Tap a task to complete it (with Undo); tap a completed task to reopen it. Tasks without a date show until done; overdue tasks carry over. A task still open 15 minutes after its time flashes red (so does one carried over from an earlier day) | Default |
 | Adding tasks | By voice: **+ New task**, hold the mic button and speak. The transcript is turned into a title, day and time; chips fix the day (Today / Tomorrow / No date) and clear the time; **Save** or **Retry** | Default |
 | Speech to text | Placeholder: the simulator "hears" a canned phrase (or the text given with the script command `say`). The device backend is still to choose (an on-device model is too big for the ESP32-S3; most likely the recording is sent to a Whisper server over Wi-Fi) | Provisional |
 | Understanding a spoken task | Rule-based ([src/game/features/task_parse.cpp](../src/game/features/task_parse.cpp)): today/tonight/tomorrow, "at five", "5:30", "5pm", noon, midnight, morning/afternoon/evening. A bare hour from 1 to 6 means afternoon; "tonight" makes any hour pm. Leading "remind me to", "I need to", "add" are removed | Default |
@@ -110,7 +123,7 @@ Short reactions (drinking, pills, activity, rewards) override this for 2–3 s.
 | Goal | 90 % of the first weigh-in; changed in Settings in 0.5 kg steps | A common first target | Default |
 | Body stages | 5 (0 = starting shape … 4 = goal reached), evenly spaced between start and goal | — | Default |
 | Stage changes | At most one step per day, in either direction | Changes feel gradual | Default |
-| Weigh-in cadence | Required at least every 7 days; reminder at 08:00 when due | The spec says weekly | Default |
+| Weigh-in cadence | Required at least every 7 days. A reminder goes off every day at a time set in Settings (default 09:00) if you haven't weighed in that day. Not weighed an hour later: the cat looks heavy and its scale icon flashes | The spec says weekly; daily reminders were asked for | Default |
 | First weigh-in | Required from day one: the cat holds up a scale until you log one | The feature is mandatory | Default |
 | Milestones | Every 1 kg of 7-day average lost: +50 XP, +25 coins | — | Default |
 | Best shape | The lowest 7-day average, shown on the Weight page | — | Default |
@@ -129,7 +142,9 @@ A straight line from the 7-day average at the plan start down to the goal. Shown
 | Comparing with the plan | The 7-day average is compared with the plan line **at the average date of the weigh-ins it includes**, not at today | The average lags behind: someone weighing weekly and exactly on the line would otherwise always look behind | Default |
 | On track | Within 0.3 kg of the line counts as on track; more below is "ahead", more above is "behind" | Normal day-to-day swings shouldn't flip the status | Default |
 | Plan weeks | Every 7 days from the start. A week ending on or under the line (with tolerance): +40 XP, +20 coins, 30 boss damage, and a toast. The page shows weeks on target out of weeks completed | A weekly win to aim for, matching the weekly weigh-in | Default |
-| Chart | Plan line (grey) and 7-day average (pink), from the plan start, at most the last 6 weeks plus 1 week ahead | Fits the round screen | Default |
+| Chart | Plan line (grey) and 7-day average (pink), with kg and date scales and a "Today" marker. Shows the plan start, or once the plan is older the last 3 weeks plus 3 weeks ahead | Fits the round screen; the scales make the lines readable as numbers | Default |
+| Trend | A straight line fitted (least squares) to the weigh-ins of the last 21 days, drawn 3 weeks ahead (gold) and given in kg/week. Needs weigh-ins at least 7 days apart | Shows where you are really heading, without one day's swing deciding it | Default |
+| Needed pace | From the 7-day average (at its own date, as above) to the goal on the plan's goal date, drawn 3 weeks ahead (green) and given in kg/week. The text is green when the trend is at least as fast, gold when slower | Being behind means the remaining plan needs a faster pace than the one chosen; this shows how much | Default |
 
 ## Settings
 
@@ -140,11 +155,14 @@ Settings is a scrolling list on the far right page. The weight goal is in Settin
 | Water goal | 4–16 glasses | 8 |
 | Activity goal | 10–120 min in 5 min steps | 30 |
 | Vitamin time | 15-minute steps | 09:00 |
+| Weigh-in reminder | 15-minute steps | 09:00 |
+| Activity reminder | 15-minute steps | 18:00 |
 | Weight goal | 0.5 kg steps (set after the first weigh-in) | 90 % of the first weigh-in |
 | Plan by | Weekly pace / Target date | Weekly pace |
 | Pace / target date | 0.1 kg steps / 1-week steps | 0.5 kg a week |
 | Sound | On / off | On |
-| Brightness | 1–4 | 4 |
+| Volumes | Alarm, Touch, Effects, Reminders: 0–100 % in 10 % steps | 80, 50, 100, 100 |
+| Brightness | 1–4 | 3 |
 | Focus trip length | 5–60 min in 5 min steps | 25 |
 | Reset game | Hold the button | — |
 
@@ -153,7 +171,7 @@ Settings is a scrolling list on the far right page. The weight goal is in Settin
 | Decision | Value | Status |
 | :--- | :--- | :--- |
 | Rewards (XP / coins / boss damage) | Glass 5/1/5 · Vitamin 10/2/10 · Activity per minute (see Trackers) · Task 15/3/15 · Weigh-in 10/2/15 · Quest 25/10/0 · Focus 30/15/25 · Plan week 40/20/30 | Default |
-| Water reward cap | Only the first goal + 4 glasses earn rewards | Default |
+| Water reward cap | Only the first goal + 4 glasses earn rewards; those 4 earn the bonus glass reward (8/2/8) | Default |
 | Levels | Level n → n+1 costs 100 × n XP; a level-up gives 20 × new level coins | Default |
 | Daily quests | 3 a day from a pool of 8, picked by the date so they're stable all day | Default |
 | Perfect Day | All 4 daily goals: +50 XP, the day's coins doubled, 40 boss damage | Default |

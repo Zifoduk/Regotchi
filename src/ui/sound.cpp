@@ -29,6 +29,8 @@ static const SoundEffect kSounds[] = {
     {"reward", pet::kSoundMisc, {{660, 70}, {880, 70}, {1320, 120}}},
     {"fanfare", pet::kSoundMisc, {{523, 90}, {659, 90}, {784, 90}, {1046, 220}}},
     {"remind", pet::kSoundMisc, {{880, 120}, {0, 80}, {880, 120}}},
+    // The notification chime for reminders: its own tune and its own volume (Settings > Reminders).
+    {"notify", pet::kSoundReminder, {{1319, 90}, {0, 40}, {1568, 90}, {0, 40}, {2093, 180}}},
     {"sad", pet::kSoundMisc, {{440, 120}, {330, 220}}},
     {"purr", pet::kSoundMisc, {{140, 60}, {0, 30}, {140, 60}}},
     {"start", pet::kSoundMisc, {{660, 60}, {990, 90}}},
@@ -46,7 +48,8 @@ static int volume_for(pet::SoundGroup group) {
   return settings.sound ? settings.volume[group] : 0;
 }
 
-void sound(const char* name) {
+// Play a sound at its group's volume, whatever the time.
+static void play(const char* name) {
   const SoundEffect* effect = find_sound(name);
   int volume = volume_for(effect ? effect->group : pet::kSoundMisc);
   if (volume == 0) return;
@@ -63,12 +66,20 @@ void sound(const char* name) {
   }
 }
 
-// A short sample at the current volume, for the Settings page.
+void sound(const char* name) {
+  const SoundEffect* effect = find_sound(name);
+  bool alarm = effect && effect->group == pet::kSoundAlarm;
+  if (!alarm && game().quiet_hours(now())) return; // quiet hours: only the alarm sounds
+  play(name);
+}
+
+// A short sample at the current volume, for the Settings page. It plays in quiet hours too: you asked for it.
 void preview_sound(pet::SoundGroup group) {
-  if (group == pet::kSoundTouch) sound("tap");
-  if (group == pet::kSoundMisc) sound("drink");
+  if (group == pet::kSoundTouch) play("tap");
+  if (group == pet::kSoundMisc) play("drink");
+  if (group == pet::kSoundReminder) play("notify");
   if (group == pet::kSoundAlarm && !game().state.alarm.ringing) {
-    sound("alarm");
+    play("alarm");
     lv_timer_t* timer = lv_timer_create(
         [](lv_timer_t*) {
           if (s_alarm_clip_volume == 0) hw().stop_clip();

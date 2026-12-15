@@ -71,8 +71,9 @@ most actions). It:
 
 1. notices a new game day: works out yesterday's streaks (`close_day`), deletes old logs, brings in
    a new weekly boss if it's a new week;
-2. asks each feature to check its timers and reminders: `tick_vitamins`, `tick_weigh_in_reminder`,
-   `tick_tasks`, `tick_alarm`, `tick_activity`, `tick_focus`. Each is in its feature's file;
+2. asks each feature to check its timers and reminders: `tick_water`, `tick_vitamins`, `tick_weigh_in_reminder`,
+   `tick_tasks`, `tick_alarm`, `tick_activity`, `tick_activity_reminder`, `tick_focus`. Each is in its feature's
+   file. No reminder goes off during quiet hours (22:00 - 09:00): one set for 08:00 waits until 09:00;
 3. moves the cat's body shape one step towards the 7-day average, if due (`update_body_stage`).
 
 ## Rewards
@@ -91,12 +92,13 @@ and levels you up as many times as the XP allows. Undoing an action calls
 
 | File | What it covers | Main functions |
 | :--- | :--- | :--- |
-| `water.cpp` | Logging glasses of water | `drink`, `undo_drink`, `set_water_goal` |
+| `water.cpp` | Logging glasses of water, the hourly reminder, bonus glasses past the goal | `drink`, `undo_drink`, `is_bonus_glass`, `set_water_goal` |
 | `vitamins.cpp` | Doses with times, reminders | `take_vitamin`, `take_next_vitamin`, `next_vitamin`, `vitamin_due` |
 | `activity.cpp` | The live exercise timer | `activity_start/pause/resume/finish/discard`, `active_minutes_today` |
 | `weight.cpp` | Weigh-ins, 7-day average, milestones, body shape | `log_weight`, `weight`, `weekly_average`, `update_body_stage` |
-| `weight_plan.cpp` | The straight-line plan to your goal | `plan`, `plan_kg_at`, `set_plan_mode/pace/target_day` |
-| `tasks.cpp` | The to-do list and its reminders | `add_task`, `complete_task`, `undo_task`, `tasks_today`, `next_task` |
+| `weight_plan.cpp` | The straight-line plan to your goal, your trend and the pace still needed | `plan`, `plan_kg_at`, `set_plan_mode/pace/target_day` |
+| `tasks.cpp` | The to-do list and its reminders | `add_task`, `complete_task`, `undo_task`, `tasks_today`, `next_task`, `task_overdue` |
+| `reminders.cpp` | Quiet hours, and which reminders have been ignored | `quiet_hours`, `ignored` |
 | `task_parse.cpp` | Understanding a spoken task | `parse_task("call mum at five")` |
 | `cat.cpp` | The four stats, mood, age, bond, petting | `stats`, `mood`, `life_stage`, `pet`, `play` |
 | `focus.cpp` | The face-down focus timer ("expedition") | `focus_start`, `focus_abort` |
@@ -118,6 +120,23 @@ from your habits every time `stats(now)` is called:
 
 `mood(now)` turns the stats into one of Idle / Happy / Active / Sleep / Sad / Sick, which picks
 the cat's sprite.
+
+### Reminders and ignored reminders
+
+Each reminder sends an event (`WaterDue`, `VitaminDue`, `WeighInDue`, `ActivityDue`, `TaskDue`) that the UI
+turns into a pop-up and the `notify` chime. If you let one slide, `ignored(now)` says so (all `false` in quiet
+hours), and `mood(now)` shows its own sad face before any other mood except Active and Sleep:
+
+| Reminder | When | Ignored after | Cat |
+| :--- | :--- | :--- | :--- |
+| Water | every hour on the hour from 09:00, while under the goal | 15 min with no glass that hour | Thirsty |
+| Vitamins | each dose's time | 60 min | Unwell |
+| Weigh-in | daily at `state.weigh_in_minute`, if not weighed today | 60 min | Heavy |
+| Activity | daily at `state.activity_minute`, if the goal isn't met | 60 min with the goal unmet and no timer running | Restless |
+| Tasks | the task's due time | 15 min: `task_overdue(task, now)` (the UI flashes it red) | (no face) |
+
+The ignored states are worked out from the day's log and the reminder times, not saved. Only "this reminder has
+gone off" is saved (`water_reminded`, `vit_reminded`, `weigh_reminded`, `activity_reminded`, `Task::reminded`).
 
 ### After every action: `check_goals`
 

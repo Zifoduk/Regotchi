@@ -31,6 +31,37 @@ static Pace plan_pace(const State& state) {
   return pace;
 }
 
+struct Trend {
+  bool has_data = false;
+  float kg_today = 0;     // the fitted line's value today
+  float kg_per_week = 0;  // kg lost a week (negative = gaining)
+};
+
+// Where your weight is heading: a straight line fitted (least squares) to the weigh-ins of
+// the last few weeks. Needs weigh-ins far enough apart for the slope to mean something.
+static Trend fit_trend(const std::vector<WeightEntry>& weights, int today) {
+  Trend trend;
+  float count = 0, sum_x = 0, sum_kg = 0, sum_xx = 0, sum_x_kg = 0;
+  int first_day = today, last_day = today - balance::kTrendDays;
+  for (const WeightEntry& entry : weights) {
+    if (entry.day > today || entry.day <= today - balance::kTrendDays) continue;
+    float x = (float)(entry.day - today);  // days from today, so the line's start is its value today
+    count++;
+    sum_x += x;
+    sum_kg += entry.kg;
+    sum_xx += x * x;
+    sum_x_kg += x * entry.kg;
+    first_day = std::min(first_day, entry.day);
+    last_day = std::max(last_day, entry.day);
+  }
+  if (count < 2 || last_day - first_day < balance::kTrendMinSpanDays) return trend;
+  float slope_per_day = (count * sum_x_kg - sum_x * sum_kg) / (count * sum_xx - sum_x * sum_x);
+  trend.has_data = true;
+  trend.kg_today = (sum_kg - slope_per_day * sum_x) / count;
+  trend.kg_per_week = -slope_per_day * 7.f;
+  return trend;
+}
+
 float Game::plan_kg_at(float d) const {
   if (state.plan.start_day < 0) return 0;
   float weeks = (d - (float)state.plan.start_day) / 7.f;
@@ -76,6 +107,21 @@ PlanInfo Game::plan(Time now) const {
     if (!weekly_average(end).has_data) continue;
     info.weeks_total++;
     if (plan_week_met(end)) info.weeks_met++;
+  }
+
+  Trend trend = fit_trend(state.weights, today);
+  info.has_trend = trend.has_data;
+  info.trend_pace = trend.kg_per_week;
+  info.trend_kg = trend.kg_today;
+
+  // The pace that still reaches the goal on the goal date, starting from the 7-day average
+  // (at the average's own date, as above).
+  info.goal_reached = average.kg <= state.goal_kg;
+  float days_left = (float)info.goal_day - average.mean_day;
+  if (!info.goal_reached && info.goal_day > today && days_left > 0) {
+    info.has_required = true;
+    info.required_pace = (average.kg - state.goal_kg) / (days_left / 7.f);
+    info.required_kg = average.kg - info.required_pace * ((float)today - average.mean_day) / 7.f;
   }
   return info;
 }

@@ -38,7 +38,9 @@ PAL = {
 BASE = PAL["P"]
 BLACK = PAL["K"]
 
-MOODS = ["idle", "happy", "active", "sleep", "sad", "sick"]
+# thirsty, heavy, unwell and restless are the sad faces for an ignored reminder
+# (water, weigh-in, vitamins, activity).
+MOODS = ["idle", "happy", "active", "sleep", "sad", "sick", "thirsty", "heavy", "unwell", "restless"]
 STAGE_WIDTH = [1.00, 0.93, 0.86, 0.80, 0.74]  # body width per weight stage
 
 # Face geometry of the idle sprite (native 128x128 pixels)
@@ -122,9 +124,56 @@ def make_sick(idle):
     return im
 
 
+def recolour(im, swap):
+    px = im.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            if px[x, y] in swap:
+                px[x, y] = swap[px[x, y]]
+    return im
+
+
+def sad_face(idle, tear=True):
+    """The sad face: dot eyes and a frown, with or without the tear."""
+    im = make_sad(idle)
+    if not tear:
+        fill(im, (47, 54, 49, 57), BASE)
+    return im
+
+
+def make_thirsty(idle):
+    # no tear (no water left!), tongue hanging out under the frown
+    im = sad_face(idle, tear=False)
+    fill(im, (63, 55, 65, 57), PAL["A"])
+    put(im, [(62, 55), (62, 56), (66, 55), (66, 56), (63, 58), (64, 58), (65, 58), (62, 57), (66, 57)])
+    return im
+
+
+def make_heavy(idle):
+    # sad and rounder: the body is widened around the unscaled face
+    return slim(sad_face(idle), 1.06)
+
+
+def make_unwell(idle):
+    # sad with a greenish, queasy tint
+    im = sad_face(idle, tear=False)
+    return recolour(im, {PAL["P"]: (0xDD, 0xEB, 0xC8, 255), PAL["A"]: (0xA9, 0xC4, 0x8E, 255)})
+
+
+def make_restless(idle):
+    # droopy half-closed eyes and a flat mouth: bored from sitting still
+    im = idle.copy()
+    erase_face(im)
+    for cx, cy in (EYE_L, EYE_R):
+        put(im, [(cx - 2, cy), (cx - 1, cy), (cx, cy), (cx + 1, cy), (cx + 2, cy)])
+        put(im, [(cx - 1, cy + 1), (cx, cy + 1), (cx + 1, cy + 1)])
+    put(im, [(61, 53), (62, 53), (63, 53), (64, 53), (65, 53), (66, 53), (67, 53)])
+    return im
+
+
 def slim(im, factor):
     """Narrow the body around the canvas centre, keeping the face crisp."""
-    if factor >= 0.999:
+    if abs(factor - 1.0) < 0.001:
         return im.copy()
     w, h = im.size
     cx = w / 2
@@ -314,8 +363,15 @@ ICONS = {
 
 
 def load_art(name):
+    """A sprite from art/, at the native 128 px the face positions above are measured in.
+    Art saved at 256 px (every pixel doubled) is halved first."""
     p = ART / f"{name}.png"
-    return clean(Image.open(p)) if p.exists() else None
+    if not p.exists():
+        return None
+    im = Image.open(p)
+    if im.size == (256, 256):
+        im = im.resize((128, 128), Image.NEAREST)
+    return clean(im)
 
 
 def main():
@@ -338,6 +394,10 @@ def main():
         "sleep": load_art("cat_sleep_s0") or make_sleep(idle),
         "sad": load_art("cat_sad_s0") or make_sad(idle),
         "sick": load_art("cat_sick_s0") or make_sick(idle),
+        "thirsty": load_art("cat_thirsty_s0") or make_thirsty(idle),
+        "heavy": load_art("cat_heavy_s0") or make_heavy(idle),
+        "unwell": load_art("cat_unwell_s0") or make_unwell(idle),
+        "restless": load_art("cat_restless_s0") or make_restless(idle),
     }
 
     written = []

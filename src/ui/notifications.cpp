@@ -4,6 +4,8 @@
 //   message: the pop-up text. {value} and {text} are replaced by the event's value and
 //            text (the comments in events.hpp say what they hold). nullptr = no pop-up.
 //   sound:   a sound effect name from sound.cpp. nullptr = silent.
+//   wake:    true = light the screen up (from dimmed or off) so the pop-up can be read. For things
+//            that happen on their own, like reminders; the alarm wakes the screen by itself (app.cpp).
 // Events not listed here show nothing. The cat's own reactions are on the home page.
 #include "ui/ui.hpp"
 
@@ -15,6 +17,7 @@ struct Notification {
   EventType event;
   const char* message;
   const char* sound;
+  bool wake = false;
 };
 
 static const Notification kNotifications[] = {
@@ -34,21 +37,23 @@ static const Notification kNotifications[] = {
     {EventType::PlanWeekMet,        "Plan week {value} on target!",             "fanfare"},
     {EventType::WeightLogged,       nullptr,                                    "reward"},
 
-    // ---- Reminders
-    {EventType::VitaminDue,         "Time for your {text}",                     "remind"},
-    {EventType::TaskDue,            "Due now: {text}",                          "remind"},
-    {EventType::WeighInDue,         "Weigh-in due! Step on the scale",          "remind"},
+    // ---- Reminders (never during quiet hours, 22:00 - 09:00)
+    {EventType::WaterDue,           "Water time - {value} glasses to go",       "notify", true},
+    {EventType::VitaminDue,         "Time for your {text}",                     "notify", true},
+    {EventType::TaskDue,            "Due now: {text}",                          "notify", true},
+    {EventType::WeighInDue,         "Time to weigh in",                         "notify", true},
+    {EventType::ActivityDue,        "Time to move - {value} min to go",         "notify", true},
 
     // ---- Activity timer
     {EventType::ActivityStarted,    nullptr,                                    "start"},
     {EventType::ActivityLogged,     "{text}: {value} min saved",                "reward"},
     {EventType::ActivityDiscarded,  "Activity discarded",                       nullptr},
     {EventType::ActivityTooShort,   "Under a minute - not saved",               nullptr},
-    {EventType::ActivityCapped,     "4 hours! Timer paused - finish when you're ready", "remind"},
+    {EventType::ActivityCapped,     "4 hours! Timer paused - finish when you're ready", "remind", true},
 
     // ---- Focus expedition
     {EventType::FocusStarted,       "Off on a {value} min expedition",          nullptr},
-    {EventType::FocusDone,          "Back from the expedition with {value} coins", "reward"},
+    {EventType::FocusDone,          "Back from the expedition with {value} coins", "reward", true},
     {EventType::FocusFailed,        "Expedition cut short - no loot",           "sad"},
 
     // ---- Everyday actions (the action itself already shows its own pop-up)
@@ -73,6 +78,7 @@ void show_notification(const pet::Event& event) {
       toast(message);
     }
     if (n.sound) sound(n.sound);
+    if (n.wake) wake_screen();
     return;
   }
 }

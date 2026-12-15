@@ -1,6 +1,8 @@
 // Activity: a live exercise timer. Two views on one page:
 //   - idle: pick a type (Walk, Weights, ...) and press Start
 //   - live: the running clock with Pause/Resume, Finish, and (when paused) Hold to discard
+// While a session runs, chevrons (> > >) light up one after another along the ring, in the
+// direction it fills.
 #include <algorithm>
 
 #include "ui/page.hpp"
@@ -8,6 +10,7 @@
 namespace ui {
 
 static const int kTypeButtons = 4;
+
 
 // ============================================================ Widgets
 static lv_obj_t* s_ring; // today's minutes against the goal
@@ -23,6 +26,7 @@ static lv_obj_t* s_live_today;
 static lv_obj_t* s_cat;
 static lv_obj_t* s_pause;
 static lv_obj_t* s_discard;
+static lv_obj_t* s_chevrons; // chase along the ring while a session runs
 
 // ============================================================ Page state
 static int s_chosen_type = -1; // -1 = not chosen: use the last type you did
@@ -89,6 +93,8 @@ static void create_live_view(lv_obj_t* tile) {
   lv_obj_set_style_text_font(button_label(s_discard), &lv_font_montserrat_14, 0);
   lv_obj_align(s_discard, LV_ALIGN_CENTER, 0, 158);
   on_hold(s_discard, "Hold to discard this activity", [] { game().activity_discard(now()); });
+
+  s_chevrons = ring_chevrons(s_live, s_ring);
 }
 
 static void create(lv_obj_t* tile) {
@@ -103,10 +109,12 @@ static void refresh() {
   pet::Time t = now();
   int today = g.active_minutes_today(t);
   lv_arc_set_value(s_ring, std::min(100, 100 * today / std::max(1, g.state.activity_goal)));
+  set_flashing(s_ring, g.ignored(t).activity); // the daily reminder was ignored
 
   const pet::ActivitySession& session = g.state.activity;
   show(s_idle, !session.active);
   show(s_live, session.active);
+  set_chasing(s_chevrons, g.activity_running());
 
   if (!session.active) {
     set_text(s_today, "Today %d / %d min  -  streak %d", today, g.state.activity_goal, g.state.streaks.activity);

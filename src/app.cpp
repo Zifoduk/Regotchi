@@ -2,7 +2,7 @@
 //
 //   app_init()  load the saved game (or start a new one), build the UI, start a 1-second timer
 //   app_loop()  run LVGL (drawing, touches, timers), then app_update()
-//   app_update() set the screen brightness, go home when idle, save when needed
+//   app_update() wake, dim or turn off the screen, go home when idle, save when needed
 //
 // Every second the timer calls game.tick() (new day, reminders, timers) and ui::update().
 #include "app.hpp"
@@ -18,9 +18,13 @@ static hal::Platform* s_hw = nullptr;
 static pet::Game s_game;          // the one and only game
 static uint32_t s_last_save = 0;  // when we last saved (LVGL milliseconds)
 static uint8_t s_brightness = 0;  // what the screen is set to now
+static bool s_face_down = false;  // lying face down (the motion sensor said so): the screen is off
+static uint32_t s_face_down_at = 0;
 
-static constexpr uint32_t kDimAfterMs = 20000;   // dim the panel after 20 s untouched
-static constexpr uint32_t kHomeAfterMs = 60000;  // and go back to the cat after a minute
+namespace balance = pet::balance;
+static constexpr uint32_t kDimAfterMs = balance::kScreenDimAfterSec * 1000;
+static constexpr uint32_t kHomeAfterMs = balance::kScreenHomeAfterSec * 1000;
+static constexpr uint32_t kOffAfterMs = balance::kScreenOffAfterMin * 60 * 1000;
 static constexpr uint32_t kSaveDebounceMs = 2000;  // save at most every 2 s (flash wears out)
 
 // Called by LVGL once a second.
@@ -52,15 +56,35 @@ void app_loop() {
   app_update();
 }
 
+// Awake while in use, dimmed (the always-on face) when untouched for a while, and fully off when
+// untouched for long at night or lying face down. The alarm and reminders wake it.
+static ui::Screen choose_screen(uint32_t idle, bool night) {
+  if (s_face_down || (night && idle > kOffAfterMs)) return ui::Screen::Off;
+  if (idle > kDimAfterMs) return ui::Screen::Dimmed;
+  return ui::Screen::Awake;
+}
+
 void app_update() {
-  // Brightness: the Settings level, full while the alarm rings, dimmed when nobody touches it.
-  uint32_t idle = lv_display_get_inactive_time(nullptr);  // ms since the last touch
+  bool ringing = s_game.state.alarm.ringing;
+  if (ringing) s_face_down = false;  // the alarm lights the screen even face down
+  // A touch since it was laid down means it is in use again (in case the sensor misses the pick-up).
+  if (s_face_down && lv_display_get_inactive_time(nullptr) < lv_tick_elaps(s_face_down_at)) s_face_down = false;
+  // The alarm and reminder pop-ups wake the screen as if it had been touched.
+  bool wake = ui::take_wake_request();
+  if ((ringing || wake) && !s_face_down) lv_display_trigger_activity(nullptr);
+
+  uint32_t idle = lv_display_get_inactive_time(nullptr);  // ms since the last touch (or wake-up)
   bool night = s_game.is_night(s_hw->local_time());
+  ui::Screen screen = choose_screen(idle, night);
+  ui::set_screen(screen);
+
+  // Brightness: the Settings level while awake, full while the alarm rings, low while dimmed.
   static const uint8_t kLevels[] = {100, 160, 210, 255};  // Settings > Brightness 1..4
   int setting = std::clamp(s_game.state.settings.brightness, 1, 4);
   uint8_t level = kLevels[setting - 1];
-  if (s_game.state.alarm.ringing) level = 255;
-  else if (idle > kDimAfterMs) level = night ? 16 : 70;  // AMOLED always-on: dim, never fully off
+  if (ringing) level = 255;
+  else if (screen == ui::Screen::Off) level = 0;
+  else if (screen == ui::Screen::Dimmed) level = night ? balance::kScreenDimLevelNight : balance::kScreenDimLevelDay;
   if (level != s_brightness) {
     s_brightness = level;
     s_hw->set_brightness(level);
@@ -72,7 +96,14 @@ void app_update() {
 }
 
 void app_on_motion(hal::Motion m) {
-  lv_display_trigger_activity(nullptr);
+  if (m == hal::Motion::FaceDown) {
+    // Screen to the desk: turn it off. No wake-up, so a later touch can be told apart (see app_update).
+    s_face_down = true;
+    s_face_down_at = lv_tick_get();
+  } else {
+    s_face_down = false;
+    lv_display_trigger_activity(nullptr);
+  }
   ui::on_motion(m);
 }
 
@@ -101,7 +132,8 @@ void app_debug_print_state() {
   pet::Time t = s_hw->local_time();
   pet::Stats s = s_game.stats(t);
   pet::WeightInfo w = s_game.weight(t);
-  static const char* const kMood[] = {"idle", "happy", "active", "sleep", "sad", "sick"};
+  static const char* const kMood[] = {"idle", "happy",   "active", "sleep",  "sad",
+                                      "sick", "thirsty", "heavy",  "unwell", "restless"};
   int m = pet::minute_of_day(t);
   std::printf(
       "[state] %02d:%02d day %d  mood=%s  hydration=%d energy=%d health=%d mood=%d\n"

@@ -74,6 +74,14 @@ void set_text_color(lv_obj_t* label, lv_color_t color);
 void set_bg_color(lv_obj_t* widget, lv_color_t color);
 void set_bg_opa(lv_obj_t* widget, lv_opa_t opa);
 void set_border_color(lv_obj_t* widget, lv_color_t color);
+// Blink a widget on and off (about once a second) to say "this needs you". Safe to call on every refresh.
+void set_flashing(lv_obj_t* widget, bool flashing);
+// Chevrons (> > >) along a ring() that light up one after another, clockwise (the way it fills).
+// `parent` must be a full-screen box with the ring centred in it. Hidden until set_chasing(..., true).
+lv_obj_t* ring_chevrons(lv_obj_t* parent, lv_obj_t* ring);
+// Show and run the chevrons, or stop and hide them. Safe to call on every refresh.
+// speed: 1 = normal, 0.5 = half as fast. It takes effect when the chase starts.
+void set_chasing(lv_obj_t* chevrons, bool chasing, float speed = 1.0f);
 
 // ============================================================ Reacting to touches
 // Give each widget a piece of code to run, usually a lambda: on_click(btn, [] { ... });

@@ -13,6 +13,7 @@ namespace pet {
 enum class EventType {
   // ---- Water and vitamins
   Drank,                // value = glasses today
+  WaterDue,             // value = glasses still to drink today (the hourly reminder)
   UndidDrink,           // value = glasses today
   PillTaken,            // value = vitamin index, text = vitamin name
   VitaminUndone,        // value = vitamin index, text = vitamin name
@@ -43,6 +44,7 @@ enum class EventType {
   ActivityDiscarded,
   ActivityTooShort,
   ActivityCapped,       // value = the cap in minutes
+  ActivityDue,          // value = minutes still to do today (the daily reminder)
 
   // ---- Rewards
   LevelUp,              // value = new level

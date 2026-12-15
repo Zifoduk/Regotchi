@@ -58,13 +58,13 @@ int Game::vitamins_taken(Time now) const {
 
 void Game::set_vitamin_minute(int index, int minute) {
   if (index < 0 || index >= (int)state.vitamins.size()) return;
-  const int kMinutesPerDay = 24 * 60;
-  state.vitamins[index].minute = ((minute % kMinutesPerDay) + kMinutesPerDay) % kMinutesPerDay;  // wrap to 00:00..23:59
+  state.vitamins[index].minute = wrap_minute(minute);
   needs_save = true;
 }
 
-// Once a second: remind about each dose when its time comes (once a day).
+// Once a second: remind about each dose when its time comes (once a day, never in quiet hours).
 void Game::tick_vitamins(Time now) {
+  if (quiet_hours(now)) return;
   DayLog& today = edit_day(day_of(now));
   int minute = day_minute(now);
   for (int i = 0; i < (int)state.vitamins.size(); i++) {

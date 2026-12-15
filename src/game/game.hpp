@@ -20,13 +20,24 @@ namespace pet {
 // ============================================================ Answers the game gives
 // Small structs returned by the "question" functions of Game.
 
-enum class Mood { Idle, Happy, Active, Sleep, Sad, Sick };
+// Thirsty, Heavy, Unwell and Restless are the sad faces for an ignored reminder (see Ignored).
+enum class Mood { Idle, Happy, Active, Sleep, Sad, Sick, Thirsty, Heavy, Unwell, Restless };
 enum class LifeStage { Kitten, Young, Adult, Elder };
 
 // The cat's four stats, each 0..100.
 struct Stats {
   int hydration = 0, energy = 0, health = 0, mood = 0;
   int average() const { return (hydration + energy + health + mood) / 4; }
+};
+
+// Reminders the user has let slide: each is true from a while after its reminder until it is done.
+// All are false during quiet hours.
+struct Ignored {
+  bool water = false;    // no glass within balance::kWaterIgnoredMin of this hour's reminder
+  bool vitamin = false;  // a dose untaken balance::kVitaminIgnoredMin after its reminder
+  bool weigh_in = false; // not weighed balance::kWeighInIgnoredMin after the daily reminder
+  bool activity = false; // goal not met balance::kActivityIgnoredMin after the reminder, and no timer running
+  bool any() const { return water || vitamin || weigh_in || activity; }
 };
 
 struct Quest {
@@ -65,6 +76,13 @@ struct PlanInfo {
   float week_target = 0;     // plan line at the end of this plan week
   int weeks_total = 0;       // finished plan weeks with data
   int weeks_met = 0;
+  bool has_trend = false;    // enough recent weigh-ins to see where you are heading
+  float trend_pace = 0;      // kg/week you have really been losing lately (negative = gaining)
+  float trend_kg = 0;        // where that trend line is today
+  bool goal_reached = false; // the 7-day average is at or under the goal
+  bool has_required = false; // the goal is not reached yet and its date is still to come
+  float required_pace = 0;   // kg/week needed from your 7-day average to reach the goal on goal_day
+  float required_kg = 0;     // where that line is today
 };
 
 // Names shown in the UI.
@@ -95,6 +113,7 @@ class Game {
   // ---- Water (features/water.cpp)
   void drink(Time now);
   bool undo_drink(Time now);                 // false if there was nothing to undo
+  bool is_bonus_glass(int glass_number) const; // a glass past the goal that earns the bonus reward
   void set_water_goal(int glasses);
 
   // ---- Vitamins (features/vitamins.cpp)
@@ -116,12 +135,14 @@ class Game {
   bool activity_running() const;             // started and not paused
   int active_minutes_today(Time now) const;  // includes a running session started today
   void set_activity_goal(int minutes);
+  void set_activity_minute(int minute); // time of the daily reminder
 
   // ---- Weight (features/weight.cpp)
   void log_weight(float kg, Time now);
   void set_weight_goal(float kg, Time now);
   WeightInfo weight(Time now) const;
   WeekAverage weekly_average(int day) const;
+  void set_weigh_in_minute(int minute); // time of the daily reminder
 
   // ---- Weight plan (features/weight_plan.cpp)
   void set_plan_mode(PlanMode mode, Time now);
@@ -134,8 +155,10 @@ class Game {
   int add_task(const std::string& title, int day, int due_minute);  // returns the new task's id
   void complete_task(int id, Time now);
   void undo_task(int id, Time now);
-  std::vector<const Task*> tasks_today(Time now) const;  // open ones first, then by time
+  std::vector<const Task*> tasks_today(Time now) const;  // done, then late, then the rest; each by time
   const Task* next_task(Time now) const;     // first open task today, nullptr if none
+  bool task_overdue(const Task& task, Time now) const; // open, and balance::kTaskIgnoredMin past its time
+  bool tasks_cleared(Time now) const;        // today's list has tasks and every one is done
 
   // ---- The cat (features/cat.cpp)
   void pet(Time now);                        // stroked on the screen
@@ -158,6 +181,10 @@ class Game {
   void set_alarm(bool enabled, int minute);
   void set_alarm_days(uint8_t mask);
 
+  // ---- Reminders: quiet hours and ignored reminders (features/reminders.cpp)
+  bool quiet_hours(Time now) const; // 22:00 -> 09:00: no reminders, no sound but the alarm
+  Ignored ignored(Time now) const;
+
   // ---- Rewards: XP, levels, coins, weekly boss (features/rewards.cpp)
   int xp_for_next_level() const;
 
@@ -173,12 +200,17 @@ class Game {
   void emit(EventType type, int value = 0, std::string text = {});  // record an event
 
   // The parts of tick() that belong to each feature (in that feature's file)
+  void tick_water(Time now);
   void tick_vitamins(Time now);
   void tick_weigh_in_reminder(Time now);
   void tick_tasks(Time now);
   void tick_alarm(Time now);
   void tick_activity(Time now);
+  void tick_activity_reminder(Time now);
   void tick_focus(Time now);
+
+  // features/reminders.cpp
+  static int reminder_minute(int minute); // when a reminder set for `minute` goes off (after quiet hours)
 
   // features/weight.cpp
   float average_kg(int day) const;
