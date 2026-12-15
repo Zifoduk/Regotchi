@@ -118,6 +118,36 @@ Weight tracking is a core part of the product and cannot be turned off.
 
 - **No shame:** after missed days, the cat is happy to see you again and offers a "welcome back" bonus quest instead of a punishment.
 
+### Making it visible (gamification v3)
+
+**The problem:** XP, levels, coins, streaks, quests, the weekly boss, bond and focus expeditions are all built, but they are easy to forget.
+
+- **Rewards can't be spent.** Coins pile up with nothing to buy, levels unlock nothing, and bond does nothing. A number that only goes up stops mattering after a few days.
+- **They are hidden.** Quests, the boss, the streak and bond all sit in the Progress overlay. Home only shows a small status line ("Kitten - Lv 1 - 3 coins").
+- **Every big moment looks the same.** A level-up, a Perfect Day, a boss kill and a finished quest all play the same sparkle and hop, much like drinking a glass of water does.
+- **The game never comes to you.** The day closes silently at 04:00 and the week rolls over with no ceremony.
+
+**The fix:** give every reward a use, and keep the game on the Home screen instead of in a menu.
+
+1. **The cat's room and shop (the coin sink).** The Home background becomes the cat's room, which fills up over time: a rug, a plant, a scratching post, a window, and the "best shape" plaque. Coins buy items in a shop page. The room is always on screen, so progress is visible at a glance. Boss loot and mystery gifts are also room items.
+2. **Levels unlock things.** Each level unlocks a shop item, a hat, a background or a new idle animation. The Progress sheet shows what comes next ("Next at Lv 6: scarf"), so XP always leads to something.
+3. **The boss on the Home screen.** The weekly boss stands small in a corner of the scene. Each logged habit fires a "-5" from the button into the boss, and it looks more battered as its HP drops. When it is defeated, it plays a knock-out animation and drops a room item.
+4. **Daily ceremonies.** These fix the forgetting, because the game comes to you:
+   - **Morning card:** the first time the device wakes each day, the cat presents today's 3 quests full-screen, and you tap to accept them.
+   - **Evening wrap-up:** goals met, coins earned, and a streak flame that grows.
+   - **Sunday report card:** a grade, plus the boss result (see "Weekly report card" above).
+5. **Always-visible markers on Home.** A streak flame beside the cat that grows with the streak length, and 3 quest pips under the clock that fill as quests are done.
+6. **Distinct celebrations.** Each big moment gets its own animation and sound, so a level-up, a Perfect Day and a boss kill each feel different from logging a glass of water.
+7. **Mystery gifts.** Now and then, after a habit is logged, the cat drops a wrapped present holding a common, rare or legendary room item. This unpredictable reward is what keeps people checking in.
+
+**Build order:** start with 4, 5 and 6. They are quick, need no change to saved data, and fix the forgetting straight away. Then build 1 and 2 together as the main piece, followed by 3 and 7.
+
+**Notes:**
+
+- **Art is the bottleneck.** Only 3 cat sprites exist today. The room, the items, the boss damage states and the ceremony screens all need art. Placeholders can stand in while the logic is built.
+- **Saved data.** Owned items, placed items and unlocks (1, 2, 7) are new saved state, so `state.hpp` and `save.cpp` must follow section 5 of the coding rules. Items 3 to 6 mostly use data that is already saved.
+- **Numbers.** Prices, unlock levels and gift odds go in `balance.hpp`, explained in `Decisions.md`.
+
 ## 5. Hardware use
 
 - **IMU:** pick up to wake, shake to play, desk tap logs water, face down starts focus mode.
@@ -143,8 +173,12 @@ Weight tracking is a core part of the product and cannot be turned off.
 7. Activity tracker
 8. Gamification v1: XP, coins, streaks, daily quests, Perfect Day
 9. Gamification v2: shop, room, weekly boss, collectibles, focus expeditions
-10. Social features
+10. Gamification v3: making it visible (daily ceremonies, Home markers, distinct celebrations, then room and
+    unlocks, boss on Home, mystery gifts)
+11. Social features
 
 ## 8. Sprite list needed
 
 Idle (2–4 frames), sleeping, eating, drinking, sad, sick, celebrating, pill time, the 5 body stages, activity variants (walk, gym, yoga, run), petting or purring, expedition leave and return, and a scale-holding sprite (weigh-in reminder).
+
+For gamification v3: room items (rug, plant, scratching post, window, best-shape plaque), the boss with 3–4 damage states and a knock-out, a streak flame in a few sizes, quest pips, a wrapped gift, the cat presenting a card (morning card and report card), and one celebration animation for each big moment.

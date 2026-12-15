@@ -10,6 +10,8 @@
 //   imu                               stream accelerometer readings (send again to stop)
 //   calibrate                         lay it flat, screen up, keep still, then send (also in Settings)
 //   vol 0..100                        speaker volume
+//   perf                              print drawing speed once a second (send again to stop)
+//   swipe left|right|up|down          change page as a swipe would
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -24,6 +26,7 @@
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -131,6 +134,77 @@ void handle_motion() {  // main loop, LVGL locked
   }
 }
 
+// ------------------------------------------------------------------ drawing speed (`perf`)
+
+// Counts what LVGL draws: frames, how long each takes, and how much of that is spent waiting for
+// the panel to take the previous strip. Printed once a second while `perf` is on.
+struct Perf {
+  bool on = false;
+  int64_t frame_start = 0, wait_start = 0, window_start = 0;
+  uint32_t frames = 0, pixels = 0;
+  int64_t frame_us = 0, frame_max_us = 0, wait_us = 0;
+} g_perf;
+
+void perf_event(lv_event_t* e) {
+  int64_t t = esp_timer_get_time();
+  switch (lv_event_get_code(e)) {
+  case LV_EVENT_RENDER_START: g_perf.frame_start = t; break;
+  case LV_EVENT_RENDER_READY: {
+    int64_t d = t - g_perf.frame_start;
+    g_perf.frames++;
+    g_perf.frame_us += d;
+    if (d > g_perf.frame_max_us) g_perf.frame_max_us = d;
+    break;
+  }
+  case LV_EVENT_FLUSH_START: {
+    const lv_area_t* a = (const lv_area_t*)lv_event_get_param(e);
+    g_perf.pixels += (uint32_t)lv_area_get_size(a);
+    break;
+  }
+  case LV_EVENT_FLUSH_WAIT_START: g_perf.wait_start = t; break;
+  case LV_EVENT_FLUSH_WAIT_FINISH: g_perf.wait_us += t - g_perf.wait_start; break;
+  default: break;
+  }
+}
+
+void perf_reset() {
+  static bool registered = false;
+  if (!registered) {
+    lv_display_add_event_cb(lv_display_get_default(), perf_event, LV_EVENT_ALL, nullptr);
+    registered = true;
+  }
+  g_perf = Perf{};
+  g_perf.window_start = esp_timer_get_time();
+}
+
+void perf_report() {  // main loop, LVGL locked
+  if (!g_perf.on) return;
+  int64_t t = esp_timer_get_time();
+  if (t - g_perf.window_start < 1000000) return;
+  uint32_t n = g_perf.frames ? g_perf.frames : 1;
+  std::printf("[perf] %2u fps | frame avg %5.1f ms max %5.1f ms | waiting for panel %4.1f ms/frame | %6u px/frame\n",
+              (unsigned)g_perf.frames, g_perf.frame_us / 1000.0 / n, g_perf.frame_max_us / 1000.0,
+              g_perf.wait_us / 1000.0 / n, (unsigned)(g_perf.pixels / n));
+  bool on = g_perf.on;
+  g_perf = Perf{};
+  g_perf.on = on;
+  g_perf.window_start = t;
+}
+
+// The swipe row (src/ui/ui.cpp builds it as a tileview on the main screen).
+void swipe(int dx, int dy) {
+  lv_obj_t* screen = lv_screen_active();
+  for (uint32_t i = 0; i < lv_obj_get_child_count(screen); i++) {
+    lv_obj_t* tv = lv_obj_get_child(screen, (int32_t)i);
+    if (!lv_obj_check_type(tv, &lv_tileview_class)) continue;
+    lv_obj_t* tile = lv_tileview_get_tile_active(tv);
+    int32_t col = lv_obj_get_x(tile) / lv_obj_get_width(tv) + dx;
+    int32_t row = lv_obj_get_y(tile) / lv_obj_get_height(tv) + dy;
+    if (col >= 0 && row >= 0) lv_tileview_set_tile_by_index(tv, (uint32_t)col, (uint32_t)row, LV_ANIM_ON);
+    return;
+  }
+}
+
 // ------------------------------------------------------------------ USB console
 
 struct Command { char text[64]; };
@@ -167,7 +241,7 @@ void console_start() {
 void print_help() {
   std::printf(
       "commands: time YYYY-MM-DD HH:MM[:SS] | shake | tap | facedown | pickup | task | print | reset | imu | calibrate | "
-      "vol N | mem\n");
+      "vol N | mem | perf | swipe left|right|up|down\n");
 }
 
 void run_command(const char* s) {  // main loop, LVGL locked
@@ -195,6 +269,18 @@ void run_command(const char* s) {  // main loop, LVGL locked
     board::imu_set_debug(!board::imu_debug());
   } else if (std::sscanf(s, "vol %d", &v) == 1) {
     board::audio_set_volume(v);
+  } else if (!std::strcmp(s, "perf")) {
+    bool was_on = g_perf.on;
+    perf_reset();
+    g_perf.on = !was_on;
+  } else if (!std::strcmp(s, "swipe left")) {
+    swipe(1, 0);  // finger moves left: the page to the right comes in
+  } else if (!std::strcmp(s, "swipe right")) {
+    swipe(-1, 0);
+  } else if (!std::strcmp(s, "swipe up")) {
+    swipe(0, 1);
+  } else if (!std::strcmp(s, "swipe down")) {
+    swipe(0, -1);
   } else if (!std::strcmp(s, "mem")) {
     // The display needs a free block of ~46 KB (DMA-capable internal RAM) for every frame it sends.
     std::printf("[mem] internal free %u (min %u, largest block %u), psram free %u\n",
@@ -256,10 +342,11 @@ extern "C" void app_main(void) {
 
   for (;;) {
     bsp_display_lock(-1);
-    app_loop();
+    app_update();  // not app_loop(): the board package's LVGL task already runs LVGL (and draws)
     handle_motion();
     handle_commands();
     handle_time();
+    perf_report();
     bsp_display_unlock();
     vTaskDelay(pdMS_TO_TICKS(10));
   }

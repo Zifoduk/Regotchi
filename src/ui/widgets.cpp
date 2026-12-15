@@ -50,22 +50,30 @@ void button_fill(lv_obj_t* button, lv_color_t fill, lv_color_t text_color) {
   }
 }
 
+// The picture for a sprite at scale 1 or 2. LVGL can't scale indexed images quickly, so png2c.py stores each
+// size ready-made: cats as "cat_x" (256 px, scale 2) and "cat_x_half" (128 px, scale 1); icons as "icon_x"
+// (scale 1) and "icon_x_2x" (scale 2).
+static const lv_image_dsc_t* sprite_picture(const std::string& name, int scale) {
+  bool cat = name.rfind("cat_", 0) == 0;
+  if (scale == 2) return sprite_get((cat ? name : name + "_2x").c_str());
+  return sprite_get((cat ? name + "_half" : name).c_str());
+}
+
 lv_obj_t* sprite(lv_obj_t* parent, const std::string& name, int scale) {
   lv_obj_t* img = lv_image_create(parent);
-  const lv_image_dsc_t* picture = sprite_get(name.c_str());
+  lv_obj_set_user_data(img, (void*)(intptr_t)scale); // set_sprite() needs it
+  const lv_image_dsc_t* picture = sprite_picture(name, scale);
   if (!picture) {
     LV_LOG_WARN("missing sprite %s", name.c_str());
     return img;
   }
   lv_image_set_src(img, picture);
-  lv_obj_set_size(img, picture->header.w * scale, picture->header.h * scale);
-  lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH);
-  lv_image_set_antialias(img, false); // keep the pixels square and sharp
+  lv_obj_set_size(img, picture->header.w, picture->header.h); // drawn 1:1, never scaled
   return img;
 }
 
 void set_sprite(lv_obj_t* img, const std::string& name) {
-  const lv_image_dsc_t* picture = sprite_get(name.c_str());
+  const lv_image_dsc_t* picture = sprite_picture(name, (int)(intptr_t)lv_obj_get_user_data(img));
   if (!picture) {
     LV_LOG_WARN("missing sprite %s", name.c_str());
     return;
@@ -74,8 +82,7 @@ void set_sprite(lv_obj_t* img, const std::string& name) {
 }
 
 lv_obj_t* background(lv_obj_t* parent, const std::string& name) {
-  lv_obj_t* img = sprite(parent, name, 1);
-  lv_obj_set_size(img, kScreen, kScreen);
+  lv_obj_t* img = sprite(parent, name, 1); // already screen-sized (tools/png2c.py): drawn 1:1, no scaling
   lv_obj_align(img, LV_ALIGN_CENTER, 0, 0);
   lv_obj_move_background(img);
   return img;
@@ -92,8 +99,72 @@ lv_obj_t* backdrop(lv_obj_t* parent, int diameter) {
   return disc;
 }
 
+// Speed: a ring is a screen-sized arc, and LVGL draws an arc by walking every row of its whole square box
+// with per-pixel masks, even where nothing is drawn (the hole, the far side). On the board that was half of
+// every redraw on Home. Before LVGL draws a ring, shrink the area it may draw to the box around the ring's
+// actual sweep, and skip it entirely when the area being redrawn doesn't reach it (e.g. inside the hole).
+static lv_area_t s_saved_clip; // the clip area while a ring is drawn (LVGL draws one object at a time)
+
+// The box around the part of a circle between start and end (degrees, 0 = 3 o'clock, clockwise),
+// between radius inner and outer, centred on (cx, cy).
+static lv_area_t sweep_box(int32_t cx, int32_t cy, int32_t inner, int32_t outer, int32_t start, int32_t end) {
+  while (end < start) end += 360;
+  lv_area_t box = {INT16_MAX, INT16_MAX, INT16_MIN, INT16_MIN};
+  auto add = [&](int32_t deg, int32_t r) {
+    int32_t x = cx + (lv_trigo_cos((int16_t)(deg % 360)) * r >> LV_TRIGO_SHIFT);
+    int32_t y = cy + (lv_trigo_sin((int16_t)(deg % 360)) * r >> LV_TRIGO_SHIFT);
+    box.x1 = LV_MIN(box.x1, x), box.y1 = LV_MIN(box.y1, y);
+    box.x2 = LV_MAX(box.x2, x), box.y2 = LV_MAX(box.y2, y);
+  };
+  for (int32_t r : {inner, outer}) {
+    add(start, r);
+    add(end, r);
+  }
+  for (int32_t axis = 0; axis <= 720; axis += 90) // the circle's outermost points the sweep passes
+    if (axis > start && axis < end) add(axis, outer);
+  return box;
+}
+
+static void ring_draw_begin(lv_event_t* e) {
+  lv_obj_t* arc = lv_event_get_target_obj(e);
+  lv_layer_t* layer = lv_event_get_layer(e);
+  lv_area_t coords;
+  lv_obj_get_coords(arc, &coords);
+  int32_t cx = (coords.x1 + coords.x2) / 2, cy = (coords.y1 + coords.y2) / 2;
+  int32_t pad = lv_obj_get_style_pad_left(arc, LV_PART_MAIN);
+  int32_t width = LV_MAX(lv_obj_get_style_arc_width(arc, LV_PART_MAIN),
+                         lv_obj_get_style_arc_width(arc, LV_PART_INDICATOR));
+  int32_t outer = LV_MIN(lv_area_get_width(&coords), lv_area_get_height(&coords)) / 2 - pad;
+  int32_t rotation = lv_arc_get_rotation(arc);
+  lv_area_t box = sweep_box(cx, cy, LV_MAX(outer - width, 0), outer, lv_arc_get_bg_angle_start(arc) + rotation,
+                            lv_arc_get_bg_angle_end(arc) + rotation);
+  lv_area_increase(&box, width / 2 + 2, width / 2 + 2); // the rounded ends stick out half a width
+  s_saved_clip = layer->_clip_area;
+  lv_area_t clip = {LV_MAX(box.x1, s_saved_clip.x1), LV_MAX(box.y1, s_saved_clip.y1),
+                    LV_MIN(box.x2, s_saved_clip.x2), LV_MIN(box.y2, s_saved_clip.y2)};
+  if (clip.x1 > clip.x2 || clip.y1 > clip.y2) {
+    lv_event_stop_processing(e); // nothing of the ring in the area being redrawn
+    return;
+  }
+  // Inside the hole: the farthest corner of the redrawn area is closer to the centre than the inner edge.
+  int32_t hole = outer - width - 2;
+  int32_t dx = LV_MAX(LV_ABS(clip.x1 - cx), LV_ABS(clip.x2 - cx));
+  int32_t dy = LV_MAX(LV_ABS(clip.y1 - cy), LV_ABS(clip.y2 - cy));
+  if (hole > 0 && dx * dx + dy * dy < hole * hole) {
+    lv_event_stop_processing(e);
+    return;
+  }
+  layer->_clip_area = clip;
+}
+
+static void ring_draw_end(lv_event_t* e) {
+  lv_event_get_layer(e)->_clip_area = s_saved_clip;
+}
+
 lv_obj_t* ring(lv_obj_t* parent, int size, int width, int start_deg, int end_deg, lv_color_t color) {
   lv_obj_t* arc = lv_arc_create(parent);
+  lv_obj_add_event_cb(arc, ring_draw_begin, (lv_event_code_t)(LV_EVENT_DRAW_MAIN | LV_EVENT_PREPROCESS), nullptr);
+  lv_obj_add_event_cb(arc, ring_draw_end, LV_EVENT_DRAW_MAIN, nullptr);
   lv_obj_set_size(arc, size, size);
   lv_obj_center(arc);
   lv_arc_set_bg_angles(arc, start_deg, end_deg);

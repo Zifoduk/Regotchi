@@ -242,10 +242,10 @@ void on_motion(hal::Motion motion) {
   case hal::Motion::Shake:
     s_game->play(t);
     break;
-  // case hal::Motion::DeskTap:
-  //   s_game->drink(t);
-  //   toast_undo("Tap! Glass of water logged", [] { game().undo_drink(now()); });
-  //   break;
+  case hal::Motion::DeskTap:
+    // s_game->drink(t);
+    // toast_undo("Tap! Glass of water logged", [] { game().undo_drink(now()); });
+    break;
   case hal::Motion::FaceDown:
     s_game->focus_start(t);
     break;

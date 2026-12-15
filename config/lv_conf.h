@@ -30,10 +30,9 @@
 #define LV_USE_THEME_DEFAULT 1
 #define LV_THEME_DEFAULT_DARK 1
 
-/* Cache decoded/transformed images a little to keep scaled sprites cheap. */
+/* Sprites are indexed (tools/png2c.py) and are stored at the size they are drawn, so LVGL draws them 1:1
+ * straight from flash. LV_BIN_DECODER_RAM_LOAD stays off: it would decode every sprite into a 32-bit copy
+ * in RAM (256 KB for a cat), which is slow and overflows the cache. Never scale a sprite at run time. */
 #define LV_CACHE_DEF_SIZE (256 * 1024)
-// Sprites are indexed (tools/png2c.py): decode each one to full colour once and keep it in the
-// cache above. Without this LVGL decodes them in strips while drawing, which breaks scaled sprites.
-#define LV_BIN_DECODER_RAM_LOAD 1
 
 #endif

@@ -1,7 +1,8 @@
 // The app: owns the one Game and connects it to the UI and the device.
 //
 //   app_init()  load the saved game (or start a new one), build the UI, start a 1-second timer
-//   app_loop()  run LVGL (drawing, touches, timers), set the screen brightness, save when needed
+//   app_loop()  run LVGL (drawing, touches, timers), then app_update()
+//   app_update() set the screen brightness, go home when idle, save when needed
 //
 // Every second the timer calls game.tick() (new day, reminders, timers) and ui::update().
 #include "app.hpp"
@@ -48,7 +49,10 @@ void app_save_now() {
 
 void app_loop() {
   lv_timer_handler();
+  app_update();
+}
 
+void app_update() {
   // Brightness: the Settings level, full while the alarm rings, dimmed when nobody touches it.
   uint32_t idle = lv_display_get_inactive_time(nullptr);  // ms since the last touch
   bool night = s_game.is_night(s_hw->local_time());

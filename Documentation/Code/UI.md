@@ -233,13 +233,18 @@ arrays. Refer to one by its file name without `.png`: `sprite(tile, "icon_heart"
 The cat's sprites are named `cat_<mood>_s<body stage>`, e.g. `cat_happy_s2`. Build the name with
 `cat_sprite("happy", stage)`.
 
+**LVGL never scales a sprite at run time** (it is slow on the board). `scale` is 1 or 2, and `png2c.py` stores
+each size ready-made: a cat is stored at 256 px (scale 2) and 128 px as `<name>_half` (scale 1); an icon or
+boss is stored as-is (scale 1) and doubled as `<name>_2x` (scale 2). `sprite()` and `set_sprite()` pick the
+right one. Draw cat art at 256 px; 128 px placeholder cats are doubled automatically.
+
 ### Page backgrounds
 
-A sprite named `view_*` is a full-screen scene (224 × 224, stretched to the screen). Give a page one with
+A sprite named `view_*` is a full-screen scene (drawn 1:1; `png2c.py` scales the 224 × 224 art to the 466 px screen at build time). Give a page one with
 `.background = "view_2"` in its `Page`; the framework draws it behind the page's widgets
 (`background()` in `widgets.hpp`). `png2c.py` stores these as RGB565 so LVGL draws them straight from
 flash (an indexed image would be decoded into a 196 KB copy in RAM on every draw), and darkens them by
-`BACKGROUND_BRIGHTNESS` so the text stays readable. About 98 KB of flash each; pages can share one.
+`BACKGROUND_BRIGHTNESS` so the text stays readable. About 434 KB of flash each; pages can share one.
 
 ## Seeing your page without clicking around
 

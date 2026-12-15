@@ -10,7 +10,7 @@ small number per pixel saying which palette colour it is:
   up to 16 colours  -> I4: 4 bits a pixel (a 128x128 cat: 8 KB instead of 64 KB)
   up to 256 colours -> I8: 8 bits a pixel
   more              -> ARGB8888: 32 bits a pixel, the colour itself
-Full-screen backgrounds (names starting "view_") are stored as RGB565 instead: LVGL draws it straight
+Full-screen backgrounds (names starting "view_") are scaled to the screen size and stored as RGB565 instead: LVGL draws it straight
 from flash, whereas an indexed image is first decoded into a 32-bit copy in RAM (196 KB for 224x224).
 Every sprite has its own palette, so the 16-colour limit is per sprite, not shared.
 
@@ -42,6 +42,9 @@ def bgra(pixel):
 
 
 BACKGROUND_PREFIX = "view_"
+CAT_SIZE = 256  # cats are stored at 256 px (and 128 px as "<name>_half"); LVGL never scales an indexed image
+DOUBLED_PREFIXES = ("icon_", "boss_")  # also stored doubled, as "<name>_2x"
+BACKGROUND_SIZE = 466  # the screen: backgrounds are scaled to this here, so LVGL draws them 1:1 (no per-frame transform)
 BACKGROUND_BRIGHTNESS = 0.4  # 1.0 = as drawn; lower keeps the white text readable on the pastel scenes
 
 
@@ -91,11 +94,27 @@ def main():
     table = []
     formats = {}
     total = 0
+    # (name, image) to store. Scaled sprites are made here, not by LVGL, which draws them 1:1 (see below).
+    items = []
     for name, path in sorted(sprites.items()):
-        im = Image.open(path)
+        im = Image.open(path).convert("RGBA")
+        if name.startswith(BACKGROUND_PREFIX):
+            items.append((name, im.resize((BACKGROUND_SIZE, BACKGROUND_SIZE), Image.BILINEAR)))
+        elif name.startswith("cat_"):
+            if im.width < CAT_SIZE:  # 128 px placeholder art: double it
+                im = im.resize((CAT_SIZE, CAT_SIZE), Image.NEAREST)
+            items.append((name, im))
+            items.append((name + "_half", im.resize((CAT_SIZE // 2, CAT_SIZE // 2), Image.NEAREST)))
+        else:
+            items.append((name, im))
+            if name.startswith(DOUBLED_PREFIXES):
+                items.append((name + "_2x", im.resize((im.width * 2, im.height * 2), Image.NEAREST)))
+    for name, im in items:
         w, h = im.size
-        pixels = list(clean_pixels(im))
-        data, cf, stride = (encode_rgb565 if name.startswith(BACKGROUND_PREFIX) else encode)(pixels, w)
+        if name.startswith(BACKGROUND_PREFIX):
+            data, cf, stride = encode_rgb565(list(clean_pixels(im)), w)
+        else:
+            data, cf, stride = encode(list(clean_pixels(im)), w)
         formats[cf] = formats.get(cf, 0) + 1
         total += len(data)
         c.append(f"static const uint8_t data_{name}[] = {{")

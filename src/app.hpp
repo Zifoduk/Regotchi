@@ -1,11 +1,13 @@
 // The application: owns the game, the UI and the glue between them.
 // A platform's main() creates the LVGL display + touch input, then calls
-// app_init() once and app_loop() continuously.
+// app_init() once and app_loop() continuously. A platform whose LVGL already runs on its own task (the
+// board) calls app_update() instead, so LVGL is only ever run from that one task.
 #pragma once
 #include "hal/hal.hpp"
 
 void app_init(hal::Platform& platform);
-void app_loop();                     // runs LVGL timers and the game tick
+void app_loop();                     // runs LVGL timers, then app_update()
+void app_update();                   // brightness, going home when idle, saving (LVGL must be locked)
 void app_on_motion(hal::Motion m);   // IMU gestures from the platform
 void app_save_now();
 
