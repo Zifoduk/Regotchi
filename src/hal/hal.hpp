@@ -91,6 +91,9 @@ class Platform {
   // Persistent storage (NVS / flash on the device, a file in the simulator).
   virtual bool load(std::string& out) = 0;
   virtual bool save(const std::string& data) = 0;
+  // A second slot, for a save this firmware couldn't read (see app_init), so it isn't lost when a new game starts.
+  virtual bool load_backup(std::string& out) = 0;
+  virtual bool save_backup(const std::string& data) = 0;
 };
 
 } // namespace hal

@@ -11,6 +11,7 @@ class with *virtual* functions (functions each device fills in its own way):
 | `set_brightness(level)` | darkens the window | the AMOLED panel |
 | `tone(hz, ms)`, `play_clip(...)` | your speakers (SDL audio) | the ES8311 speaker |
 | `load(text)` / `save(text)` | `sim_save.txt` | flash (NVS) |
+| `load_backup(text)` / `save_backup(text)` | `sim_save.txt.backup` | flash (NVS, key `backup`) |
 | `speech_begin()` / `speech_end(text)` | canned phrases | not yet (no speech-to-text) |
 | `calibrate_motion()` | nothing | records which way is "face up" |
 | `wifi_...()` (scan, join, forget, status) | made-up networks; any password connects | Wi-Fi (`board_wifi.*`); remembered networks are kept in flash |
@@ -27,7 +28,10 @@ samples. Both platforms use it.
 Each platform's `main` sets up the screen and touch, then calls:
 
 - `app_init(platform)`: loads the save (or starts a new game), builds the UI with `ui::init`, and
-  starts a once-a-second timer that runs `game.tick()` and `ui::update()`.
+  starts a once-a-second timer that runs `game.tick()` and `ui::update()`. If there is a save but the game
+  can't read it (it is from newer firmware, or damaged), it is first copied to the backup slot, so the new
+  game doesn't save over it. `app_restore_backup()` (the `restore` console command, key **B** in the
+  simulator) swaps the game and the backup, if this firmware can read the backup. Restoring again swaps them back.
 - `app_loop()`, over and over (the simulator): runs LVGL (drawing, touches, animations, timers), sets the brightness
   (dim after 20 s, off after 10 min at night or when face down, back home after 60 s; see "Screen" in
   Decisions.md), tells the UI which of those the screen is in (`ui::set_screen`) and saves 2 s after any change.
@@ -103,6 +107,7 @@ cmake --build build -j && ctest --test-dir build --output-on-failure
 The UI has one automatic test, the **smoke test** ([tools/smoke_test.py](../../tools/smoke_test.py)), which
 `ctest` also runs. It starts the simulator headless twice, once with a new game and once with the 9-day save in
 `tests/saves/v1_full.txt`. Each time it runs `tour`, then a few real taps (adding tasks, drinking, the alarm).
+A third run checks the backup: an unreadable save is kept as the backup, and restoring it swaps it back in.
 It fails if the simulator crashes or reports an error, if LVGL logs a warning, if the old save doesn't load, or
 if a screenshot is missing or blank. It doesn't know what a page *should* look like: look at the screenshots in
 `build/smoke/` yourself after changing a screen. A new page or overlay is included automatically once it is in

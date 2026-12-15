@@ -138,9 +138,18 @@ class SimPlatform : public hal::Platform {
     return true;
   }
 
-  bool load(std::string& out) override {
-    if (g_save_path.empty()) return false;
-    std::ifstream f(g_save_path);
+  bool load(std::string& out) override { return read_file(g_save_path, out); }
+  bool save(const std::string& data) override { return write_file(g_save_path, data); }
+  // The backup sits next to the save: sim_save.txt.backup
+  bool load_backup(std::string& out) override { return read_file(backup_path(), out); }
+  bool save_backup(const std::string& data) override { return write_file(backup_path(), data); }
+
+ private:
+  static std::string backup_path() { return g_save_path.empty() ? "" : g_save_path + ".backup"; }
+
+  static bool read_file(const std::string& path, std::string& out) {
+    if (path.empty()) return false;
+    std::ifstream f(path);
     if (!f) return false;
     std::stringstream ss;
     ss << f.rdbuf();
@@ -148,14 +157,14 @@ class SimPlatform : public hal::Platform {
     return true;
   }
 
-  bool save(const std::string& data) override {
-    if (g_save_path.empty()) return true;
-    std::string tmp = g_save_path + ".tmp";
+  static bool write_file(const std::string& path, const std::string& data) {
+    if (path.empty()) return true;
+    std::string tmp = path + ".tmp";
     {
       std::ofstream f(tmp, std::ios::trunc);
       if (!(f << data)) return false;
     }
-    return std::rename(tmp.c_str(), g_save_path.c_str()) == 0;
+    return std::rename(tmp.c_str(), path.c_str()) == 0;
   }
 };
 
@@ -274,6 +283,9 @@ void handle_key(char c) {
   case 'a':
     app_debug_ring_alarm();
     break;
+  case 'b':
+    app_restore_backup();
+    break;
   case 'r':
     app_debug_reset();
     break;
@@ -299,7 +311,7 @@ void print_help() {
               "  G / H / D / W skip ahead 10 min / 1 hour / 1 day / 1 week\n"
               "  M             game speed x1 -> x60 -> x600\n"
               "  N             add a sample task      P  print state\n"
-              "  A             ring the alarm now\n"
+              "  A             ring the alarm now     B  swap the game and the backup save\n"
               "  (New task: hold the mic button; the simulator hears a canned phrase)\n"
               "  R             reset to a new game    X  screenshot (BMP)\n"
               "  Esc           quit (state is saved to %s)\n\n",

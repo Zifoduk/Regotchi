@@ -289,6 +289,45 @@ These ideas are on hold and not part of the order above. Pick them up only after
 
 **Order if picked up:** run `perf` on the board, then build items 1 and 2 together, starting with the placeholder face.
 
+### Backburner: recovering from a bad update (waits for an SD card)
+
+On hold until there is a microSD card for the board. Check that the board revision has a card slot, and which pins
+it uses, before starting.
+
+**Built so far:** a save the firmware can't read (for example from newer firmware) is kept in a backup slot in NVS
+instead of being saved over, and the `restore` console command (key **B** in the simulator) swaps it back in. That
+needs a computer, and it only covers one of the ways an update can go wrong:
+
+- **The new firmware refuses the save.** The backup covers this, but restoring needs the USB console.
+- **The new firmware reads the save wrongly** (a bug in an `upgrade()` step). The wrong values are saved over the
+  original within 2 seconds, and the backup doesn't help, because the save loaded "successfully".
+- **The new firmware crashes or won't start.** The save is safe in NVS, but no screen can be reached to restore it.
+
+The ideas, all doable on the board without a computer once there is a card:
+
+1. **A backup on the first boot of a new firmware version.** Before the new firmware touches the save, copy it to
+   the backup slot and to the card. Store a build ID next to the save to notice a new version, or copy whenever the
+   save's version is older than `kSaveVersion`. This covers the most likely real failure (the second one above).
+2. **Save history on the card.** A dated copy once a day, keeping the last few weeks, plus export and import, so a
+   save can be moved to a computer and back. The save in NVS stays the main copy, so the cat still works with the
+   card out.
+3. **Restore from Settings.** A "Restore backup" row, shown only when a backup exists that this firmware can read,
+   with a hold to confirm (like discarding an activity). It offers the NVS backup and the copies on the card, and
+   calls `app_restore_backup()` for the NVS one. Restoring is a swap, so it can be undone.
+4. **Safe mode.** Count quick reboots in memory that survives a reset (RTC memory). After 3 crashes within a short
+   time, start without loading the save and never write it, and show a plain screen: try again, restore a backup
+   from the card, or install firmware from the card.
+5. **Firmware from the card, with automatic rollback.** Change the single `factory` app partition to two OTA
+   partitions and turn on ESP-IDF's app rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). A new build marks itself
+   good only after it has loaded the save and run for a minute; if it crashes first, the bootloader goes back to the
+   previous one. With a card, an update can be a `firmware.bin` on it, and the last good firmware can stay on it.
+   This is also the groundwork for updates over Wi-Fi.
+   - Changing the partition table erases NVS when it is flashed, so export the save to the card first (idea 2).
+   - Two app slots need room: they are 8 MB now, so either a 16 MB flash chip or smaller slots.
+
+**Order if picked up:** 1 and 3 first (small, no new saved data, testable in the simulator; 1 can start before the
+card arrives), then 2 once the card works, then 4, then 5 together with Wi-Fi updates.
+
 ## 8. Sprite list needed
 
 Idle (2–4 frames), sleeping, eating, drinking, sad, sick, celebrating, pill time, the 5 body stages, activity variants (walk, gym, yoga, run), petting or purring, expedition leave and return, and a scale-holding sprite (weigh-in reminder).

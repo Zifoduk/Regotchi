@@ -217,8 +217,10 @@ when it loads:
    fails if there is no save of the current version.
 4. Run the tests.
 
-A save with a version newer than the firmware (after going back to older firmware) is refused, and the game
-starts fresh, because its values may mean something the old firmware doesn't know. Raise `kOldestSaveVersion`
+A save with a version newer than the firmware (after going back to older firmware) is refused, because its
+values may mean something the old firmware doesn't know. `app.cpp` keeps it as the backup and starts a new
+game; after updating the firmware again, the `restore` console command (key **B** in the simulator) brings
+it back. There is one backup slot: the next unreadable save replaces it. Raise `kOldestSaveVersion`
 only if you remove the steps for the oldest versions, which would wipe devices still on them.
 
 ### Add a new feature

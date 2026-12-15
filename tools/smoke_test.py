@@ -6,6 +6,7 @@
 ctest runs it (see CMakeLists.txt). It runs the simulator twice: once with a new game, and once with a save
 from tests/saves/ that has 9 days of history. It fails if the simulator crashes or exits with an error, if
 LVGL logs a warning or an error, if the old save does not load, or if a screenshot is missing or blank.
+A last run checks that a save the simulator can't read is kept as the backup and can be restored (key B).
 The screenshots stay in the output folder (one subfolder per run) so you can look at them afterwards.
 """
 import shutil
@@ -84,6 +85,57 @@ def run(name, save, start, script, out_dir):
     return problems
 
 
+def sim(folder, script, start="2026-12-20 13:30"):
+    """Runs the simulator headless on folder/save.txt (its backup is save.txt.backup) and returns its output."""
+    args = [str(SIM), "--headless", "--save", str(folder / "save.txt"), "--start", start, "--script", script]
+    result = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT_S)
+    output = result.stdout + result.stderr
+    with open(folder / "output.txt", "a") as log:
+        log.write(f"$ {script}\n{output}\n")
+    if result.returncode != 0:
+        output += f"\n(exited with {result.returncode})"
+    return output
+
+
+def check_backup(out_dir):
+    """A save from newer firmware is kept as the backup, not saved over, and restoring swaps it back in."""
+    name = "backup"
+    folder = out_dir / name
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    save, backup = folder / "save.txt", folder / "save.txt.backup"
+    old = OLD_SAVE.read_text()
+    newer = old.replace("version 1\n", "version 99\n", 1)
+    problems = []
+
+    # 1. Start with a save this firmware can't read: it becomes the backup and a new game starts.
+    save.write_text(newer)
+    output = sim(folder, "wait 500; print")
+    if "kept it as the backup" not in output or "started a new game" not in output:
+        problems.append("an unreadable save did not start a new game with a backup")
+    if not backup.exists() or backup.read_text() != newer:
+        problems.append("the backup is not an exact copy of the unreadable save")
+    if save.read_text() == newer:
+        problems.append("the unreadable save was not replaced by the new game")
+
+    # 2. Restoring a backup this firmware still can't read changes nothing.
+    new_game = save.read_text()
+    output = sim(folder, "wait 500; key b; wait 500")
+    if "can't read the backup" not in output or save.read_text() != new_game or backup.read_text() != newer:
+        problems.append("restoring an unreadable backup changed something")
+
+    # 3. Once the firmware can read it (here: an old save as the backup), restoring swaps the two.
+    backup.write_text(old)
+    output = sim(folder, "wait 500; key b; wait 500; print")
+    if "restored the backup" not in output or "lv 6 " not in output:
+        problems.append("restoring a readable backup did not bring back the 9-day game")
+    if "progress 0 1 " not in backup.read_text():
+        problems.append("after restoring, the backup is not the new game it replaced")
+
+    print(f"{name}: {'ok' if not problems else 'failed'}, the saves are in {folder}")
+    return problems
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -99,4 +151,10 @@ if __name__ == "__main__":
             output = out_dir / name / "output.txt"
             if output.exists():
                 print(output.read_text())
+    problems = check_backup(out_dir)
+    for problem in problems:
+        print(f"  FAIL backup: {problem}")
+    if problems:
+        failed = True
+        print((out_dir / "backup" / "output.txt").read_text())
     sys.exit(1 if failed else 0)

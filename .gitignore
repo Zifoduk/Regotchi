@@ -2,6 +2,7 @@ build/
 .cache/
 *.bmp
 sim_save.txt
+sim_save.txt.backup
 __pycache__/
 .vscode/*
 !.vscode/launch.json

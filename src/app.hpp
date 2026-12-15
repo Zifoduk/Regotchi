@@ -13,6 +13,9 @@ void app_loop();                   // runs LVGL timers, then app_update()
 void app_update();                 // brightness, going home when idle, saving (LVGL must be locked)
 void app_on_motion(hal::Motion m); // IMU gestures from the platform
 void app_save_now();
+// Swap the game for the backup: a save that couldn't be read at start-up (see app_init). Restoring again swaps
+// them back. False, and nothing changes, if there is no backup or this firmware can't read it.
+bool app_restore_backup();
 
 // Debug hooks used by the simulator's keyboard shortcuts.
 void app_debug_add_sample_task();

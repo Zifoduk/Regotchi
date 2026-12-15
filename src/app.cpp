@@ -36,7 +36,14 @@ static void tick_timer(lv_timer_t*) {
 void app_init(hal::Platform& platform) {
   s_hw = &platform;
   std::string data;
-  if (!(platform.load(data) && s_game.deserialize(data))) {
+  bool loaded = platform.load(data);
+  if (!(loaded && s_game.deserialize(data))) {
+    // A save we can't read (from newer firmware, or damaged) is kept, not saved over: app_restore_backup() can
+    // bring it back once the firmware can read it again.
+    if (loaded && !data.empty()) {
+      bool kept = platform.save_backup(data);
+      std::printf("[app] could not read the save; %s\n", kept ? "kept it as the backup" : "keeping a backup failed");
+    }
     s_game.new_game(platform.local_time());
     std::printf("[app] started a new game\n");
   }
@@ -136,6 +143,28 @@ void app_debug_ring_alarm() {
   s_game.set_alarm_days(0x7F); // every day
   s_game.set_alarm(true, pet::minute_of_day(t));
   std::printf("[debug] alarm set to ring now\n");
+}
+
+bool app_restore_backup() {
+  std::string backup;
+  if (!s_hw->load_backup(backup) || backup.empty()) {
+    std::printf("[app] there is no backup\n");
+    return false;
+  }
+  if (pet::Game check; !check.deserialize(backup)) {
+    std::printf("[app] this firmware can't read the backup either\n");
+    return false;
+  }
+  // A swap: the game you have becomes the backup first, so restoring again brings it back.
+  if (!s_hw->save_backup(s_game.serialize())) {
+    std::printf("[app] could not keep the current game as the backup, so nothing changed\n");
+    return false;
+  }
+  s_game.deserialize(backup);
+  app_save_now();
+  std::printf("[app] restored the backup; the game you had is now the backup\n");
+  ui::update();
+  return true;
 }
 
 std::vector<std::string> app_debug_screens() {

@@ -155,8 +155,8 @@ if (!(in >> l.activity_xp)) in.clear();  // older saves have no activity_xp
 
 **5.5 Raise `kSaveVersion` only to change what an existing value means, and convert old saves.**
 Add a step to `upgrade()` in `save.cpp` and a save of the new version to `tests/saves/`
-(see [Game.md](Game.md#changing-the-meaning-of-a-saved-value)). A save with an unknown version is thrown
-away and the user starts a new game.
+(see [Game.md](Game.md#changing-the-meaning-of-a-saved-value)). A save with an unknown version can't be
+loaded: the user starts a new game, and the old save is only kept as the backup.
 
 **5.6 Never edit or delete the saves in `tests/saves/`.** They stand for saves on devices in the field.
 

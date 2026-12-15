@@ -7,6 +7,7 @@
 //   time 2026-12-14 18:30[:05]   set the clock (tools/esp32.sh does this after flashing)
 //   shake | facedown | pickup         fake a gesture
 //   task | print | reset              same as the simulator's N, P and R keys
+//   restore                           swap the game and the backup save (a save that couldn't be read)
 //   imu                               stream accelerometer readings (send again to stop)
 //   calibrate                         lay it flat, screen up, keep still, then send (also in Settings)
 //   vol 0..100                        speaker volume
@@ -39,6 +40,7 @@ namespace {
 const char* const TAG = "main";
 const char* const kNvsNamespace = "pet";
 const char* const kNvsKey = "save";
+const char* const kNvsBackupKey = "backup"; // a save this firmware couldn't read (see app_init)
 
 // ------------------------------------------------------------------ platform
 
@@ -71,29 +73,35 @@ class BoardPlatform : public hal::Platform {
 
   // Speech to text has no backend on the device yet: the New task screen says it didn't catch that.
 
-  bool load(std::string& out) override {
+  bool load(std::string& out) override { return read_blob(kNvsKey, out); }
+  bool save(const std::string& data) override { return write_blob(kNvsKey, data); }
+  bool load_backup(std::string& out) override { return read_blob(kNvsBackupKey, out); }
+  bool save_backup(const std::string& data) override { return write_blob(kNvsBackupKey, data); }
+
+ private:
+  static bool read_blob(const char* key, std::string& out) {
     nvs_handle_t h;
     if (nvs_open(kNvsNamespace, NVS_READONLY, &h) != ESP_OK) return false;
     size_t len = 0;
-    bool ok = nvs_get_blob(h, kNvsKey, nullptr, &len) == ESP_OK && len > 0;
+    bool ok = nvs_get_blob(h, key, nullptr, &len) == ESP_OK && len > 0;
     if (ok) {
       out.assign(len, '\0');
-      ok = nvs_get_blob(h, kNvsKey, out.data(), &len) == ESP_OK;
+      ok = nvs_get_blob(h, key, out.data(), &len) == ESP_OK;
     }
     nvs_close(h);
     if (ok)
-      ESP_LOGI(TAG, "loaded save (%u bytes)", (unsigned)len);
+      ESP_LOGI(TAG, "loaded %s (%u bytes)", key, (unsigned)len);
     else
-      ESP_LOGI(TAG, "no save found");
+      ESP_LOGI(TAG, "no %s found", key);
     return ok;
   }
 
-  bool save(const std::string& data) override {
+  static bool write_blob(const char* key, const std::string& data) {
     nvs_handle_t h;
     if (nvs_open(kNvsNamespace, NVS_READWRITE, &h) != ESP_OK) return false;
-    bool ok = nvs_set_blob(h, kNvsKey, data.data(), data.size()) == ESP_OK && nvs_commit(h) == ESP_OK;
+    bool ok = nvs_set_blob(h, key, data.data(), data.size()) == ESP_OK && nvs_commit(h) == ESP_OK;
     nvs_close(h);
-    if (!ok) ESP_LOGE(TAG, "save failed (%u bytes)", (unsigned)data.size());
+    if (!ok) ESP_LOGE(TAG, "writing %s failed (%u bytes)", key, (unsigned)data.size());
     return ok;
   }
 };
@@ -237,8 +245,8 @@ void console_start() {
 
 void print_help() {
   std::printf(
-      "commands: time YYYY-MM-DD HH:MM[:SS] | shake | facedown | pickup | task | print | reset | imu | calibrate | "
-      "vol N | mem | perf | swipe left|right|up|down\n");
+      "commands: time YYYY-MM-DD HH:MM[:SS] | shake | facedown | pickup | task | print | reset | restore | imu | "
+      "calibrate | vol N | mem | perf | swipe left|right|up|down\n");
 }
 
 void run_command(const char* s) { // main loop, LVGL locked
@@ -257,6 +265,8 @@ void run_command(const char* s) { // main loop, LVGL locked
     app_debug_print_state();
   } else if (!std::strcmp(s, "reset")) {
     app_debug_reset();
+  } else if (!std::strcmp(s, "restore")) {
+    app_restore_backup();
   } else if (!std::strcmp(s, "calibrate")) {
     static const char* const kResult[] = {"calibrated", "failed: keep it flat and still for a second", "no IMU"};
     std::printf("[imu] %s\n", kResult[(int)board::imu_calibrate()]);
