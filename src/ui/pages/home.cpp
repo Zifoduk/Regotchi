@@ -278,7 +278,7 @@ static void create(lv_obj_t* tile) {
   const int starts[4] = {115, 195, 275, 355};
   const lv_color_t ring_colors[4] = {colors::water, colors::vitamins, colors::activity, colors::tasks};
   for (int i = 0; i < 4; i++)
-    s_rings[i] = ring(s_full_face, kScreen - 16, 12, starts[i], starts[i] + 70, ring_colors[i]);
+    s_rings[i] = ring(s_full_face, kPageRingSize, kPageRingWidth, starts[i], starts[i] + 70, ring_colors[i]);
   s_activity_chevrons = ring_chevrons(s_full_face, s_rings[2]);
 
   s_time = label(tile, &lv_font_montserrat_48, colors::text, "--:--");

@@ -13,6 +13,9 @@ namespace ui {
 // on the real device, so keep widgets well inside it.
 constexpr int kScreen = 466;
 constexpr int kSpriteScale = 2; // the 128 px cat art is drawn at 256 px: crisp, square pixels
+// The coloured ring round the edge of a page (page_ring, and Home's four arcs). The page dots sit on its middle line.
+constexpr int kPageRingSize = kScreen - 16; // across, outer edge to outer edge
+constexpr int kPageRingWidth = 12;
 
 // ============================================================ Colours
 // (the palette is described in Documentation/Art/8bit_Pet_Character.md)

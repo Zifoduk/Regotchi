@@ -13,6 +13,7 @@
 #include "ui/ui.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 #include "src/misc/cache/instance/lv_image_cache.h"
@@ -46,7 +47,7 @@ struct Tile {
 static lv_obj_t* s_tileview = nullptr;
 static std::vector<Tile> s_tiles;     // one per kPageLayout entry, same order
 static std::vector<lv_obj_t*> s_dots; // one per column
-static lv_obj_t* s_dot_row = nullptr; // holds the dots (hidden while dimmed)
+static lv_obj_t* s_dot_row = nullptr; // a full-screen box holding the dots (hidden while dimmed)
 
 static bool page_exists_at(int column, int row) {
   for (const PagePlace& place : kPageLayout)
@@ -165,19 +166,22 @@ static void create_pages(lv_obj_t* screen) {
   lv_obj_add_event_cb(
       s_tileview, [](lv_event_t*) { lv_async_call(thaw_pages_when_still, nullptr); }, LV_EVENT_SCROLL_END, nullptr);
 
-  // Page dots in the gap at the bottom of the ring: orange = doing, pink = home, grey = settings.
-  lv_obj_t* dots = s_dot_row = lv_obj_create(screen);
-  lv_obj_remove_style_all(dots);
-  lv_obj_set_size(dots, LV_SIZE_CONTENT, 10);
-  lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
-  lv_obj_set_style_pad_column(dots, 8, 0);
-  lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -22);
-  lv_obj_remove_flag(dots, LV_OBJ_FLAG_CLICKABLE);
+  // Page dots in the gap at the bottom of the ring, on the ring's middle line, as if they were part of it:
+  // orange = doing, pink = home, grey = settings. Left to right, centred on the bottom of the screen.
+  const int dot_size = 8;
+  const float dot_pitch = 16.0f; // centre to centre, along the arc
+  const float radius = kPageRingSize / 2.0f - kPageRingWidth / 2.0f;
+  const float step = dot_pitch / radius; // radians between dots
+  lv_obj_t* dots = s_dot_row = container(screen);
   for (int column = 0; column < columns; column++) {
+    // Angles go clockwise from 3 o'clock, so pi/2 is the bottom and smaller angles are further right.
+    float angle = 3.14159265f / 2.0f + ((columns - 1) / 2.0f - column) * step;
     lv_obj_t* dot = lv_obj_create(dots);
     lv_obj_remove_style_all(dot);
-    lv_obj_set_size(dot, 8, 8);
-    lv_obj_set_style_radius(dot, 4, 0);
+    lv_obj_set_size(dot, dot_size, dot_size);
+    lv_obj_set_style_radius(dot, dot_size / 2, 0);
+    lv_obj_set_pos(dot, (int32_t)std::lround(kScreen / 2.0f + std::cos(angle) * radius - dot_size / 2.0f),
+                   (int32_t)std::lround(kScreen / 2.0f + std::sin(angle) * radius - dot_size / 2.0f));
     lv_color_t color = column < home_column() ? colors::activity : column == home_column() ? colors::pink : colors::dim;
     lv_obj_set_style_bg_color(dot, color, 0);
     lv_obj_set_style_bg_opa(dot, LV_OPA_30, 0);

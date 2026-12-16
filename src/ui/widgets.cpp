@@ -270,7 +270,7 @@ lv_obj_t* ring(lv_obj_t* parent, int size, int width, int start_deg, int end_deg
 }
 
 lv_obj_t* page_ring(lv_obj_t* parent, lv_color_t color) {
-  return ring(parent, kScreen - 16, 12, 115, 425, color);
+  return ring(parent, kPageRingSize, kPageRingWidth, 115, 425, color);
 }
 
 lv_obj_t* bar(lv_obj_t* parent, int width, int height, lv_color_t color) {
