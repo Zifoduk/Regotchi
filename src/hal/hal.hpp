@@ -37,6 +37,13 @@ struct WifiStatus {
   std::string ssid; // the network connected to, or being tried
 };
 
+// The battery, as the device's power chip reports it.
+struct Battery {
+  bool present = false;    // false: no battery fitted, or no way to tell; nothing is shown
+  int percent = 0;         // charge left, 0..100
+  bool plugged_in = false; // on USB power (charging, or already full)
+};
+
 // A Wi-Fi password is 8 to 63 characters; an open network has none.
 inline bool wifi_password_ok(const std::string& password) {
   return password.empty() || (password.size() >= 8 && password.size() <= 63);
@@ -74,6 +81,10 @@ class Platform {
   // last second: it records which way the screen faces, so FaceDown and PickUp work however
   // the sensor is mounted. The result is kept across restarts.
   virtual Calibration calibrate_motion() { return Calibration::NoSensor; }
+
+  // The battery's charge. Cheap enough to call every second: the device re-reads its power chip only every
+  // few seconds.
+  virtual Battery battery() { return {}; }
 
   // Wi-Fi. While connected, the device sets its clock from the internet. The device keeps
   // the remembered networks itself (in flash) and reconnects to them after a restart.

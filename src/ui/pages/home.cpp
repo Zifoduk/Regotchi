@@ -1,18 +1,20 @@
 // Home: the watch face and the main way to use the pet.
 //
+// From the top:
 //   - four progress rings round the edge: water, vitamins, activity, tasks
-//   - the clock and date
-//   - the cat: stroke it to pet it, tap it to make it hop
-//   - water and vitamin buttons on either side: one tap logs a glass or a dose
-//   - the streak flame beside the cat (it grows with the overall streak) and three quest pips under the
-//     date that fill as today's quests are done; tap either to open Progress
-//   - a chip above the cat with the next task or the running activity timer, and a tick button beside a
-//     task to complete it from here
-//   - a status line at the bottom that opens the Progress overlay
-//   - the cat's room: the items placed from the Shop (two on the wall, one on the floor, a rug under the cat)
-//   - this week's boss in the corner, more battered as its HP drops; each logged habit fires a "-5" at it.
-//     Tap it to open Progress
-//   - a wrapped present on the floor when the cat has found a mystery gift: tap it to open it
+//   - the clock and date, with the battery's charge right of the date (only when the device has a battery), red
+//     when nearly empty; under them a status line that opens the Progress overlay
+//   - a chip above the cat with the next task or the running activity timer; with a task it has a tick on its
+//     right end to complete the task from here
+//   - the cat: stroke it to pet it, tap it to make it hop. Its mood icon is left of its head, the streak flame
+//     (it grows with the overall streak) right of it; tap the flame to open Progress
+//   - the cat's room: the items placed from the Shop (two on the wall either side of the cat, one on the floor,
+//     a rug under the cat)
+//   - this week's boss in the bottom-right corner, more battered as its HP drops, with its HP above it; each
+//     logged habit fires a "-5" at it. Tap it to open Progress
+//   - a wrapped present over the cat's belly when the cat has found a mystery gift: tap it to open it
+//   - under the cat, small water and vitamin buttons (one tap logs a glass or a dose) with three quest pips
+//     between them that fill as today's quests are done; tap the pips to open Progress
 //   - from 21:00 until the day ends, a small recap button left of the chip: tap it to see the evening wrap-up
 //     (or Sunday's report card) again
 //
@@ -23,6 +25,7 @@
 // While nobody uses it (the screen is dimmed) Home becomes a calm always-on face against AMOLED burn-in:
 // only the cat, its icon and a grey clock that drifts to a new spot every minute. The room, the boss and the
 // present hide too.
+#include <algorithm>
 #include <cstdlib>
 
 #include "ui/page.hpp"
@@ -38,11 +41,22 @@ static const int kPipSize = 10;
 static const int kClockDrift[][2] = {{0, 0}, {-28, 6}, {24, 12}, {-14, 18}, {30, 4}, {-30, 14}, {12, 20}, {-6, 8}};
 
 // Where each spot of the room is (x, y from the centre), in pet::RoomSpot order: wall left, wall right, floor, rug.
-// The wall spots sit either side of the date, clear of the chip; the rug is wider than the cat, so its ends show.
-static const int kSpotPlace[pet::kRoomSpots][2] = {{-104, -132}, {104, -132}, {-118, 112}, {0, 145}};
-static const int kBossX = 132, kBossY = 100; // the boss stands in the bottom-right corner of the room
-static const int kGiftX = -50, kGiftY = 132; // a present waits on the floor, at the cat's feet
-static const int kCatY = 30;                 // the cat's centre, below the screen's centre
+// The wall spots sit either side of the cat, below the mood icon and the streak flame; the floor spot is under the
+// left one. The rug is wider than the cat, so its ends show.
+static const int kSpotPlace[pet::kRoomSpots][2] = {{-124, 23}, {132, 38}, {-124, 89}, {8, 112}};
+static const int kBossX = 132, kBossY = 115; // the boss stands in the bottom-right corner of the room
+static const int kBossBarY = kBossY - 36;    // its HP bar, just above it
+static const int kGiftX = 0, kGiftY = 95;    // a present sits in front of the cat, over its belly
+static const int kCatY = 13;                 // the cat's centre, a little below the screen's centre
+static const int kButtonY = 172;             // the water and vitamin buttons, under the cat
+static const int kButtonX = 58;              // ... either side of the quest pips
+static const int kChipY = 135;               // the chip's top, between the status line and the cat
+
+// The battery symbol for each charge, fullest first: at least this percent shows this symbol.
+static const int kBatteryLevels[] = {90, 65, 40, 15, 0};
+static const char* const kBatterySymbols[] = {LV_SYMBOL_BATTERY_FULL, LV_SYMBOL_BATTERY_3, LV_SYMBOL_BATTERY_2,
+                                              LV_SYMBOL_BATTERY_1, LV_SYMBOL_BATTERY_EMPTY};
+static const int kBatteryLowPercent = 15; // at or below this (and not plugged in) the battery turns red
 
 // ============================================================ Widgets
 static lv_obj_t* s_tile;
@@ -51,9 +65,12 @@ static lv_obj_t* s_rings[4];           // water, vitamins, activity, tasks
 static lv_obj_t* s_activity_chevrons;  // chase along the activity ring while a session runs
 static const float kChaseSpeed = 0.5f; // the activity ring's chevrons: half the usual speed
 static lv_obj_t* s_time;
+static lv_obj_t* s_date_row; // the date and the battery, centred together under the clock
 static lv_obj_t* s_date;
+static lv_obj_t* s_battery;   // "<battery symbol> 80%" right of the date (the quiet-hours moon covers the top)
+static lv_obj_t* s_chip_row;  // the chip's pill: its outline, holding the text and the tick
 static lv_obj_t* s_chip;      // "Next: Call mum 17:00" or the activity timer
-static lv_obj_t* s_chip_done; // the tick beside a task chip: completes that task
+static lv_obj_t* s_chip_done; // the tick at the right end of a task chip: completes that task
 static lv_obj_t* s_recap;     // left of the chip in the evening: opens the wrap-up again
 static lv_obj_t* s_cat;
 static lv_obj_t* s_icon;      // small icon next to the cat: Zz, thermometer, scale, glass...
@@ -242,10 +259,10 @@ static void pet_the_cat() {
 
 // ============================================================ Build
 
-// A round 80 px button with an icon and a short text under it.
+// A round 50 px button with an icon and a short text under it.
 static lv_obj_t* round_button(lv_obj_t* parent, lv_color_t color, const char* icon, lv_obj_t** text_out) {
   lv_obj_t* b = lv_button_create(parent);
-  lv_obj_set_size(b, 80, 80);
+  lv_obj_set_size(b, 50, 50);
   lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_bg_color(b, colors::panel, 0);
   lv_obj_set_style_border_color(b, color, 0);
@@ -255,11 +272,52 @@ static lv_obj_t* round_button(lv_obj_t* parent, lv_color_t color, const char* ic
   lv_obj_set_style_bg_color(b, color, LV_STATE_PRESSED);
   lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(b, 2, 0);
+  lv_obj_set_style_pad_row(b, 0, 0); // icon and text only just fit
   lv_obj_t* img = sprite(b, icon, 1);
   lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
   *text_out = label(b, &lv_font_montserrat_14, colors::text, "");
   return b;
+}
+
+// One part of the chip's pill: a flat button filling its share of the pill (the pill draws the outline).
+static lv_obj_t* chip_part(lv_obj_t* row, const char* text, int width) {
+  lv_obj_t* part = button(row, text, colors::tasks, width, 26);
+  lv_obj_set_style_border_width(part, 0, 0);
+  lv_obj_set_style_radius(part, 0, 0); // the pill rounds the ends
+  return part;
+}
+
+// The chip: a pill outlined in the task colour, with the text on the left and, for a task, a filled tick on the
+// right. LVGL rounds all four corners of a widget alike, so the pill is a box that clips its corners, holding both.
+static void create_chip(lv_obj_t* parent) {
+  s_chip_row = lv_obj_create(parent);
+  lv_obj_remove_style_all(s_chip_row);
+  lv_obj_set_size(s_chip_row, LV_SIZE_CONTENT, 30);
+  lv_obj_set_style_radius(s_chip_row, 15, 0);
+  lv_obj_set_style_clip_corner(s_chip_row, true, 0);
+  lv_obj_set_style_bg_color(s_chip_row, colors::panel, 0);
+  lv_obj_set_style_bg_opa(s_chip_row, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(s_chip_row, colors::tasks, 0);
+  lv_obj_set_style_border_width(s_chip_row, 2, 0);
+  lv_obj_set_style_pad_all(s_chip_row, 0, 0); // the border alone keeps the parts inside the outline
+  lv_obj_set_flex_flow(s_chip_row, LV_FLEX_FLOW_ROW);
+  lv_obj_remove_flag(s_chip_row, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_align(s_chip_row, LV_ALIGN_TOP_MID, 0, kChipY); // centred, with or without the tick
+
+  s_chip = chip_part(s_chip_row, "", 216);
+  lv_obj_set_style_bg_opa(s_chip, LV_OPA_TRANSP, 0);               // the pill's own fill shows through...
+  lv_obj_set_style_bg_opa(s_chip, LV_OPA_COVER, LV_STATE_PRESSED); // ...until pressed: then it lights up
+  lv_obj_t* chip_text = button_label(s_chip);
+  lv_obj_set_style_text_font(chip_text, &lv_font_montserrat_14, 0);
+  lv_label_set_long_mode(chip_text, LV_LABEL_LONG_MODE_DOTS); // "..." if too long
+  lv_obj_set_width(chip_text, 196);
+  on_click(s_chip, [] {
+    if (s_chip_opens) go_to(*s_chip_opens);
+  });
+
+  s_chip_done = chip_part(s_chip_row, LV_SYMBOL_OK, 40);
+  button_fill(s_chip_done, colors::tasks, colors::ink);
+  on_click(s_chip_done, complete_chip_task);
 }
 
 static void create(lv_obj_t* tile) {
@@ -273,6 +331,8 @@ static void create(lv_obj_t* tile) {
     lv_obj_align(s_room_items[spot], LV_ALIGN_CENTER, kSpotPlace[spot][0], kSpotPlace[spot][1]);
     show(s_room_items[spot], false);
   }
+  // The rug is the room's bottom layer: everything else in the room stands on it.
+  lv_obj_move_background(s_room_items[(int)pet::RoomSpot::Rug]);
 
   // Four arcs round the edge, with a gap at the bottom for the page dots.
   const int starts[4] = {115, 195, 275, 355};
@@ -282,9 +342,16 @@ static void create(lv_obj_t* tile) {
   s_activity_chevrons = ring_chevrons(s_full_face, s_rings[2]);
 
   s_time = label(tile, &lv_font_montserrat_48, colors::text, "--:--");
-  lv_obj_align(s_time, LV_ALIGN_TOP_MID, 0, 40);
-  s_date = label(tile, &lv_font_montserrat_16, colors::dim, "");
-  lv_obj_align(s_date, LV_ALIGN_TOP_MID, 0, 96);
+  lv_obj_align(s_time, LV_ALIGN_TOP_MID, 0, 32);
+  s_date_row = container(tile);
+  lv_obj_set_size(s_date_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(s_date_row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(s_date_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(s_date_row, 12, 0);
+  lv_obj_align(s_date_row, LV_ALIGN_TOP_MID, 0, 82);
+  s_date = label(s_date_row, &lv_font_montserrat_16, colors::dim, "");
+  s_battery = label(s_date_row, &lv_font_montserrat_14, colors::dim, ""); // a hidden one leaves the date centred
+  show(s_battery, false);
 
   // lv_obj_t* disc = backdrop(tile, 260);
   // lv_obj_align(disc, LV_ALIGN_CENTER, 0, 47);
@@ -299,26 +366,14 @@ static void create(lv_obj_t* tile) {
   });
 
   // The chip sits over the empty space above the cat's head.
-  s_chip = button(s_full_face, "", colors::tasks, 220, 30);
-  lv_obj_t* chip_text = button_label(s_chip);
-  lv_obj_set_style_text_font(chip_text, &lv_font_montserrat_14, 0);
-  lv_label_set_long_mode(chip_text, LV_LABEL_LONG_MODE_DOTS); // "..." if too long
-  lv_obj_set_width(chip_text, 200);
-  lv_obj_align(s_chip, LV_ALIGN_TOP_MID, 0, 132);
-  on_click(s_chip, [] {
-    if (s_chip_opens) go_to(*s_chip_opens);
-  });
-  s_chip_done = button(s_full_face, LV_SYMBOL_OK, colors::tasks, 40, 30);
-  button_fill(s_chip_done, colors::tasks, colors::ink);
-  lv_obj_align(s_chip_done, LV_ALIGN_TOP_MID, 136, 132); // just right of the chip
-  on_click(s_chip_done, complete_chip_task);
+  create_chip(s_full_face);
   s_recap = button(s_full_face, LV_SYMBOL_LIST, colors::pink, 40, 30);
-  lv_obj_align(s_recap, LV_ALIGN_TOP_MID, -136, 132); // just left of the chip, opposite the tick
+  lv_obj_align(s_recap, LV_ALIGN_TOP_MID, -154, kChipY); // just left of the chip
   on_click(s_recap, show_evening_recap);
   show(s_recap, false);
 
   s_icon = sprite(tile, "icon_zz", kSpriteScale);
-  lv_obj_align(s_icon, LV_ALIGN_CENTER, 110, -50);
+  lv_obj_align(s_icon, LV_ALIGN_CENTER, 50, kCatY - 52);
   show(s_icon, false);
   on_click(s_icon, [] {
     if (!s_icon_name) return;
@@ -326,14 +381,14 @@ static void create(lv_obj_t* tile) {
     if (std::string(s_icon_name) == "icon_dumbbell") go_to(activity_page);
   });
 
-  // Today's quests as three pips between the date and the chip.
+  // Today's quests as three pips between the water and vitamin buttons.
   lv_obj_t* pips = lv_obj_create(s_full_face);
   lv_obj_remove_style_all(pips);
   lv_obj_set_size(pips, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(pips, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(pips, 8, 0);
   lv_obj_set_style_pad_all(pips, 4, 0); // a little more to tap
-  lv_obj_align(pips, LV_ALIGN_TOP_MID, 0, 112);
+  lv_obj_align(pips, LV_ALIGN_CENTER, 0, kButtonY + 25);
   for (lv_obj_t*& pip : s_pips) {
     pip = lv_obj_create(pips);
     lv_obj_remove_style_all(pip);
@@ -346,34 +401,39 @@ static void create(lv_obj_t* tile) {
   }
   on_click(pips, [] { open_overlay(progress_overlay); });
 
-  // The streak flame, left of the cat (the mood icon is on the right).
+  // The streak flame, right of the cat (the mood icon is on the left).
   s_flame = sprite(s_full_face, "icon_flame_1", kSpriteScale);
-  lv_obj_align(s_flame, LV_ALIGN_CENTER, -110, -58);
-  s_streak = label(s_full_face, &lv_font_montserrat_16, colors::gold);
-  lv_obj_align(s_streak, LV_ALIGN_CENTER, -110, -18);
+  lv_obj_align(s_flame, LV_ALIGN_CENTER, 0, kButtonY - 15);
+  s_streak = label(s_full_face, &lv_font_montserrat_16, colors::black);
+  lv_obj_align(s_streak, LV_ALIGN_CENTER, 0, kButtonY);
   for (lv_obj_t* part : {s_flame, s_streak}) {
     lv_obj_add_flag(part, LV_OBJ_FLAG_CLICKABLE);
     on_click(part, [] { open_overlay(progress_overlay); });
   }
 
   s_water_button = round_button(s_full_face, colors::water, "icon_glass", &s_water_text);
-  lv_obj_align(s_water_button, LV_ALIGN_CENTER, -169, 17);
+  lv_obj_align(s_water_button, LV_ALIGN_CENTER, -kButtonX, kButtonY);
   on_click(s_water_button, drink);
   s_vitamin_button = round_button(s_full_face, colors::vitamins, "icon_pill", &s_vitamin_text);
-  lv_obj_align(s_vitamin_button, LV_ALIGN_CENTER, 169, 17);
+  lv_obj_align(s_vitamin_button, LV_ALIGN_CENTER, kButtonX, kButtonY);
   on_click(s_vitamin_button, take_vitamin);
 
   s_away_text = label(tile, &lv_font_montserrat_20, colors::pink, "");
   lv_obj_align(s_away_text, LV_ALIGN_CENTER, 0, 40);
   show(s_away_text, false);
 
-  // This week's boss in the corner, with its HP under it. Tap it to see the fight in Progress.
+  // This week's boss in the corner, with its HP above it. Tap it to see the fight in Progress.
   s_boss = sprite(s_full_face, "boss_blob", kSpriteScale);
   lv_obj_align(s_boss, LV_ALIGN_CENTER, kBossX, kBossY);
   lv_obj_add_flag(s_boss, LV_OBJ_FLAG_CLICKABLE);
   on_click(s_boss, [] { open_overlay(progress_overlay); });
-  s_boss_bar = bar(s_full_face, 48, 6, colors::alert);
-  lv_obj_align(s_boss_bar, LV_ALIGN_CENTER, kBossX, kBossY + 34);
+  s_boss_bar = bar(s_full_face, 52, 10, colors::alert);
+  lv_obj_set_style_bg_color(s_boss_bar, colors::ink, LV_PART_MAIN); // a dark track, so it reads over the room
+  lv_obj_set_style_bg_opa(s_boss_bar, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_border_color(s_boss_bar, colors::ink, LV_PART_MAIN);
+  lv_obj_set_style_border_width(s_boss_bar, 2, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(s_boss_bar, 2, LV_PART_MAIN); // the red HP sits inside the border
+  lv_obj_align(s_boss_bar, LV_ALIGN_CENTER, kBossX, kBossBarY);
 
   s_gift = sprite(s_full_face, "icon_gift", kSpriteScale);
   lv_obj_align(s_gift, LV_ALIGN_CENTER, kGiftX, kGiftY);
@@ -387,7 +447,7 @@ static void create(lv_obj_t* tile) {
   lv_obj_set_style_bg_opa(s_status, LV_OPA_TRANSP, 0);
   lv_obj_set_style_text_font(button_label(s_status), &lv_font_montserrat_14, 0);
   set_text_color(button_label(s_status), colors::pink);
-  lv_obj_align(s_status, LV_ALIGN_BOTTOM_MID, 0, -40);
+  lv_obj_align(s_status, LV_ALIGN_TOP_MID, 0, 100); // under the date
   on_click(s_status, [] { open_overlay(progress_overlay); });
 
   lv_obj_move_foreground(s_full_face); // the chip and buttons sit above the cat's (mostly empty) picture
@@ -451,10 +511,24 @@ static void refresh_clock() {
   int spot = dimmed ? (int)(t / 60) % (int)(sizeof(kClockDrift) / sizeof(kClockDrift[0])) : 0;
   if (spot == s_clock_spot) return;
   s_clock_spot = spot;
-  for (lv_obj_t* text : {s_time, s_date}) {
+  for (lv_obj_t* text : {s_time, s_date_row}) {
     lv_obj_set_style_translate_x(text, kClockDrift[spot][0], 0);
     lv_obj_set_style_translate_y(text, kClockDrift[spot][1], 0);
   }
+}
+
+// The battery's symbol and charge (a lightning bolt while plugged in). Hidden when the device has no battery, and
+// on the always-on face.
+static void refresh_battery() {
+  hal::Battery battery = hw().battery();
+  show(s_battery, battery.present && !screen_dimmed());
+  if (!battery.present) return;
+  int percent = std::clamp(battery.percent, 0, 100);
+  int level = 0;
+  while (percent < kBatteryLevels[level]) level++;
+  set_text(s_battery, "%s %d%%", battery.plugged_in ? LV_SYMBOL_CHARGE : kBatterySymbols[level], percent);
+  bool low = percent <= kBatteryLowPercent && !battery.plugged_in;
+  set_text_color(s_battery, low ? colors::alert : colors::dim);
 }
 
 static void refresh_rings() {
@@ -497,26 +571,26 @@ static void refresh_chip() {
     const char* symbol = g.activity_running() ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE;
     set_text(chip_text, "%s %s  %02d:%02d", symbol, pet::kActivityTypes[g.state.activity.type], seconds / 60,
              seconds % 60);
-    set_border_color(s_chip, colors::activity);
+    set_border_color(s_chip_row, colors::activity);
     s_chip_opens = &activity_page;
     s_chip_task_id = 0;
-    show(s_chip, true);
+    show(s_chip_row, true);
   } else if (const pet::Task* task = g.next_task(t)) {
     if (task->due_minute >= 0)
       set_text(chip_text, "Next: %s  %s", task->title.c_str(), clock_text(task->due_minute).c_str());
     else
       set_text(chip_text, "Next: %s", task->title.c_str());
     overdue = g.task_overdue(*task, t);
-    set_border_color(s_chip, overdue ? colors::alert : colors::tasks);
+    set_border_color(s_chip_row, overdue ? colors::alert : colors::tasks);
     s_chip_opens = &tasks_page;
     s_chip_task_id = task->id;
-    show(s_chip, true);
+    show(s_chip_row, true);
   } else {
     s_chip_opens = nullptr;
     s_chip_task_id = 0;
-    show(s_chip, false);
+    show(s_chip_row, false);
   }
-  set_flashing(s_chip, overdue);
+  set_flashing(s_chip_row, overdue);
   show(s_chip_done, s_chip_task_id != 0);
 }
 
@@ -648,6 +722,7 @@ static void refresh() {
   pet::Time t = now();
   refresh_clock();
   show(s_full_face, !screen_dimmed());
+  refresh_battery();
   refresh_room();
   refresh_rings();
   set_text(button_label(s_status), "%s - Lv %d - %d coin%s  " LV_SYMBOL_RIGHT, pet::life_stage_name(g.life_stage(t)),

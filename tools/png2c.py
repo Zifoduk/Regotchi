@@ -42,7 +42,12 @@ def bgra(pixel):
 
 
 BACKGROUND_PREFIX = "view_"
-CAT_SIZE = 256  # cats are stored at 256 px (and 128 px as "<name>_half"); LVGL never scales an indexed image
+# Cats are stored at 192 px (scale 2) and 128 px as "<name>_half" (scale 1); LVGL never scales an indexed image.
+# 192 px is 1.5x the 128 px art (0.75x the 256 px art), so nearest-neighbour repeats or drops every other art
+# pixel: that keeps the palette (and so the I4 format) and the pixels sharp, where smoothing would add hundreds
+# of in-between colours.
+CAT_SIZE = 192
+CAT_HALF_SIZE = 128
 DOUBLED_PREFIXES = ("icon_", "boss_", "item_")  # also stored doubled, as "<name>_2x"
 BACKGROUND_SIZE = 466  # the screen: backgrounds are scaled to this here, so LVGL draws them 1:1 (no per-frame transform)
 BACKGROUND_BRIGHTNESS = 0.4  # 1.0 = as drawn; lower keeps the white text readable on the pastel scenes
@@ -101,10 +106,8 @@ def main():
         if name.startswith(BACKGROUND_PREFIX):
             items.append((name, im.resize((BACKGROUND_SIZE, BACKGROUND_SIZE), Image.BILINEAR)))
         elif name.startswith("cat_"):
-            if im.width < CAT_SIZE:  # 128 px placeholder art: double it
-                im = im.resize((CAT_SIZE, CAT_SIZE), Image.NEAREST)
-            items.append((name, im))
-            items.append((name + "_half", im.resize((CAT_SIZE // 2, CAT_SIZE // 2), Image.NEAREST)))
+            items.append((name, im.resize((CAT_SIZE, CAT_SIZE), Image.NEAREST)))
+            items.append((name + "_half", im.resize((CAT_HALF_SIZE, CAT_HALF_SIZE), Image.NEAREST)))
         else:
             items.append((name, im))
             if name.startswith(DOUBLED_PREFIXES):

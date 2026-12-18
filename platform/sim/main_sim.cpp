@@ -8,6 +8,7 @@
 // Script commands (separated by ';'):
 //   wait MS | tap X Y | hold X Y MS | drag X1 Y1 X2 Y2 MS | key C | advance MINUTES | shot FILE | print
 //   say TEXT   (the next voice recording hears TEXT instead of a canned phrase)
+//   battery PERCENT [plugged] | battery none   (the pretend battery)
 //   screen NAME (go to that page or open that overlay, e.g. "screen Weight plan")
 //   tour DIR   (visit every page and overlay and save a screenshot of each in DIR; see tools/smoke_test.py)
 #define SDL_MAIN_HANDLED
@@ -71,6 +72,18 @@ bool g_wifi_scanned = false;
 std::vector<std::string> g_wifi_remembered;
 std::string g_wifi_ssid; // the network "connected" to
 
+// Pretend battery, so the indicator can be seen: key C steps through these.
+const hal::Battery kSimBatteries[] = {
+    {.present = true, .percent = 80},
+    {.present = true, .percent = 35},
+    {.present = true, .percent = 9},
+    {.present = true, .percent = 9, .plugged_in = true},
+    {.present = true, .percent = 100, .plugged_in = true},
+    {.present = false, .plugged_in = true}, // no battery fitted, running from USB
+};
+int g_battery_index = 0;
+hal::Battery g_battery = kSimBatteries[0];
+
 class SimPlatform : public hal::Platform {
  public:
   pet::Time local_time() override { return (pet::Time)g_game_time; }
@@ -99,6 +112,8 @@ class SimPlatform : public hal::Platform {
     f();
     if (g_audio) SDL_UnlockAudioDevice(g_audio);
   }
+
+  hal::Battery battery() override { return g_battery; }
 
   bool has_wifi() override { return true; }
   hal::WifiStatus wifi_status() override { return {.connected = !g_wifi_ssid.empty(), .ssid = g_wifi_ssid}; }
@@ -286,6 +301,12 @@ void handle_key(char c) {
   case 'b':
     app_restore_backup();
     break;
+  case 'c':
+    g_battery_index = (g_battery_index + 1) % (int)(sizeof(kSimBatteries) / sizeof(kSimBatteries[0]));
+    g_battery = kSimBatteries[g_battery_index];
+    std::printf("[sim] battery %s%d%%%s\n", g_battery.present ? "" : "none, ", g_battery.percent,
+                g_battery.plugged_in ? ", plugged in" : "");
+    break;
   case 'r':
     app_debug_reset();
     break;
@@ -312,6 +333,7 @@ void print_help() {
               "  M             game speed x1 -> x60 -> x600\n"
               "  N             add a sample task      P  print state\n"
               "  A             ring the alarm now     B  swap the game and the backup save\n"
+              "  C             change the pretend battery (charge, plugged in)\n"
               "  (New task: hold the mic button; the simulator hears a canned phrase)\n"
               "  R             reset to a new game    X  screenshot (BMP)\n"
               "  Esc           quit (state is saved to %s)\n\n",
@@ -410,6 +432,11 @@ int run_script(const std::string& script) {
     } else if (op == "say") {
       std::getline(in, g_next_speech);
       g_next_speech.erase(0, g_next_speech.find_first_not_of(' '));
+    } else if (op == "battery") {
+      std::string percent, plugged;
+      in >> percent >> plugged;
+      g_battery = {
+          .present = percent != "none", .percent = std::atoi(percent.c_str()), .plugged_in = plugged == "plugged"};
     } else if (op == "print") {
       app_debug_print_state();
     } else if (op == "screen") {

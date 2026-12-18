@@ -24,6 +24,7 @@ idf_component_register(
     board_clock.cpp
     board_audio.cpp
     board_imu.cpp
+    board_power.cpp
     board_wifi.cpp
     board_lvgl_memory.cpp
     ${SHARED_SOURCES}

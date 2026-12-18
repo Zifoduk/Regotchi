@@ -55,7 +55,7 @@ void button_fill(lv_obj_t* button, lv_color_t fill, lv_color_t text_color) {
 }
 
 // The picture for a sprite at scale 1 or 2. LVGL can't scale indexed images quickly, so png2c.py stores each
-// size ready-made: cats as "cat_x" (256 px, scale 2) and "cat_x_half" (128 px, scale 1); icons as "icon_x"
+// size ready-made: cats as "cat_x" (192 px, scale 2) and "cat_x_half" (128 px, scale 1); icons as "icon_x"
 // (scale 1) and "icon_x_2x" (scale 2); boss_ and item_ sprites the same way as icons.
 static const lv_image_dsc_t* sprite_picture(const std::string& name, int scale) {
   bool cat = name.rfind("cat_", 0) == 0;
@@ -65,7 +65,7 @@ static const lv_image_dsc_t* sprite_picture(const std::string& name, int scale) 
 
 // ------------------------------------------------------------ Fast copies of the big sprites
 //
-// Speed: the 256 px cats are stored indexed (4 bits a pixel, see png2c.py) to save flash, but LVGL then
+// Speed: the big cats are stored indexed (4 bits a pixel, see png2c.py) to save flash, but LVGL then
 // decodes every row to 32-bit colour each time it draws one. While a cat is on screen we keep a copy in
 // RGB565A8 instead (the screen's own 16-bit colour plus an 8-bit alpha plane), which LVGL draws directly.
 // 192 KB each, in PSRAM on the board; copies no image uses any more are freed once there are too many.

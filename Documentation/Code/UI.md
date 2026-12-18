@@ -293,13 +293,14 @@ The cat's sprites are named `cat_<mood>_s<body stage>`, e.g. `cat_happy_s2`. Bui
 an ignored reminder: thirsty (water), heavy (weigh-in), unwell (vitamins) and restless (activity).
 
 **LVGL never scales a sprite at run time** (it is slow on the board). `scale` is 1 or 2, and `png2c.py` stores
-each size ready-made: a cat is stored at 256 px (scale 2) and 128 px as `<name>_half` (scale 1); an icon or
+each size ready-made: a cat is stored at 192 px (scale 2) and 128 px as `<name>_half` (scale 1); an icon or
 boss is stored as-is (scale 1) and doubled as `<name>_2x` (scale 2). `sprite()` and `set_sprite()` pick the
-right one. Draw cat art at 256 px; 128 px placeholder cats are doubled automatically.
+right one. Draw cat art at 128 or 256 px; `png2c.py` makes both sizes with nearest-neighbour. 192 px is 1.5× the
+128 px art, so every other art pixel is repeated (or, from 256 px art, dropped) rather than blurred.
 
 Indexed pictures (I4/I8) are small in flash but slow to draw, because LVGL decodes them on every redraw. So when
-a sprite at least 128 px wide is shown, `widgets.cpp` makes an RGB565A8 copy of it in RAM (about 192 KB for a
-256 px cat) and draws that instead. It keeps at most 4 copies and frees the oldest unused one.
+a sprite at least 128 px wide is shown, `widgets.cpp` makes an RGB565A8 copy of it in RAM (about 111 KB for a
+192 px cat) and draws that instead. It keeps at most 4 copies and frees the oldest unused one.
 
 ### Page backgrounds
 

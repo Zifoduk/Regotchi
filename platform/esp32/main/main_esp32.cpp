@@ -9,6 +9,7 @@
 //   task | print | reset              same as the simulator's N, P and R keys
 //   restore                           swap the game and the backup save (a save that couldn't be read)
 //   imu                               stream accelerometer readings (send again to stop)
+//   battery                           print what the power chip reports
 //   calibrate                         lay it flat, screen up, keep still, then send (also in Settings)
 //   vol 0..100                        speaker volume
 //   perf                              print drawing speed once a second (send again to stop)
@@ -21,6 +22,7 @@
 #include "board_audio.hpp"
 #include "board_clock.hpp"
 #include "board_imu.hpp"
+#include "board_power.hpp"
 #include "board_wifi.hpp"
 #include "bsp/esp-bsp.h"
 #include "driver/usb_serial_jtag.h"
@@ -54,6 +56,8 @@ class BoardPlatform : public hal::Platform {
   }
 
   hal::Calibration calibrate_motion() override { return board::imu_calibrate(); }
+
+  hal::Battery battery() override { return board::power_battery(); }
 
   bool has_wifi() override { return true; }
   hal::WifiStatus wifi_status() override { return board::wifi_status(); }
@@ -246,7 +250,7 @@ void console_start() {
 void print_help() {
   std::printf(
       "commands: time YYYY-MM-DD HH:MM[:SS] | shake | facedown | pickup | task | print | reset | restore | imu | "
-      "calibrate | vol N | mem | perf | swipe left|right|up|down\n");
+      "calibrate | battery | vol N | mem | perf | swipe left|right|up|down\n");
 }
 
 void run_command(const char* s) { // main loop, LVGL locked
@@ -270,6 +274,12 @@ void run_command(const char* s) { // main loop, LVGL locked
   } else if (!std::strcmp(s, "calibrate")) {
     static const char* const kResult[] = {"calibrated", "failed: keep it flat and still for a second", "no IMU"};
     std::printf("[imu] %s\n", kResult[(int)board::imu_calibrate()]);
+  } else if (!std::strcmp(s, "battery")) {
+    hal::Battery battery = board::power_battery();
+    if (battery.present)
+      std::printf("[power] %d%%%s\n", battery.percent, battery.plugged_in ? ", plugged in" : "");
+    else
+      std::printf("[power] no battery%s\n", battery.plugged_in ? ", plugged in" : "");
   } else if (!std::strcmp(s, "imu")) {
     board::imu_set_debug(!board::imu_debug());
   } else if (std::sscanf(s, "vol %d", &v) == 1) {
@@ -329,6 +339,7 @@ extern "C" void app_main(void) {
   init_nvs();
   console_start();
   board::clock_init();
+  board::power_init();
 
   if (!bsp_display_start()) {
     ESP_LOGE(TAG, "display start failed");

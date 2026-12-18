@@ -12,7 +12,7 @@ namespace ui {
 // The round screen is 466 x 466 pixels. Anything outside the circle is invisible
 // on the real device, so keep widgets well inside it.
 constexpr int kScreen = 466;
-constexpr int kSpriteScale = 2; // the 128 px cat art is drawn at 256 px: crisp, square pixels
+constexpr int kSpriteScale = 2; // icons drawn 2x; the cat at scale 2 is its ready-made 192 px picture
 // The coloured ring round the edge of a page (page_ring, and Home's four arcs). The page dots sit on its middle line.
 constexpr int kPageRingSize = kScreen - 16; // across, outer edge to outer edge
 constexpr int kPageRingWidth = 12;
@@ -21,6 +21,7 @@ constexpr int kPageRingWidth = 12;
 // (the palette is described in Documentation/Art/8bit_Pet_Character.md)
 namespace colors {
 inline const lv_color_t background = lv_color_hex(0x000000);
+inline const lv_color_t black = lv_color_hex(0x000000);
 inline const lv_color_t text = lv_color_hex(0xFFFFFF);
 inline const lv_color_t dim = lv_color_hex(0x8C8494);    // secondary text
 inline const lv_color_t pink = lv_color_hex(0xFDDAE3);   // titles, hints

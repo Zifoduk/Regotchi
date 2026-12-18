@@ -14,6 +14,7 @@ class with *virtual* functions (functions each device fills in its own way):
 | `load_backup(text)` / `save_backup(text)` | `sim_save.txt.backup` | flash (NVS, key `backup`) |
 | `speech_begin()` / `speech_end(text)` | canned phrases | not yet (no speech-to-text) |
 | `calibrate_motion()` | nothing | records which way is "face up" |
+| `battery()` | a pretend battery (key **C**, or the script command `battery 9 plugged`) | the AXP2101 power chip (`board_power.*`), re-read every 5 s |
 | `wifi_...()` (scan, join, forget, status) | made-up networks; any password connects | Wi-Fi (`board_wifi.*`); remembered networks are kept in flash |
 
 The display and touch screen aren't in this list: each platform connects them to LVGL directly.
@@ -64,6 +65,7 @@ the panel, touch and an LVGL task.
 | `main/board_lvgl_memory.cpp` | puts LVGL's memory in PSRAM, so internal RAM stays free for the display (it needs a ~46 KB block for every frame) and Wi-Fi. For the same reason LVGL's code runs from flash, not internal RAM (`LV_ATTRIBUTE_FAST_MEM_USE_IRAM` off). Check with the `mem` console command |
 | `main/board_audio.*` | the speaker, on a background task |
 | `main/board_imu.*` | the motion sensor (QMI8658), turned into the four gestures |
+| `main/board_power.*` | the battery: the AXP2101 power chip's fuel gauge (percentage) and USB power, on the shared I2C bus. It turns the gauge on at start-up. Check with the `battery` console command |
 | `main/CMakeLists.txt` | which files to build; it builds the same `src/` as the simulator |
 
 `tools/esp32.sh flash` builds, flashes, sets the board's clock and opens the serial monitor. The

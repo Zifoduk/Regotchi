@@ -33,7 +33,7 @@ RUNS = [
      " screen Home; advance 660; shot {dir}/wrap_up_at_nine.bmp; advance 210;"
      f" {WAKE}; shot {{dir}}/wrap_up_yesterday.bmp; tap 233 404; wait 500; shot {{dir}}/home_recap_button.bmp; print"),
     ("nine_days", OLD_SAVE, "2026-12-20 13:30",
-     "wait 500; tour {dir}; screen Home; tap 64 250; wait 500; shot {dir}/home_after_water.bmp;"
+     "wait 500; tour {dir}; screen Home; tap 175 405; wait 500; shot {dir}/home_after_water.bmp;"
      f" advance 480; {WAKE}; shot {{dir}}/report_card_on_wake.bmp; print"),
 ]
 

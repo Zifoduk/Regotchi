@@ -28,6 +28,7 @@ cmake --build build -j
 | **N** | Add a sample task |
 | **A** | Ring the alarm now |
 | **B** | Swap the game and the backup save (`sim_save.txt.backup`, a save the simulator couldn't read) |
+| **C** | Change the pretend battery: 80%, 35%, 9%, 9% plugged in, full and plugged in, no battery |
 | **P** | Print the game state to the terminal |
 | **R** | Reset to a new game |
 | **X** | Save a screenshot (BMP) |
@@ -108,7 +109,7 @@ tools/esp32.sh flash      # build, flash, set the board's clock from this PC, th
 
 `tools/esp32.sh` also has `build`, `monitor`, `time` (set the clock again) and `erase` (wipe the flash and the saved game). The game is saved in flash (NVS) and survives reflashing.
 
-In the serial monitor (Ctrl+] quits) you can type commands: `shake`, `tap`, `facedown`, `pickup`, `task`, `print`, `reset`, `restore` (swap the game and the backup: a save the firmware couldn't read, kept instead of being overwritten), `time YYYY-MM-DD HH:MM`, `vol 0..100`, `mem`, `calibrate`, `imu`, which streams accelerometer readings for tuning the gesture thresholds in [platform/esp32/main/board_imu.cpp](platform/esp32/main/board_imu.cpp), `perf`, which prints the drawing speed (frames per second, time per frame) once a second, and `swipe left/right/up/down`, which changes page as a swipe would.
+In the serial monitor (Ctrl+] quits) you can type commands: `shake`, `tap`, `facedown`, `pickup`, `task`, `print`, `reset`, `restore` (swap the game and the backup: a save the firmware couldn't read, kept instead of being overwritten), `time YYYY-MM-DD HH:MM`, `vol 0..100`, `mem`, `battery`, which prints the charge and whether USB power is in, `calibrate`, `imu`, which streams accelerometer readings for tuning the gesture thresholds in [platform/esp32/main/board_imu.cpp](platform/esp32/main/board_imu.cpp), `perf`, which prints the drawing speed (frames per second, time per frame) once a second, and `swipe left/right/up/down`, which changes page as a swipe would.
 
 If face down or pick up misbehave, calibrate the motion sensor: lay the device flat, screen up, and tap **Settings > Calibrate motion** (or send `calibrate`). It is measured 2 s after the tap and kept in flash.
 
