@@ -12,6 +12,7 @@
 #include "game/features/task_parse.hpp"
 #include "game/game.hpp"
 #include "hal/audio_mixer.hpp"
+#include "hal/screen_turn.hpp"
 
 using namespace pet;
 
@@ -127,6 +128,42 @@ TEST(mood_states) {
   Game s = fresh(at(0, 8));
   s.log_weight(80, at(0, 8));
   CHECK(s.mood(at(3, 21)) == Mood::Sick); // a run of missed vitamins
+}
+
+TEST(cat_report_says_how_to_get_well) {
+  Game g = fresh(at(0, 8));
+  g.log_weight(80, at(0, 8));
+  CatReport report = g.cat_report(at(4, 8)); // the 09:00 dose missed on days 0 to 3
+  CHECK(report.mood == Mood::Sick);
+  CHECK_EQ(report.missed_doses, 4);
+  CHECK_EQ(report.missed_days, 4);
+  CHECK_EQ(report.late_today, 0);
+  CHECK_EQ(report.days_to_well, 4); // day 0 stops counting on day 8
+  CHECK_EQ(report.days_to_full, 7); // day 3 stops counting on day 11
+  CHECK_EQ(g.cat_report(at(4, 11, 30)).late_today, 1);
+
+  // Do what it says: every dose for 4 days, and the cat is well on day 8.
+  for (int d = 4; d < 8; d++) g.take_vitamin(0, at(d, 9));
+  g.log_weight(80, at(7, 8)); // keep the weigh-in from falling due
+  CHECK(g.mood(at(8, 8)) != Mood::Sick);
+  CHECK_EQ(g.stats(at(8, 8)).health, balance::kSickHealth);
+  for (int d = 8; d < 11; d++) g.take_vitamin(0, at(d, 9));
+  CHECK_EQ(g.stats(at(11, 8)).health, 100);
+}
+
+TEST(cat_report_counts_what_is_left_today) {
+  Game g = fresh(at(0, 7));
+  g.log_weight(80, at(0, 7));
+  for (int i = 0; i < 3; i++) g.drink(at(0, 9));
+  CatReport report = g.cat_report(at(0, 21));
+  CHECK_EQ(report.glasses, 3);
+  CHECK_EQ(report.glasses_behind, g.state.water_goal - 3);
+  move(g, 0, 18, 10);
+  CHECK_EQ(g.cat_report(at(0, 21)).minutes_to_full, g.state.activity_goal - 10);
+  g.pet(at(0, 21));
+  report = g.cat_report(at(0, 21));
+  CHECK_EQ(report.pets, 1);
+  CHECK_EQ(report.pets_wanted, balance::kMoodMaxAffection / balance::kMoodPerPet);
 }
 
 // ------------------------------------------------------------------ rewards
@@ -416,18 +453,427 @@ TEST(alarm_rings_snoozes_and_stops) {
   CHECK(!g.state.alarm.ringing);
 }
 
+static const Event* last_event(const std::vector<Event>& events, EventType type) {
+  const Event* found = nullptr;
+  for (const Event& event : events)
+    if (event.type == type) found = &event;
+  return found;
+}
+
 TEST(focus_expedition) {
   Game g = fresh();
-  g.focus_start(at(0, 10));
-  g.tick(at(0, 10, 24));
-  CHECK(g.state.focus.active);
-  g.take_events();
-  g.tick(at(0, 10, 25));
+  g.focus_start(at(0, 9)); // what face down used to do: a trip with no exercise is called off
+  g.tick(at(0, 9, 1));
   CHECK(!g.state.focus.active);
-  CHECK(has_event(g.take_events(), EventType::FocusDone));
-  g.focus_start(at(0, 11));
-  g.focus_abort(at(0, 11, 5));
+
+  const int walk = 0; // checkpoints every 15 minutes; the treasure at 25 (the default trip)
+  g.activity_start(walk, at(0, 10));
+  CHECK(g.state.focus.active);
+  CHECK_EQ(g.checkpoint_count(), 1);
+  g.activity_pause(at(0, 10, 10)); // the trip clock stops while paused
+  g.tick(at(0, 10, 30));
+  CHECK_EQ(g.focus_seconds_left(at(0, 10, 30)), 15 * 60);
+  g.activity_resume(at(0, 10, 30));
+  g.take_events();
+  g.tick(at(0, 10, 35)); // 15 minutes of walking: the first checkpoint
+  const std::vector<Event> first = g.take_events();
+  const Event* checkpoint = last_event(first, EventType::Checkpoint);
+  CHECK(checkpoint != nullptr);
+  if (checkpoint) CHECK(checkpoint->text == "Park gate reached");
+
+  g.tick(at(0, 10, 45)); // 25 minutes: the treasure and a souvenir; the trip goes on
+  std::vector<Event> events = g.take_events();
+  CHECK(has_event(events, EventType::FocusDone));
+  CHECK(has_event(events, EventType::SouvenirFound));
+  CHECK(g.state.focus.active);
+  CHECK(g.state.focus.report.treasure);
+  CHECK_EQ(g.state.focus.report.souvenir, 0);
+  CHECK_EQ(g.souvenirs_found(walk), 1);
+  CHECK(g.state.trip_unread == TripKind::None); // not home yet
+  CHECK(g.trail_next(at(0, 10, 45)).name == "Extra mile 1");
+
+  g.tick(at(0, 11, 0)); // 15 more minutes: an extra mile
+  CHECK(has_event(g.take_events(), EventType::ExtraMile));
+  CHECK_EQ(g.state.focus.report.extra_miles, 1);
+
+  g.activity_finish(at(0, 11, 1)); // home with all of it
+  CHECK(!g.state.focus.active);
+  CHECK(g.state.trip_unread == TripKind::Exercise);
+  CHECK(!g.state.focus.report.failed);
+  CHECK_EQ(g.state.focus.report.coins,
+           balance::kRewardCheckpoint.coins + balance::kRewardFocus.coins + balance::kRewardExtraMile.coins);
+  CHECK_EQ(g.state.best_minutes[walk], 41); // the longest walk so far
+  g.dismiss_trip_report();
+  CHECK(g.state.trip_unread == TripKind::None);
+
+  g.activity_start(walk, at(0, 12)); // stopping before the treasure cuts the trip short
+  g.activity_finish(at(0, 12, 5));
+  CHECK(has_event(g.take_events(), EventType::FocusFailed));
+  CHECK(g.state.focus.report.failed);
   CHECK_EQ(g.state.focus.completed, 1);
+}
+
+// ------------------------------------------------------------------ focus sessions (pomodoro)
+
+TEST(pomodoro_rounds_and_breaks) {
+  Game g = fresh();
+  g.set_pomodoro_focus(25);
+  g.set_pomodoro_break(5);
+  g.set_pomodoro_long_break(15);
+  g.set_pomodoro_long_break_every(2);
+  g.set_pomodoro_rounds(3);
+  g.take_events();
+  Time start = at(0, 10);
+  g.pomodoro_start(start);
+  CHECK(g.pomodoro_busy());
+  CHECK_EQ(g.state.pomodoro.round, 1);
+  CHECK_EQ(g.pomodoro_seconds_left(start + 60), 24 * 60);
+  CHECK(has_event(g.take_events(), EventType::PomodoroFocusStarted));
+
+  Time t = start + 25 * kMinute; // round 1 over: a short break
+  g.tick(t);
+  CHECK(g.state.pomodoro.phase == PomodoroPhase::Break);
+  CHECK(!g.pomodoro_busy());
+  CHECK_EQ(g.pomodoro_seconds_left(t), 5 * 60);
+  std::vector<Event> events = g.take_events();
+  CHECK(has_event(events, EventType::PomodoroFocusDone));
+  CHECK(has_event(events, EventType::PomodoroBreakStarted));
+  CHECK_EQ(g.day(day_of(t)).pomodoro_rounds, 1);
+  CHECK_EQ(g.day(day_of(t)).pomodoro_minutes, 25);
+
+  t += 5 * kMinute; // back to focus, round 2
+  g.tick(t);
+  CHECK(g.pomodoro_busy());
+  CHECK_EQ(g.state.pomodoro.round, 2);
+  t += 25 * kMinute; // round 2 over: every 2nd break is the long one
+  g.tick(t);
+  CHECK_EQ(g.pomodoro_seconds_left(t), 15 * 60);
+  g.pomodoro_skip(t + 60);
+  CHECK_EQ(g.state.pomodoro.round, 3);
+  g.take_events();
+  g.tick(t + 60 + 25 * kMinute); // the last round: the session ends, no break after it
+  CHECK(g.state.pomodoro.phase == PomodoroPhase::Off);
+  CHECK(has_event(g.take_events(), EventType::PomodoroSessionDone));
+  CHECK_EQ(g.day(day_of(t)).pomodoro_rounds, 3);
+}
+
+TEST(pomodoro_without_breaks_and_pauses) {
+  Game g = fresh();
+  g.set_pomodoro_focus(20);
+  g.set_pomodoro_break(0);
+  g.set_pomodoro_long_break(0);
+  g.set_pomodoro_rounds(0); // until stopped
+  Time t = at(0, 10);
+  g.pomodoro_start(t);
+  g.pomodoro_pause(t + 5 * kMinute);
+  CHECK_EQ(g.pomodoro_seconds_left(t + 30 * kMinute), 15 * 60); // the clock stands still while paused
+  g.tick(t + 30 * kMinute);
+  CHECK_EQ(g.state.pomodoro.round, 1);
+  g.pomodoro_resume(t + 10 * kMinute);
+  g.tick(t + 25 * kMinute); // 20 minutes of focus done: straight into round 2, still busy
+  CHECK(g.pomodoro_busy());
+  CHECK_EQ(g.state.pomodoro.round, 2);
+  g.tick(t + 45 * kMinute);
+  CHECK_EQ(g.state.pomodoro.round, 3);
+  g.pomodoro_stop(t + 50 * kMinute); // stopped: the round running doesn't count
+  CHECK(g.state.pomodoro.phase == PomodoroPhase::Off);
+  CHECK_EQ(g.day(day_of(t)).pomodoro_rounds, 2);
+  CHECK_EQ(g.pomodoro_seconds_left(t + 50 * kMinute), 0);
+}
+
+TEST(pomodoro_settings_are_clamped) {
+  Game g = fresh();
+  g.set_pomodoro_focus(1);
+  CHECK_EQ(g.state.pomodoro.focus_minutes, balance::kPomodoroFocusMinSetting);
+  g.set_pomodoro_break(-5);
+  CHECK_EQ(g.state.pomodoro.break_minutes, 0);
+  g.set_pomodoro_long_break(999);
+  CHECK_EQ(g.state.pomodoro.long_break_minutes, balance::kPomodoroLongBreakMaxSetting);
+  g.set_pomodoro_long_break_every(0);
+  CHECK_EQ(g.state.pomodoro.long_break_every, balance::kPomodoroLongBreakEveryMin);
+  g.set_pomodoro_rounds(-1);
+  CHECK_EQ(g.state.pomodoro.rounds, 0);
+}
+
+TEST(pomodoro_tasks_are_main_tasks) {
+  Game g = fresh();
+  int d = day_of(at(0, 9));
+  int write = g.add_task("Write report", d, -1);
+  int call = g.add_task("Call supplier", d, -1);
+  int other = g.add_task("Water the plants", d, -1);
+  CHECK_EQ(g.pomodoro_candidates(at(0, 9)).size(), 3u);
+
+  g.pomodoro_set_task(write, 0);                  // the whole session
+  g.pomodoro_set_task(call, 1);                   // round 1 only
+  CHECK_EQ(g.pomodoro_tasks().size(), 2u);        // the plants are not picked, so not shown
+  CHECK_EQ(g.pomodoro_tasks()[0].task->id, call); // this round's first
+  CHECK_EQ(g.pomodoro_task_round(other), -1);
+
+  g.pomodoro_start(at(0, 10));
+  g.complete_task(call, at(0, 10, 10)); // ticked off in the session: done on the main list too
+  CHECK_EQ(g.day(d).tasks_done, 1);
+  CHECK(g.pomodoro_tasks().back().task->id == call); // done ones go last
+
+  g.pomodoro_set_task(other, 2); // waits for round 2
+  CHECK_EQ(g.pomodoro_tasks().size(), 2u);
+  g.tick(at(0, 10, 25)); // a break: "this round" is now round 2
+  CHECK_EQ(g.pomodoro_planning_round(), 2);
+  CHECK_EQ(g.pomodoro_tasks().size(), 3u);
+
+  g.pomodoro_stop(at(0, 10, 27)); // done tasks leave the session; open ones stay for the next one
+  CHECK_EQ(g.state.pomodoro.tasks.size(), 2u);
+  CHECK_EQ(g.pomodoro_task_round(other), 0);
+  CHECK_EQ(g.pomodoro_task_round(call), -1);
+  g.pomodoro_set_task(call, 0); // a done task can't join
+  CHECK_EQ(g.pomodoro_task_round(call), -1);
+  g.pomodoro_set_task(write, -1);
+  CHECK_EQ(g.state.pomodoro.tasks.size(), 1u);
+}
+
+TEST(pomodoro_saves_and_old_saves_load) {
+  Game g = fresh();
+  int id = g.add_task("Write report", day_of(at(0, 9)), -1);
+  g.set_pomodoro_break(0);
+  g.set_pomodoro_rounds(6);
+  g.pomodoro_set_task(id, 1);
+  g.pomodoro_start(at(0, 10));
+  g.pomodoro_pause(at(0, 10, 5));
+  g.tick(at(0, 10, 5));
+  Game h;
+  CHECK(h.deserialize(g.serialize()));
+  CHECK(h.serialize() == g.serialize());
+  CHECK(h.pomodoro_busy());
+  CHECK_EQ(h.pomodoro_seconds_left(at(0, 11)), 20 * 60);
+  CHECK_EQ(h.state.pomodoro.break_minutes, 0);
+  CHECK_EQ(h.state.pomodoro.rounds, 6);
+  CHECK_EQ(h.pomodoro_task_round(id), 1);
+
+  // An older save has no pomodoro lines: the defaults, and no session running.
+  std::string text = g.serialize();
+  std::string old;
+  std::istringstream lines(text);
+  for (std::string line; std::getline(lines, line);)
+    if (line.rfind("pomodoro", 0) != 0) old += line + "\n";
+  Game o;
+  CHECK(o.deserialize(old));
+  CHECK(o.state.pomodoro.phase == PomodoroPhase::Off);
+  CHECK_EQ(o.state.pomodoro.focus_minutes, balance::kPomodoroFocusMin);
+  CHECK(o.state.pomodoro.tasks.empty());
+
+  // A save from before Continue has no session length on its pomodoro line: the Rounds setting.
+  std::string no_length;
+  std::istringstream again(text);
+  for (std::string line; std::getline(again, line);) {
+    if (line.rfind("pomodoro ", 0) == 0) line = line.substr(0, line.rfind(' '));
+    no_length += line + "\n";
+  }
+  Game n;
+  CHECK(n.deserialize(no_length));
+  CHECK(n.pomodoro_busy());
+  CHECK_EQ(n.state.pomodoro.session_rounds, 6);
+}
+
+TEST(pomodoro_skip) {
+  Game g = fresh();
+  g.set_pomodoro_focus(25);
+  g.set_pomodoro_break(5);
+  g.set_pomodoro_long_break(0);
+  g.set_pomodoro_rounds(2);
+  Time t = at(0, 10);
+  g.pomodoro_start(t);
+  g.pomodoro_pause(t + 5 * kMinute);
+  g.pomodoro_resume(t + 8 * kMinute);
+  g.take_events();
+  g.pomodoro_skip(t + 18 * kMinute); // to the break: the round counts, for the 15 minutes it ran
+  CHECK(g.state.pomodoro.phase == PomodoroPhase::Break);
+  CHECK(has_event(g.take_events(), EventType::PomodoroFocusDone));
+  CHECK_EQ(g.day(day_of(t)).pomodoro_rounds, 1);
+  CHECK_EQ(g.day(day_of(t)).pomodoro_minutes, 15);
+  g.pomodoro_skip(t + 19 * kMinute); // the break: on to round 2
+  CHECK(g.pomodoro_busy());
+  CHECK_EQ(g.state.pomodoro.round, 2);
+  CHECK(!g.pomodoro_can_skip()); // the last round can only be stopped
+  g.pomodoro_skip(t + 20 * kMinute);
+  CHECK(g.pomodoro_busy());
+  CHECK_EQ(g.day(day_of(t)).pomodoro_rounds, 1);
+}
+
+TEST(pomodoro_expedition_bonuses) {
+  Game g = fresh();
+  g.set_pomodoro_focus(25);
+  g.set_pomodoro_break(5);
+  g.set_pomodoro_long_break(0);
+  g.set_pomodoro_rounds(3);
+  int d = day_of(at(0, 10));
+  int a = g.add_task("Write report", d, -1);
+  int b = g.add_task("Email Sam", d, -1);
+  int other = g.add_task("Not in the session", d, -1);
+  g.pomodoro_set_task(a, 0);
+  g.pomodoro_set_task(b, 0);
+  g.pomodoro_start(at(0, 10));
+  const TripReport& report = g.state.pomodoro.report;
+
+  g.take_events();
+  g.complete_task(a, at(0, 10, 5)); // a session task in a focus round: a bonus
+  CHECK(has_event(g.take_events(), EventType::PomodoroTaskBonus));
+  g.complete_task(other, at(0, 10, 6)); // not in the session: no bonus
+  CHECK(!has_event(g.take_events(), EventType::PomodoroTaskBonus));
+  CHECK_EQ(report.tasks, 1);
+
+  g.tick(at(0, 10, 25)); // round 1 run to the end: the round bonus
+  CHECK(has_event(g.take_events(), EventType::PomodoroRoundBonus));
+  CHECK_EQ(report.rounds, 1);
+  CHECK_EQ(report.coins, balance::kRewardPomodoroTask.coins + balance::kRewardPomodoroRound.coins);
+
+  g.complete_task(b, at(0, 10, 26)); // in the break, not from the check-in: nothing
+  CHECK_EQ(report.tasks, 1);
+  g.undo_task(b, at(0, 10, 26));
+  g.pomodoro_check_in_task(b, at(0, 10, 27)); // the check-in counts it for round 1
+  CHECK_EQ(report.tasks, 2);
+
+  int coins = g.state.coins;
+  g.undo_task(a, at(0, 10, 28)); // undoing takes the bonus back exactly
+  CHECK_EQ(report.tasks, 1);
+  CHECK_EQ(g.state.coins, coins - balance::kRewardTask.coins - balance::kRewardPomodoroTask.coins);
+
+  g.tick(at(0, 10, 30)); // round 2
+  CHECK(g.pomodoro_busy());
+  g.take_events();
+  g.pomodoro_skip(at(0, 10, 40)); // skipping a focus round: every bonus gone, and a penalty
+  CHECK(has_event(g.take_events(), EventType::PomodoroSkipped));
+  CHECK_EQ(report.xp, 0);
+  CHECK_EQ(report.coins, 0);
+  CHECK_EQ(report.skips, 1);
+  CHECK_EQ(report.lost_xp, balance::kPomodoroSkipPenalty.xp);
+  CHECK_EQ(report.lost_coins, balance::kPomodoroSkipPenalty.coins);
+  CHECK(g.state.pomodoro.bonus_task_ids.empty());
+  g.state.coins = 500; // coins never go below 0: give it some, so the next check sees the whole change
+  coins = g.state.coins;
+  g.undo_task(b, at(0, 10, 41)); // its bonus was already taken back
+  CHECK_EQ(g.state.coins, coins - balance::kRewardTask.coins);
+
+  g.pomodoro_skip(at(0, 10, 42)); // skipping a break costs nothing
+  CHECK_EQ(report.skips, 1);
+  CHECK(g.pomodoro_busy());
+  CHECK_EQ(g.state.pomodoro.round, 3);
+
+  g.tick(at(0, 11, 7)); // the last round: the session ends and the cat comes home
+  CHECK(g.state.pomodoro.phase == PomodoroPhase::Off);
+  CHECK_EQ(report.rounds, 2);
+  CHECK(g.state.trip_unread == TripKind::Focus);
+  CHECK(has_event(g.take_events(), EventType::TripDone));
+
+  Game loaded = fresh();
+  CHECK(loaded.deserialize(g.serialize())); // the report and its card survive a restart
+  CHECK(loaded.state.trip_unread == TripKind::Focus);
+  CHECK_EQ(loaded.state.pomodoro.report.coins, report.coins);
+  CHECK_EQ(loaded.state.pomodoro.report.lost_coins, report.lost_coins);
+  CHECK_EQ(loaded.state.pomodoro.report.skips, 1);
+}
+
+TEST(pomodoro_bonuses_need_long_rounds) {
+  Game g = fresh();
+  g.set_pomodoro_focus(balance::kPomodoroBonusMinMinutes - 5);
+  g.set_pomodoro_rounds(1);
+  int a = g.add_task("Short", day_of(at(0, 10)), -1);
+  g.pomodoro_set_task(a, 0);
+  CHECK(!g.pomodoro_bonus_on());
+  g.pomodoro_start(at(0, 10));
+  g.complete_task(a, at(0, 10, 2));
+  g.tick(at(0, 10, 10));
+  CHECK_EQ(g.state.pomodoro.report.tasks, 0);
+  CHECK_EQ(g.state.pomodoro.report.rounds, 0);
+  CHECK_EQ(g.state.pomodoro.report.coins, 0);
+}
+
+TEST(pomodoro_continue) {
+  Game g = fresh();
+  g.set_pomodoro_focus(25);
+  g.set_pomodoro_break(5);
+  g.set_pomodoro_long_break(0);
+  g.set_pomodoro_rounds(2);
+  CHECK(!g.pomodoro_can_continue()); // nothing has run yet
+  Time t = at(0, 10);
+  g.pomodoro_start(t);
+  g.tick(t + 25 * kMinute); // round 1 done: one more round makes it 3
+  g.pomodoro_continue(1, t + 26 * kMinute);
+  CHECK_EQ(g.state.pomodoro.session_rounds, 3);
+  CHECK(g.state.pomodoro.phase == PomodoroPhase::Break); // the break carries on
+  CHECK_EQ(g.state.pomodoro.rounds, 2);                  // the setting stays as it was
+  g.tick(t + 30 * kMinute);
+  g.tick(t + 55 * kMinute);
+  g.tick(t + 60 * kMinute);
+  g.tick(t + 85 * kMinute); // round 3, the last
+  CHECK(g.state.pomodoro.phase == PomodoroPhase::Off);
+  CHECK_EQ(g.day(day_of(t)).pomodoro_rounds, 3);
+  g.pomodoro_continue(2, t + 86 * kMinute); // after the end: two more, starting now with round 4
+  CHECK(g.pomodoro_busy());
+  CHECK_EQ(g.state.pomodoro.round, 4);
+  CHECK_EQ(g.state.pomodoro.session_rounds, 5);
+  g.pomodoro_continue(99, t + 87 * kMinute);
+  CHECK_EQ(g.state.pomodoro.session_rounds, balance::kPomodoroSessionRoundsMax);
+  g.pomodoro_stop(t + 88 * kMinute);
+  g.pomodoro_start(t + 90 * kMinute); // a new session starts from round 1 and the setting
+  CHECK_EQ(g.state.pomodoro.round, 1);
+  CHECK_EQ(g.state.pomodoro.session_rounds, 2);
+
+  Game endless = fresh();
+  endless.set_pomodoro_rounds(0);
+  endless.pomodoro_start(t);
+  endless.tick(t + 25 * kMinute);
+  CHECK(!endless.pomodoro_can_continue()); // no end to add rounds to
+}
+
+TEST(expedition_themes_bests_and_souvenirs) {
+  Game g = fresh();
+  const int weights = 1; // checkpoints every 10 minutes: at 10 and 20, the treasure at 25
+  g.state.best_minutes[weights] = 12;
+  g.activity_start(weights, at(0, 10));
+  CHECK_EQ(g.checkpoint_count(), 2);
+  g.take_events();
+  g.tick(at(0, 10, 10));
+  const std::vector<Event> first = g.take_events();
+  const Event* checkpoint = last_event(first, EventType::Checkpoint);
+  CHECK(checkpoint != nullptr);
+  if (checkpoint) CHECK(checkpoint->text == "Dumbbell imp beaten");
+  g.tick(at(0, 10, 13)); // longer than the best weights session
+  CHECK(has_event(g.take_events(), EventType::PersonalBest));
+  CHECK(g.state.focus.report.best);
+  g.tick(at(0, 10, 26));
+  CHECK(g.state.focus.report.treasure);
+  CHECK_EQ(g.state.focus.report.checkpoints, 2);
+  CHECK_EQ(g.souvenirs_found(weights), 1);
+
+  // Discarding takes back everything the trip earned, its souvenir too.
+  g.state.coins = 500;
+  int xp = g.state.xp, level = g.state.level;
+  int earned_coins = g.state.focus.report.coins, earned_xp = g.state.focus.report.xp;
+  g.activity_pause(at(0, 10, 26));
+  g.activity_discard(at(0, 10, 27));
+  CHECK_EQ(g.state.coins, 500 - earned_coins);
+  if (g.state.level == level) CHECK_EQ(g.state.xp, xp - earned_xp);
+  CHECK_EQ(g.souvenirs_found(weights), 0);
+  CHECK_EQ(g.state.best_minutes[weights], 12); // a discarded session sets no record
+
+  // With every souvenir of the theme found, the treasure brings coins instead.
+  const int dance = 2;
+  g.state.souvenirs[dance] = (1u << balance::kSouvenirsPerTheme) - 1;
+  g.set_focus_minutes(10);
+  g.activity_start(dance, at(0, 12));
+  g.take_events();
+  g.tick(at(0, 12, 10));
+  const std::vector<Event> treasure = g.take_events();
+  const Event* souvenir = last_event(treasure, EventType::SouvenirFound);
+  CHECK(souvenir != nullptr);
+  if (souvenir) CHECK_EQ(souvenir->value, -1);
+  CHECK_EQ(g.state.focus.report.souvenir, -1);
+
+  Game loaded = fresh(); // the records survive a restart
+  CHECK(loaded.deserialize(g.serialize()));
+  CHECK_EQ(loaded.state.best_minutes[weights], 12);
+  CHECK_EQ(loaded.souvenirs_found(dance), balance::kSouvenirsPerTheme);
+  CHECK(loaded.state.focus.report.treasure);
+  CHECK_EQ(loaded.state.focus.type, dance);
 }
 
 TEST(weekly_boss) {
@@ -683,6 +1129,32 @@ TEST(settings_are_clamped) {
   CHECK_EQ(g.state.focus.end - g.state.focus.start, 10 * kMinute);
 }
 
+TEST(turn_screen_setting_saves_and_old_saves_keep_it_on) {
+  Game g = fresh();
+  CHECK(g.state.settings.turn_screen); // on for a new game
+  g.set_turn_screen(false);
+  CHECK(g.needs_save);
+  std::string text = g.serialize();
+  Game h;
+  CHECK(h.deserialize(text));
+  CHECK(!h.state.settings.turn_screen);
+
+  // An older save: the settings line ends at the focus minutes. Turning is on, and the lines after it still load.
+  std::string old_save;
+  std::istringstream lines(text);
+  std::string line;
+  while (std::getline(lines, line)) {
+    if (line.rfind("settings", 0) == 0) line = line.substr(0, line.rfind(' '));
+    old_save += line + "\n";
+  }
+  CHECK(old_save != text);
+  Game old;
+  CHECK(old.deserialize(old_save));
+  CHECK(old.state.settings.turn_screen);
+  CHECK_EQ(old.state.settings.focus_minutes, g.state.settings.focus_minutes);
+  CHECK_EQ(old.state.settings.volume[kSoundAlarm], g.state.settings.volume[kSoundAlarm]);
+}
+
 // ------------------------------------------------------------------ reminders and quiet hours
 
 // Run the once-a-second tick at a time and return what it announced.
@@ -841,7 +1313,12 @@ TEST(reminder_settings_save_and_old_saves_load) {
   while (std::getline(lines, line)) {
     if (line.rfind("reminders", 0) == 0) continue;
     if (line.rfind("volume", 0) == 0) line = "volume 80 50 100";
-    if (line.rfind("day", 0) == 0) line = line.substr(0, line.rfind(' ', line.rfind(' ') - 1));
+    if (line.rfind("day", 0) == 0) { // keep "day" and its first 17 values, up to activity_xp
+      std::istringstream words(line);
+      std::string word, kept;
+      for (int i = 0; i < 18 && words >> word; i++) kept += (i ? " " : "") + word;
+      line = kept;
+    }
     old_save += line + "\n";
   }
   Game old;
@@ -1114,6 +1591,128 @@ TEST(audio_mixer_tones_and_clips) {
   m.play_clip(clip, 1, false, 50);
   m.fill(out.data(), 1);
   CHECK_EQ(out[0], 500);
+}
+
+// ------------------------------------------------------------------ turning the screen (hal/screen_turn.hpp)
+
+TEST(screen_turn_angle_from_gravity) {
+  CHECK(std::fabs(hal::upright_angle(0, 1)) < 0.01f); // held the normal way up
+  // Turned a quarter clockwise, gravity points to the panel's left: the picture turns a quarter back.
+  CHECK(std::fabs(hal::upright_angle(-1, 0) - 90) < 0.01f);
+  CHECK(std::fabs(hal::upright_angle(1, 0) + 90) < 0.01f);
+  CHECK(std::fabs(std::fabs(hal::upright_angle(0, -1)) - 180) < 0.01f); // upside down
+  CHECK(std::fabs(hal::turn_wrap(190) + 170) < 0.01f);
+  CHECK(std::fabs(hal::turn_wrap(-540) - 180) < 0.01f || std::fabs(hal::turn_wrap(-540) + 180) < 0.01f);
+}
+
+TEST(screen_turn_upright_calibration) {
+  // Held "straight" by its owner, the board read -10 degrees. After Set upright, that position reads 0 and the
+  // rest move with it.
+  float pi = 3.14159265f;
+  float straight_x = std::sin(10 * pi / 180), straight_y = std::cos(10 * pi / 180);
+  CHECK(std::fabs(hal::upright_angle(straight_x, straight_y) + 10) < 0.01f);
+  float x = straight_x, y = straight_y;
+  hal::turn_gravity(x, y, -10);
+  CHECK(std::fabs(hal::upright_angle(x, y)) < 0.01f);
+  CHECK(std::fabs(std::hypot(x, y) - 1) < 0.001f); // turned, not stretched
+  x = -1, y = 0; // a quarter turn clockwise from the board's own upright: 90 before, 100 after
+  hal::turn_gravity(x, y, -10);
+  CHECK(std::fabs(hal::upright_angle(x, y) - 100) < 0.01f);
+}
+
+TEST(screen_turn_follower_glides_and_ignores_wobble) {
+  hal::TurnFollower turn;
+  turn.tilt(0.03f, 1); // under 2 degrees: a wobble
+  CHECK(turn.target == 0);
+  turn.tilt(0.1f, 0.2f); // nearly flat: no say over the angle
+  CHECK(turn.target == 0);
+  turn.tilt(-1, 0); // stood on its side
+  CHECK(std::fabs(turn.target - 90) < 0.01f);
+  CHECK(turn.advance(16));
+  CHECK(turn.angle > 0 && turn.angle < 90); // on its way, not there yet
+  for (int i = 0; i < 200; i++) turn.advance(16);
+  CHECK(turn.angle == turn.target);
+  CHECK(!turn.advance(16)); // arrived: nothing more to send
+
+  // From 170 to -170 goes the short way, through 180.
+  turn.angle = turn.target = 170;
+  turn.tilt(std::sin(-170 * 3.14159265f / 180) * -1, std::cos(-170 * 3.14159265f / 180));
+  CHECK(std::fabs(turn.target + 170) < 0.01f);
+  turn.advance(16);
+  CHECK(turn.angle > 170 || turn.angle < -170);
+}
+
+TEST(screen_turn_follows_the_sides_of_the_case) {
+  float pi = 3.14159265f;
+  auto tilt_to = [&](hal::TurnFollower& turn, float degrees) {
+    // Gravity on the panel for a device turned so that upright_angle() reads `degrees`.
+    turn.tilt(-std::sin(degrees * pi / 180), std::cos(degrees * pi / 180));
+  };
+  hal::TurnFollower turn;
+  turn.step_deg = hal::kTurnCaseStepDeg; // half a side: 12.9 degrees
+  CHECK(std::fabs(hal::kTurnCaseStepDeg * 28 - 360) < 0.01f);
+  tilt_to(turn, 5); // within half a step: stays put
+  CHECK(turn.target == 0);
+  tilt_to(turn, 10); // past half a step and the dead zone: the next step, exactly
+  CHECK(std::fabs(turn.target - hal::kTurnCaseStepDeg) < 0.01f);
+  tilt_to(turn, 6); // back a little, between steps: no flicking back
+  CHECK(std::fabs(turn.target - hal::kTurnCaseStepDeg) < 0.01f);
+  tilt_to(turn, -100); // turned further: the nearest step, -8 (four sides)
+  CHECK(std::fabs(turn.target + 8 * hal::kTurnCaseStepDeg) < 0.01f);
+  tilt_to(turn, 179); // upside down is a step too
+  CHECK(std::fabs(std::fabs(turn.target) - 180) < 0.01f);
+}
+
+TEST(screen_turn_picture_and_touch_agree) {
+  // A picture where every pixel holds its own position, so it shows where each panel pixel came from.
+  const int n = hal::kTurnScreen;
+  std::vector<uint16_t> picture((size_t)n * n);
+  for (int y = 0; y < n; y++)
+    for (int x = 0; x < n; x++) picture[(size_t)y * n + x] = (uint16_t)((y % 256) * 256 + x % 256);
+
+  for (float angle : {0.0f, 33.0f, 90.0f, -127.5f, 180.0f}) {
+    std::vector<uint16_t> band(n);
+    for (int y : {100, 233, 400}) {
+      hal::turn_band(picture.data(), angle, 0, y, n - 1, y, band.data());
+      for (int x : {120, 233, 300}) {
+        int px = x, py = y;
+        hal::turn_touch(angle, px, py);
+        // A touch on a panel pixel lands on the picture pixel that panel pixel shows (or right next to it).
+        uint16_t shown = band[(size_t)x];
+        CHECK(std::abs((shown & 255) - px % 256) <= 1);
+        CHECK(std::abs((shown >> 8) - py % 256) <= 1);
+      }
+    }
+  }
+  // Not turned, the band is the picture itself.
+  std::vector<uint16_t> band(n);
+  hal::turn_band(picture.data(), 0, 0, 7, n - 1, 7, band.data());
+  CHECK(std::equal(band.begin(), band.end(), picture.begin() + 7 * n));
+}
+
+TEST(screen_turn_changed_area) {
+  // A small change in the picture shows up inside the box turned_bounds gives, on even edges.
+  hal::TurnArea dirty{200, 50, 219, 59};
+  for (float angle : {0.0f, 45.0f, 90.0f, -60.0f}) {
+    hal::TurnArea panel = hal::turned_bounds(dirty, angle);
+    CHECK_EQ(panel.x1 % 2, 0);
+    CHECK_EQ(panel.y1 % 2, 0);
+    CHECK_EQ((panel.x2 - panel.x1 + 1) % 2, 0);
+    CHECK_EQ((panel.y2 - panel.y1 + 1) % 2, 0);
+    // Every panel pixel whose touch lands in the changed area is inside the box.
+    for (int y = 0; y < hal::kTurnScreen; y += 3)
+      for (int x = 0; x < hal::kTurnScreen; x += 3) {
+        int px = x, py = y;
+        hal::turn_touch(angle, px, py);
+        if (px >= dirty.x1 && px <= dirty.x2 && py >= dirty.y1 && py <= dirty.y2)
+          CHECK(x >= panel.x1 && x <= panel.x2 && y >= panel.y1 && y <= panel.y2);
+      }
+  }
+  int x1, x2;
+  hal::turn_circle_span(0, 1, x1, x2); // the top of the circle is narrow
+  CHECK(x1 > 150 && x2 < 316 && x1 % 2 == 0 && x2 % 2 == 1);
+  hal::turn_circle_span(220, 239, x1, x2); // through the middle: the whole width
+  CHECK(x1 == 0 && x2 == hal::kTurnScreen - 1);
 }
 
 int main() {

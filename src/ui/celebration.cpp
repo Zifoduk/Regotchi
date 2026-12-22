@@ -10,7 +10,8 @@
 //
 // They are drawn above everything (pages, overlays and pop-ups) and take no touches. Several can come from one
 // tap (a glass that finishes a quest, a Perfect Day and a level), so they wait in a queue and play in turn.
-// While the screen is dimmed there is nobody watching: the message shows as a plain pop-up instead.
+// While the screen is dimmed there is nobody watching: the message shows as a plain pop-up instead, unless the
+// event also wakes the screen (a focus round's bonus), so the celebration plays as the screen lights up.
 // Which event gets which celebration, and its words and sound, is in notifications.cpp.
 #include <cstdlib>
 #include <deque>
@@ -290,8 +291,8 @@ static void play_next() {
 // ============================================================ Used by notifications.cpp
 
 void celebrate(Celebration kind, const std::string& heading, const std::string& message, const char* sound_name,
-               const std::string& picture) {
-  if (screen_dimmed()) { // nobody is watching: a plain pop-up, and the sound
+               const std::string& picture, bool waking) {
+  if (screen_dimmed() && !waking) { // nobody is watching: a plain pop-up, and the sound
     toast(heading.empty() ? message : heading + " " + message);
     if (sound_name) sound(sound_name);
     return;

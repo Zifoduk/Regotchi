@@ -7,12 +7,15 @@
 //
 // Script commands (separated by ';'):
 //   wait MS | tap X Y | hold X Y MS | drag X1 Y1 X2 Y2 MS | key C | advance MINUTES | shot FILE | print
+//   press X Y | release   (keep a finger down across other commands, e.g. a shot while a button is held)
 //   say TEXT   (the next voice recording hears TEXT instead of a canned phrase)
 //   battery PERCENT [plugged] | battery none   (the pretend battery)
 //   screen NAME (go to that page or open that overlay, e.g. "screen Weight plan")
+//   tilt DEG   (turn the pretend device DEG degrees clockwise from upright; the picture turns back to stay upright)
 //   tour DIR   (visit every page and overlay and save a screenshot of each in DIR; see tools/smoke_test.py)
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -25,6 +28,7 @@
 
 #include "app.hpp"
 #include "hal/audio_mixer.hpp"
+#include "hal/screen_turn.hpp"
 #include "lvgl.h"
 
 namespace {
@@ -34,7 +38,8 @@ constexpr int PAD = 28; // bezel around the panel in the window
 constexpr int WIN = W + 2 * PAD;
 constexpr uint32_t kBezel = 0xFF3A3842, kOutside = 0xFF1E1D22;
 
-uint16_t g_fb[W * W];
+uint16_t g_fb[W * W];    // what LVGL draws: the screen the normal way up
+uint16_t g_panel[W * W]; // what the panel shows: g_fb turned to stay upright (hal/screen_turn.hpp)
 uint8_t g_brightness = 255;
 uint32_t g_ms = 0;      // LVGL tick
 double g_game_time = 0; // local seconds
@@ -84,13 +89,80 @@ const hal::Battery kSimBatteries[] = {
 int g_battery_index = 0;
 hal::Battery g_battery = kSimBatteries[0];
 
+// Pretend tilt, so the turning screen can be tried: keys [ and ] turn the device, as if it were stood up on
+// its edge and turned round. The picture follows the same way it does on the board.
+float g_device_deg = 0;  // how far the device is turned clockwise from upright
+bool g_turn_on = true;   // Settings > Turn screen
+float g_upright_deg = 0; // Settings > Set upright: the pretend tilt that counts as straight (until the sim closes)
+hal::TurnFollower g_turn;
+
+void update_turn(float elapsed_ms) {
+  float radians = (g_device_deg - g_upright_deg) * 3.14159265f / 180.0f;
+  // The device turned clockwise: on its panel, gravity turns the other way.
+  g_turn.step_deg = hal::kTurnCaseStepDeg;
+  if (g_turn_on)
+    g_turn.tilt(std::sin(radians), std::cos(radians));
+  else
+    g_turn.target = 0;
+  g_turn.advance(elapsed_ms);
+}
+
+// The picture as the panel shows it.
+const uint16_t* panel_picture() {
+  if (g_turn.angle == 0) return g_fb;
+  hal::turn_band(g_fb, g_turn.angle, 0, 0, W - 1, W - 1, g_panel);
+  return g_panel;
+}
+
+// A pretend battery log ending at the pretend battery's charge now, worked out backwards from it: a day of use
+// (screen on now and then, dimmed in between, off at night) and a charge before it, so the Battery screen has
+// something to show.
+std::vector<hal::BatterySample> sim_battery_history() {
+  std::vector<hal::BatterySample> samples;
+  if (!g_battery.present) return samples;
+  const pet::Time kStep = 5 * pet::kMinute;
+  const int kSamples = 30 * 12; // 30 hours
+  pet::Time now = (pet::Time)g_game_time;
+  float percent = (float)g_battery.percent;
+  bool charging = g_battery.plugged_in;
+  for (int i = 0; i < kSamples; i++) {
+    pet::Time time = now - i * kStep;
+    int minute = pet::minute_of_day(time);
+    bool night = minute < 8 * 60 || minute >= 23 * 60;
+    int brightness = charging ? 82 : night ? 0 : (minute / 20) % 3 == 0 ? 82 : 2;
+    samples.push_back({.time = time,
+                       .percent = (int)std::lround(percent),
+                       .present = true,
+                       .plugged_in = charging,
+                       .brightness = brightness});
+    // One step further back in time: before a charge the battery was lower, before use it was higher.
+    if (charging) {
+      percent -= 3.0f; // about 36% an hour
+      if (percent <= 15) charging = false;
+    } else {
+      percent += brightness == 82 ? 1.0f : brightness > 0 ? 0.35f : 0.15f;
+      if (percent >= 100) percent = 100, charging = true;
+    }
+    percent = std::max(percent, 0.0f);
+  }
+  std::reverse(samples.begin(), samples.end());
+  return samples;
+}
+
 class SimPlatform : public hal::Platform {
  public:
   pet::Time local_time() override { return (pet::Time)g_game_time; }
   void set_brightness(uint8_t level) override { g_brightness = level; }
+  void set_screen_turning(bool on) override { g_turn_on = on; }
 
   hal::Calibration calibrate_motion() override {
     std::printf("[sim] motion sensor calibrated (nothing to measure in the simulator)\n");
+    return hal::Calibration::Ok;
+  }
+
+  hal::Calibration calibrate_upright() override {
+    g_upright_deg = g_device_deg;
+    std::printf("[sim] upright is now the device turned %.0f degrees\n", g_device_deg);
     return hal::Calibration::Ok;
   }
 
@@ -114,6 +186,7 @@ class SimPlatform : public hal::Platform {
   }
 
   hal::Battery battery() override { return g_battery; }
+  std::vector<hal::BatterySample> battery_history() override { return sim_battery_history(); }
 
   bool has_wifi() override { return true; }
   hal::WifiStatus wifi_status() override { return {.connected = !g_wifi_ssid.empty(), .ssid = g_wifi_ssid}; }
@@ -200,8 +273,10 @@ void flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
 }
 
 void read_cb(lv_indev_t*, lv_indev_data_t* data) {
-  data->point.x = (int32_t)g_ptr.x;
-  data->point.y = (int32_t)g_ptr.y;
+  int x = g_ptr.x, y = g_ptr.y;
+  hal::turn_touch(g_turn.angle, x, y); // the finger is on the turned panel; LVGL thinks upright
+  data->point.x = (int32_t)x;
+  data->point.y = (int32_t)y;
   data->state = g_ptr.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
@@ -229,6 +304,7 @@ const char* speed_name() {
 
 void save_bmp(const char* path) {
   lv_refr_now(nullptr);
+  const uint16_t* panel = panel_picture();
   const int row = (W * 3 + 3) & ~3;
   std::vector<uint8_t> px((size_t)row * W, 0);
   const double r = W / 2.0;
@@ -242,7 +318,7 @@ void save_bmp(const char* path) {
         p[2] = (kOutside >> 16) & 0xFF;
         continue;
       }
-      uint16_t c = g_fb[y * W + x];
+      uint16_t c = panel[y * W + x];
       int R = ((c >> 11) & 0x1F) * 255 / 31, G = ((c >> 5) & 0x3F) * 255 / 63, Bc = (c & 0x1F) * 255 / 31;
       p[0] = (uint8_t)(Bc * g_brightness / 255);
       p[1] = (uint8_t)(G * g_brightness / 255);
@@ -313,6 +389,12 @@ void handle_key(char c) {
   case 'p':
     app_debug_print_state();
     break;
+  case '[':
+  case ']':
+    // One side of the case at a time.
+    g_device_deg = hal::turn_wrap(g_device_deg + (c == ']' ? hal::kTurnCaseSideDeg : -hal::kTurnCaseSideDeg));
+    std::printf("[sim] device turned %.0f degrees\n", g_device_deg);
+    break;
   case 'x': {
     char name[64];
     std::snprintf(name, sizeof name, "screenshot_%d.bmp", ++g_shot_count);
@@ -328,12 +410,13 @@ void print_help() {
   std::printf("Tamagotchi simulator\n"
               "  mouse         touch (click, drag to swipe pages, stroke the cat to pet)\n"
               "  S             shake\n"
-              "  F / U         lay face down (focus expedition) / pick up\n"
+              "  F / U         lay face down (screen off) / pick up\n"
               "  G / H / D / W skip ahead 10 min / 1 hour / 1 day / 1 week\n"
               "  M             game speed x1 -> x60 -> x600\n"
               "  N             add a sample task      P  print state\n"
               "  A             ring the alarm now     B  swap the game and the backup save\n"
               "  C             change the pretend battery (charge, plugged in)\n"
+              "  [ / ]         turn the device one side of its case left / right (the picture turns to stay upright)\n"
               "  (New task: hold the mic button; the simulator hears a canned phrase)\n"
               "  R             reset to a new game    X  screenshot (BMP)\n"
               "  Esc           quit (state is saved to %s)\n\n",
@@ -379,6 +462,7 @@ void step(int ms) {
   for (int t = 0; t < ms; t += 5) {
     g_ms += 5;
     g_game_time += 0.005 * g_speed;
+    update_turn(5);
     app_loop();
   }
 }
@@ -400,6 +484,13 @@ int run_script(const std::string& script) {
       if (op == "hold") in >> ms;
       g_ptr.pressed = true;
       step(ms);
+      g_ptr.pressed = false;
+      step(150);
+    } else if (op == "press") {
+      in >> g_ptr.x >> g_ptr.y;
+      g_ptr.pressed = true;
+      step(30);
+    } else if (op == "release") {
       g_ptr.pressed = false;
       step(150);
     } else if (op == "drag") {
@@ -437,6 +528,8 @@ int run_script(const std::string& script) {
       in >> percent >> plugged;
       g_battery = {
           .present = percent != "none", .percent = std::atoi(percent.c_str()), .plugged_in = plugged == "plugged"};
+    } else if (op == "tilt") {
+      in >> g_device_deg;
     } else if (op == "print") {
       app_debug_print_state();
     } else if (op == "screen") {
@@ -545,9 +638,10 @@ int run_window(int zoom) {
     last = t;
     g_ms += dt;
     g_game_time += dt / 1000.0 * g_speed;
+    update_turn((float)dt);
     app_loop();
 
-    SDL_UpdateTexture(tex, nullptr, g_fb, W * 2);
+    SDL_UpdateTexture(tex, nullptr, panel_picture(), W * 2);
     SDL_SetTextureColorMod(tex, g_brightness, g_brightness, g_brightness);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);

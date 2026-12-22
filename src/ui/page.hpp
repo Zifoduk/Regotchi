@@ -57,11 +57,18 @@ extern const Page tasks_page;       // pages/tasks.cpp
 extern const Page alarm_page;       // pages/alarm.cpp
 extern const Page settings_page;    // pages/settings.cpp
 extern const Page shop_page;        // pages/shop.cpp
+extern const Page cat_status_page;  // pages/cat_status.cpp
+extern const Page pomodoro_page;    // pages/pomodoro.cpp (the Focus page)
 
-extern const Overlay progress_overlay;      // overlays/progress.cpp
-extern const Overlay new_task_overlay;      // overlays/new_task.cpp
-extern const Overlay alarm_ringing_overlay; // overlays/alarm_ringing.cpp
-extern const Overlay wifi_overlay;          // overlays/wifi.cpp
+extern const Overlay progress_overlay;       // overlays/progress.cpp
+extern const Overlay new_task_overlay;       // overlays/new_task.cpp
+extern const Overlay alarm_ringing_overlay;  // overlays/alarm_ringing.cpp
+extern const Overlay wifi_overlay;           // overlays/wifi.cpp
+extern const Overlay battery_overlay;        // overlays/battery.cpp
+extern const Overlay pomodoro_setup_overlay; // overlays/pomodoro_setup.cpp
+extern const Overlay pomodoro_tasks_overlay; // overlays/pomodoro_tasks.cpp
+// Opens by itself after a focus round, while no round runs (see pomodoro_check_in below).
+extern const Overlay pomodoro_check_in_overlay; // overlays/pomodoro_check_in.cpp
 // The daily ceremonies: ui.cpp opens one the first time the screen wakes in its part of the day. The evening
 // recap (the wrap-up, or the report card on Sundays) comes back on every wake until it is dismissed.
 extern const Overlay morning_card_overlay; // overlays/morning_card.cpp
@@ -70,6 +77,12 @@ extern const Overlay report_card_overlay;  // overlays/report_card.cpp
 
 // Extra things one page offers another.
 void settings_scroll_to_plan(); // pages/settings.cpp: show the Weight plan settings
+// overlays/new_task.cpp: open New task so the task it saves also joins the focus session (then back to
+// Session tasks)
+void new_task_for_focus();
+// overlays/pomodoro_check_in.cpp: focus round `round` just ended: ask which of the session's open tasks got done.
+// Returns whether the check-in will show (false when it has nothing to ask or offer).
+bool pomodoro_check_in(int round);
 
 // ============================================================ The game and the device
 pet::Game& game();   // the one game; call its actions, read game().state
@@ -79,8 +92,10 @@ pet::Time now();     // the current local time, to pass to the game
 // ============================================================ Moving around
 void go_to(const Page& page);
 void go_home();
+bool showing(const Page& page);            // `page` is the one on screen
 void open_overlay(const Overlay& overlay); // closes any other overlay first
 void close_overlay(const Overlay& overlay);
+bool overlay_open(); // one opened with open_overlay is showing (not one that follows the game)
 // The evening recap (ui.cpp). Its own button dismisses it: it then stops coming back until tomorrow evening.
 void show_evening_recap();    // open tonight's recap again (Home's recap button); nothing outside recap time
 void dismiss_evening_recap(); // close it for tonight

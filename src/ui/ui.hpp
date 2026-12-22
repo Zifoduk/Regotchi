@@ -17,7 +17,8 @@ namespace ui {
 void init(pet::Game* game, hal::Platform* hw); // build every screen, once
 // update() (declared in page.hpp) runs every second
 void on_motion(hal::Motion motion); // shake, face down, pick up
-// go_home() (declared in page.hpp) runs after a minute without a touch
+// After a minute without a touch: Home, or the Focus page while a focus session runs, so its busy sign shows
+void go_resting();
 
 // What the panel is doing. app.cpp decides it (from touches, the time and the motion sensor) and sets the
 // brightness; the UI changes what it draws to match.
@@ -37,7 +38,8 @@ bool take_wake_request();
 struct PagePlace {
   const Page* page;
   int column; // 0 = leftmost; swipe left/right to change column
-  int row;    // 0 = the main row; 1 = below the page in row 0 (swipe up to reach it)
+  int row;    // 0 = the main row; 1 = below the page in row 0 (swipe up to reach it);
+              // -1 = above it (pull down to reach it)
 };
 extern const std::vector<PagePlace> kPageLayout;
 extern const std::vector<const Overlay*> kOverlays;
@@ -48,8 +50,9 @@ void toast_init();
 enum class Celebration { None, Quest, LevelUp, PerfectDay, KnockOut, Milestone, Gift };
 void celebration_init();
 // picture: a sprite the celebration shows (Gift: what came out of the present; "" = a coin)
+// waking: the screen is being woken for it, so it plays even though the screen is still dimmed
 void celebrate(Celebration kind, const std::string& heading, const std::string& message, const char* sound_name,
-               const std::string& picture = "");
+               const std::string& picture = "", bool waking = false);
 // sound.cpp
 void sound_init();
 void update_alarm_sound();

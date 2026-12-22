@@ -5,9 +5,11 @@
 //            text (the comments in events.hpp say what they hold). nullptr = no pop-up.
 //   sound:   a sound effect name from sound.cpp. nullptr = silent.
 //   wake:    true = light the screen up (from dimmed or off) so the pop-up can be read. For things
-//            that happen on their own, like reminders; the alarm wakes the screen by itself (app.cpp).
-//   celebration, heading: a big moment's own animation (celebration.cpp). Its banner shows the heading over
-//            the message instead of a pop-up, and the sound plays when it starts (they queue up).
+//            that happen on their own, like reminders; the alarm wakes the screen by itself (app.cpp). A
+//            celebration that wakes the screen plays in full even though the screen was dimmed.
+//   celebration, heading: a big moment's own animation (celebration.cpp). Its banner shows the heading (which may
+//            hold {value} and {text} too) over the message instead of a pop-up, and the sound plays when it
+//            starts (they queue up).
 // Events not listed here show nothing. The cat's own reactions are on the home page.
 #include "ui/ui.hpp"
 
@@ -63,9 +65,24 @@ static const Notification kNotifications[] = {
     {EventType::ActivityCapped, "4 hours! Timer paused - finish when you're ready", "remind", true},
 
     // ---- Focus expedition
-    {EventType::FocusStarted, "Off on a {value} min expedition", nullptr},
-    {EventType::FocusDone, "Back from the expedition with {value} coins", "reward", true},
-    {EventType::FocusFailed, "Expedition cut short - no loot", "sad"},
+    {EventType::FocusStarted, "{text} - treasure in {value} min", nullptr},
+    {EventType::FocusDone, "+{value} coins", "levelup", true, Celebration::LevelUp, "{text} found!"},
+    {EventType::FocusFailed, "Expedition cut short - {text}", "sad"},
+    {EventType::Checkpoint, "+{value} coins found on the way", "fanfare", true, Celebration::Milestone, "{text}!"},
+    {EventType::ExtraMile, "+{value} coins - keep going", "fanfare", true, Celebration::Milestone, "{text}!"},
+    {EventType::PersonalBest, "Longer than your best {text} ({value} min)", "perfect", true, Celebration::PerfectDay,
+     "New personal best!"},
+    {EventType::SouvenirFound, "{text}", "fanfare", true, Celebration::Gift, "Souvenir!"},
+
+    // ---- Focus sessions (pomodoro): a round or break ending lights the screen and chimes
+    {EventType::PomodoroFocusStarted, "Round {value} - focus time", "start", true},
+    {EventType::PomodoroBreakStarted, "Break time - {value} min", "notify", true},
+    {EventType::PomodoroSessionDone, "Focus session done - {value} rounds", "fanfare", true},
+    // The session's expedition: bonuses are big and loud, so they're noticed
+    {EventType::PomodoroRoundBonus, "{text}", "levelup", true, Celebration::LevelUp, "Round bonus!"},
+    {EventType::PomodoroTaskBonus, "Task bonus  {text}", "reward"},
+    {EventType::PomodoroStopped, "Focus session stopped - {text}", nullptr},
+    {EventType::PomodoroSkipped, "Skipped - bonuses lost  {text}", "sad"},
 
     // ---- Everyday actions (the action itself already shows its own pop-up)
     {EventType::Drank, nullptr, "drink"},
@@ -85,10 +102,14 @@ void show_notification(const pet::Event& event) {
     std::string message = n.message ? n.message : "";
     replace(message, "{value}", std::to_string(event.value));
     replace(message, "{text}", event.text);
-    if (n.celebration == Celebration::Gift) // the picture of what was inside (none: it held coins)
-      celebrate(n.celebration, n.heading, message, n.sound, item_sprite(event.value));
-    else if (n.celebration != Celebration::None)
-      celebrate(n.celebration, n.heading, message, n.sound);
+    std::string heading = n.heading;
+    replace(heading, "{value}", std::to_string(event.value));
+    replace(heading, "{text}", event.text);
+    if (n.celebration == Celebration::Gift) { // the picture of what was inside (none: coins, or a souvenir)
+      bool room_item = event.type == EventType::GiftOpened || event.type == EventType::BossLoot;
+      celebrate(n.celebration, heading, message, n.sound, room_item ? item_sprite(event.value) : "", n.wake);
+    } else if (n.celebration != Celebration::None)
+      celebrate(n.celebration, heading, message, n.sound, "", n.wake);
     else if (n.message)
       toast(message);
     if (n.sound && n.celebration == Celebration::None) sound(n.sound);

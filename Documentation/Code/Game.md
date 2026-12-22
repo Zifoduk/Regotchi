@@ -72,7 +72,7 @@ most actions). It:
 1. notices a new game day: works out yesterday's streaks (`close_day`), deletes old logs, brings in
    a new weekly boss if it's a new week;
 2. asks each feature to check its timers and reminders: `tick_water`, `tick_vitamins`, `tick_weigh_in_reminder`,
-   `tick_tasks`, `tick_alarm`, `tick_activity`, `tick_activity_reminder`, `tick_focus`. Each is in its feature's
+   `tick_tasks`, `tick_alarm`, `tick_activity`, `tick_activity_reminder`, `tick_focus`, `tick_pomodoro`. Each is in its feature's
    file. No reminder goes off during quiet hours (22:00 - 09:00): one set for 08:00 waits until 09:00;
 3. moves the cat's body shape one step towards the 7-day average, if due (`update_body_stage`).
 
@@ -104,7 +104,8 @@ Mystery gifts hang off quests and Perfect Days for that reason, so they never ne
 | `reminders.cpp` | Quiet hours, and which reminders have been ignored | `quiet_hours`, `ignored` |
 | `task_parse.cpp` | Understanding a spoken task | `parse_task("call mum at five")` |
 | `cat.cpp` | The four stats, mood, age, bond, petting | `stats`, `mood`, `life_stage`, `pet`, `play` |
-| `focus.cpp` | The face-down focus timer ("expedition") | `focus_start`, `focus_abort` |
+| `focus.cpp` | The expedition that runs while an activity is timed, themed per activity type: checkpoints, the treasure and its souvenir, extra miles, personal bests | `focus_start`, `focus_abort`, `focus_discard`, `trail_next`, `checkpoint_count/seconds`, `souvenirs_found`, `expedition_theme` |
+| `pomodoro.cpp` | Focus sessions: a pomodoro timer of focus rounds and breaks, the main-list tasks picked for a session or one round, and the session's expedition (round and task bonuses, the skip penalty, the report for Home) | `pomodoro_start/pause/resume/skip/continue/stop`, `pomodoro_set_task`, `pomodoro_tasks`, `pomodoro_check_in_task`, `pomodoro_bonus_on`, `dismiss_trip_report`, `set_pomodoro_...` |
 | `alarm.cpp` | The alarm clock | `set_alarm`, `alarm_snooze`, `alarm_dismiss` |
 | `rewards.cpp` | XP, levels, coins, weekly boss | `give_reward`, `take_back_reward`, `xp_for_next_level` |
 | `room.cpp` | The cat's room: the shop, level unlocks, mystery gifts and boss loot. The item list `kRoomItems` is here; prices and unlock levels are in `balance::kItemPrices` | `buy_item`, `undo_buy`, `place_item`, `open_gift`, `next_unlock` |
@@ -124,6 +125,11 @@ from your habits every time `stats(now)` is called:
 
 `mood(now)` turns the stats into one of Idle / Happy / Active / Sleep / Sad / Sick, which picks
 the cat's sprite.
+
+`cat_report(now)` explains them for the Cat page: the stats and mood, plus the numbers behind each stat (glasses
+behind schedule, minutes still to move, doses missed this week, tasks and pets left) and what would raise it. For
+health it looks ahead: how many days of taking every dose, today first, until the missed ones drop out of the
+7-day window far enough for the cat to be well (`days_to_well`) and fully healthy (`days_to_full`).
 
 ### Reminders and ignored reminders
 

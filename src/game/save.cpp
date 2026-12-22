@@ -41,6 +41,20 @@ static std::vector<int> split(const std::string& s) {
 }
 
 // Everything left on the line, without the leading spaces (for names and titles).
+// An expedition report on one line. New values go at the end (and are optional when read).
+static void write_trip(std::ostream& o, const char* key, const TripReport& r) {
+  o << key << " " << r.minutes << " " << r.rounds << " " << r.tasks << " " << r.skips << " " << r.failed << " " << r.xp
+    << " " << r.coins << " " << r.damage << " " << r.lost_xp << " " << r.lost_coins << " " << r.checkpoints << " "
+    << r.treasure << " " << r.extra_miles << " " << r.souvenir << " " << r.best << "\n";
+}
+
+static void read_trip(std::istringstream& in, TripReport& r) {
+  in >> r.minutes >> r.rounds >> r.tasks >> r.skips >> r.failed >> r.xp >> r.coins >> r.damage >> r.lost_xp >>
+      r.lost_coins;
+  if (!(in >> r.checkpoints)) in.clear(); // older saves: no trail
+  if (!(in >> r.treasure >> r.extra_miles >> r.souvenir >> r.best)) in.clear(); // older saves: no themes
+}
+
 static std::string rest_of(std::istringstream& in) {
   std::string r;
   std::getline(in, r);
@@ -96,14 +110,33 @@ std::string Game::serialize() const {
   const Alarm& a = s.alarm;
   o << "alarm " << a.enabled << " " << a.minute << " " << (int)a.days_mask << " " << a.snooze_until << " " << a.rang_at
     << " " << a.last_fired_day << " " << a.ringing << "\n";
+  const Pomodoro& pomodoro = s.pomodoro;
+  o << "pomodoro_settings " << pomodoro.focus_minutes << " " << pomodoro.break_minutes << " "
+    << pomodoro.long_break_minutes << " " << pomodoro.long_break_every << " " << pomodoro.rounds << "\n";
+  o << "pomodoro " << (int)pomodoro.phase << " " << pomodoro.round << " " << pomodoro.phase_start << " "
+    << pomodoro.phase_end << " " << pomodoro.paused_at << " " << pomodoro.session_rounds << " "
+    << pomodoro.check_in_round << "\n";
+  for (const PomodoroTask& t : pomodoro.tasks) o << "pomodoro_task " << t.task_id << " " << t.round << "\n";
+  for (int id : pomodoro.bonus_task_ids) o << "pomodoro_bonus_task " << id << "\n";
   o << "focus " << s.focus.active << " " << s.focus.start << " " << s.focus.end << " " << s.focus.completed << "\n";
+  write_trip(o, "trip_exercise", s.focus.report);
+  write_trip(o, "trip_focus", pomodoro.report);
+  o << "trip_unread " << (int)s.trip_unread << "\n";
+  o << "focus_type " << s.focus.type << "\n";
+  o << "best_minutes";
+  for (int minutes : s.best_minutes) o << " " << minutes;
+  o << "\n";
+  o << "souvenirs";
+  for (uint32_t found : s.souvenirs) o << " " << found;
+  o << "\n";
   std::snprintf(buf, sizeof buf, "plan %d %.2f %d %d %.2f\n", (int)s.plan.mode, s.plan.pace, s.plan.target_day,
                 s.plan.start_day, s.plan.start_kg);
   o << buf;
   const ActivitySession& a2 = s.activity;
   o << "activity " << a2.active << " " << a2.type << " " << a2.start << " " << a2.paused_at << " " << a2.paused_total
     << " " << s.last_activity_type << "\n";
-  o << "settings " << s.settings.sound << " " << s.settings.brightness << " " << s.settings.focus_minutes << "\n";
+  o << "settings " << s.settings.sound << " " << s.settings.brightness << " " << s.settings.focus_minutes << " "
+    << s.settings.turn_screen << "\n";
   const int* vol = s.settings.volume;
   o << "volume " << vol[kSoundAlarm] << " " << vol[kSoundTouch] << " " << vol[kSoundMisc] << " " << vol[kSoundReminder]
     << "\n";
@@ -118,7 +151,7 @@ std::string Game::serialize() const {
       << l.tasks_done << " " << l.pets << " " << l.coins << " " << l.quests_done << " " << l.vit_reminded << " "
       << l.perfect << " " << l.weighed << " " << l.checked_in << " " << l.weigh_reminded << " " << l.goals_closed << " "
       << join(l.glass_minutes) << " " << join(l.vit_minutes) << " " << l.activity_xp << " " << l.water_reminded << " "
-      << l.activity_reminded << " " << l.gifts_found << "\n";
+      << l.activity_reminded << " " << l.gifts_found << " " << l.pomodoro_rounds << " " << l.pomodoro_minutes << "\n";
   }
   return o.str();
 }
@@ -176,6 +209,41 @@ bool Game::deserialize(const std::string& text) {
         int mask = 0;
         in >> a.enabled >> a.minute >> mask >> a.snooze_until >> a.rang_at >> a.last_fired_day >> a.ringing;
         a.days_mask = (uint8_t)mask;
+      } else if (key == "pomodoro_settings") { // older saves have no pomodoro lines: the defaults stay
+        Pomodoro& p = s.pomodoro;
+        in >> p.focus_minutes >> p.break_minutes >> p.long_break_minutes >> p.long_break_every >> p.rounds;
+      } else if (key == "pomodoro") {
+        int phase = 0;
+        in >> phase >> s.pomodoro.round >> s.pomodoro.phase_start >> s.pomodoro.phase_end >> s.pomodoro.paused_at;
+        if (!(in >> s.pomodoro.session_rounds)) { // older saves: the session runs to the Rounds setting
+          in.clear();
+          s.pomodoro.session_rounds = s.pomodoro.rounds;
+        }
+        if (!(in >> s.pomodoro.check_in_round)) in.clear(); // older saves: no expedition bonuses
+        s.pomodoro.phase = phase == 1 ? PomodoroPhase::Focus : phase == 2 ? PomodoroPhase::Break : PomodoroPhase::Off;
+      } else if (key == "pomodoro_bonus_task") {
+        int id = 0;
+        if (in >> id) s.pomodoro.bonus_task_ids.push_back(id);
+      } else if (key == "trip_exercise") {
+        read_trip(in, s.focus.report);
+      } else if (key == "trip_focus") {
+        read_trip(in, s.pomodoro.report);
+      } else if (key == "focus_type") {
+        in >> s.focus.type;
+      } else if (key == "best_minutes") { // as many as were saved: older saves had fewer types
+        for (int& minutes : s.best_minutes)
+          if (!(in >> minutes)) break;
+      } else if (key == "souvenirs") {
+        for (uint32_t& found : s.souvenirs)
+          if (!(in >> found)) break;
+      } else if (key == "trip_unread") {
+        int kind = 0;
+        in >> kind;
+        s.trip_unread = kind == 1 ? TripKind::Exercise : kind == 2 ? TripKind::Focus : TripKind::None;
+      } else if (key == "pomodoro_task") {
+        PomodoroTask t;
+        in >> t.task_id >> t.round;
+        s.pomodoro.tasks.push_back(t);
       } else if (key == "focus")
         in >> s.focus.active >> s.focus.start >> s.focus.end >> s.focus.completed;
       else if (key == "plan") {
@@ -185,9 +253,10 @@ bool Game::deserialize(const std::string& text) {
       } else if (key == "activity") {
         ActivitySession& a = s.activity;
         in >> a.active >> a.type >> a.start >> a.paused_at >> a.paused_total >> s.last_activity_type;
-      } else if (key == "settings")
+      } else if (key == "settings") {
         in >> s.settings.sound >> s.settings.brightness >> s.settings.focus_minutes;
-      else if (key == "volume") {
+        if (!in.fail() && !(in >> s.settings.turn_screen)) in.clear(); // older saves: turning stays on
+      } else if (key == "volume") {
         in >> s.settings.volume[kSoundAlarm] >> s.settings.volume[kSoundTouch] >> s.settings.volume[kSoundMisc];
         if (!in.fail() && !(in >> s.settings.volume[kSoundReminder])) in.clear(); // older saves: no reminder volume
       } else if (key == "boss")
@@ -206,7 +275,8 @@ bool Game::deserialize(const std::string& text) {
             l.goals_closed >> glasses >> vits;
         // Older saves have no activity_xp, or no reminder flags after it.
         if (!(in >> l.activity_xp >> l.water_reminded >> l.activity_reminded)) in.clear();
-        if (!(in >> l.gifts_found)) in.clear(); // older saves: no gifts found
+        if (!(in >> l.gifts_found)) in.clear();                           // older saves: no gifts found
+        if (!(in >> l.pomodoro_rounds >> l.pomodoro_minutes)) in.clear(); // older saves: no focus sessions
         l.glass_minutes = split(glasses);
         l.vit_minutes = split(vits);
         s.days[d] = l;

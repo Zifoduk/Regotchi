@@ -1,8 +1,9 @@
 // Settings: a scrolling list of rows. Daily goals, reminder times, the weight plan, and device options.
 //
-// Most rows are "stepper rows": a name on the left and  [-] value [+]  on the right.
-// To add one: make a static SettingRow, create it in create() with stepper_row(), and
-// set its value text in refresh().
+// Most rows are "stepper rows" (stepper_row() in widgets.hpp): a name on the left and  [-] value [+]  on the
+// right. To add one: make a static SettingRow, create it in create() with stepper_row(), and set its value text
+// in refresh().
+#include <algorithm>
 #include <functional>
 
 #include "ui/page.hpp"
@@ -10,11 +11,6 @@
 namespace ui {
 
 namespace balance = pet::balance;
-
-struct SettingRow {
-  lv_obj_t* row;
-  lv_obj_t* value; // the value text, e.g. "8 glasses"
-};
 
 // ============================================================ Widgets
 static lv_obj_t* s_list;
@@ -25,41 +21,12 @@ static SettingRow s_goal, s_pace, s_target_date;
 static lv_obj_t* s_plan_mode_button;
 static lv_obj_t* s_plan_note;
 static lv_obj_t* s_sound_switch;
+static lv_obj_t* s_turn_switch;
 static SettingRow s_volume[pet::KSoundGroupCount];
 static SettingRow s_brightness, s_focus;
 static lv_obj_t* s_wifi_button;
-
-// A grey row with `name` on the left. Put a control on its right yourself.
-static lv_obj_t* plain_row(lv_obj_t* list, const char* name) {
-  lv_obj_t* row = lv_obj_create(list);
-  lv_obj_remove_style_all(row);
-  lv_obj_set_size(row, 330, 52);
-  lv_obj_set_style_bg_color(row, colors::panel, 0);
-  lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(row, 14, 0);
-  lv_obj_set_style_pad_hor(row, 12, 0);
-  lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t* name_label = label(row, &lv_font_montserrat_16, colors::text, name);
-  lv_obj_align(name_label, LV_ALIGN_LEFT_MID, 0, 0);
-  return row;
-}
-
-// A row with  [-] value [+]  on the right. Pressing - calls change(-step); + calls change(+step).
-static SettingRow stepper_row(lv_obj_t* list, const char* name, int step, std::function<void(int)> change) {
-  SettingRow r;
-  r.row = plain_row(list, name);
-  r.value = label(r.row, &lv_font_montserrat_16, colors::pink);
-  lv_obj_t* minus = button(r.row, LV_SYMBOL_MINUS, colors::accent, 40, 36);
-  lv_obj_align(minus, LV_ALIGN_RIGHT_MID, -136, 0);
-  on_click_and_repeat(minus, [change, step] { change(-step); });
-  lv_obj_t* plus = button(r.row, LV_SYMBOL_PLUS, colors::accent, 40, 36);
-  lv_obj_align(plus, LV_ALIGN_RIGHT_MID, 0, 0);
-  on_click_and_repeat(plus, [change, step] { change(+step); });
-  lv_obj_set_width(r.value, 92);
-  lv_obj_align(r.value, LV_ALIGN_RIGHT_MID, -42, 0);
-  return r;
-}
+static lv_obj_t* s_battery_row; // only shown when the device has a battery
+static lv_obj_t* s_battery_button;
 
 static lv_obj_t* heading(const char* text) {
   lv_obj_t* h = label(s_list, &lv_font_montserrat_14, colors::dim, text);
@@ -86,18 +53,45 @@ static void calibrate_now(lv_timer_t*) {
   s_calibrating = false;
   switch (hw().calibrate_motion()) {
   case hal::Calibration::Ok:
-    game().focus_cancel(); // lying screen up: any trip running now was a misreading
     update();
     toast("Motion sensor calibrated");
     sound("ok");
     break;
   case hal::Calibration::NotStill:
+  case hal::Calibration::NotUpright: // only Set upright gives this
     toast("I moved - lay me flat and try again");
     break;
   case hal::Calibration::NoSensor:
     toast("No motion sensor found");
     break;
   }
+}
+
+static void set_upright_now(lv_timer_t*) {
+  s_calibrating = false;
+  switch (hw().calibrate_upright()) {
+  case hal::Calibration::Ok:
+    toast("This way up from now on");
+    sound("ok");
+    break;
+  case hal::Calibration::NotStill:
+    toast("I was shaken - hold me still and try again");
+    break;
+  case hal::Calibration::NotUpright:
+    toast("Stand me up on my edge and try again");
+    break;
+  case hal::Calibration::NoSensor:
+    toast("No motion sensor found");
+    break;
+  }
+}
+
+static void start_set_upright() {
+  if (s_calibrating) return;
+  s_calibrating = true;
+  toast("Hold me straight and keep still...");
+  lv_timer_t* timer = lv_timer_create(set_upright_now, kCalibrateDelayMs, nullptr);
+  lv_timer_set_repeat_count(timer, 1); // run once
 }
 
 static void start_calibration() {
@@ -191,9 +185,17 @@ static void create(lv_obj_t* tile) {
   heading("Device");
   s_brightness = stepper_row(s_list, "Brightness", 1,
                              [](int step) { game().set_brightness(game().state.settings.brightness + step); });
-  s_focus = stepper_row(s_list, "Focus trip", balance::kFocusStep,
+  lv_obj_t* turn_row = plain_row(s_list, "Turn screen");
+  s_turn_switch = make_switch(turn_row);
+  lv_obj_align(s_turn_switch, LV_ALIGN_RIGHT_MID, 0, 0);
+  on_toggle(s_turn_switch, [](bool on) { game().set_turn_screen(on); });
+  hint("Stays upright whichever way you hold me");
+  lv_obj_t* upright = button(s_list, "Set upright", colors::accent, 220, 44);
+  on_click(upright, start_set_upright);
+  hint("Tap, then hold me the way that looks straight");
+  s_focus = stepper_row(s_list, "Expedition", balance::kFocusStep,
                         [](int step) { game().set_focus_minutes(game().state.settings.focus_minutes + step); });
-  hint("Lay me face down to start a focus trip");
+  hint("Exercise this long and the cat brings back loot");
   if (hw().has_wifi()) {
     lv_obj_t* wifi_row = plain_row(s_list, "Wi-Fi");
     s_wifi_button = button(wifi_row, "", colors::accent, 170, 36);
@@ -204,6 +206,10 @@ static void create(lv_obj_t* tile) {
     on_click(s_wifi_button, [] { open_overlay(wifi_overlay); });
     hint("On Wi-Fi, I set my clock from the internet");
   }
+  s_battery_row = plain_row(s_list, "Battery");
+  s_battery_button = button(s_battery_row, "", colors::accent, 170, 36);
+  lv_obj_align(s_battery_button, LV_ALIGN_RIGHT_MID, 0, 0);
+  on_click(s_battery_button, [] { open_overlay(battery_overlay); });
   lv_obj_t* calibrate = button(s_list, "Calibrate motion", colors::accent, 220, 44);
   on_click(calibrate, start_calibration);
   hint("Lay me flat, screen up, then tap");
@@ -256,6 +262,7 @@ static void refresh() {
   set_text(s_activity_time.value, "%s", clock_text(s.activity_minute).c_str());
   refresh_plan();
   set_switch(s_sound_switch, s.settings.sound);
+  set_switch(s_turn_switch, s.settings.turn_screen);
   set_text(s_brightness.value, "%d / %d", s.settings.brightness, balance::kBrightnessLevels);
   set_text(s_focus.value, "%d min", s.settings.focus_minutes);
   if (s_wifi_button) {
@@ -265,6 +272,10 @@ static void refresh() {
     else
       set_text(button_label(s_wifi_button), wifi.connecting ? "Connecting..." : "Set up");
   }
+  hal::Battery battery = hw().battery();
+  show(s_battery_row, battery.present);
+  set_text(button_label(s_battery_button), "%s %d%%  " LV_SYMBOL_RIGHT,
+           battery.plugged_in ? LV_SYMBOL_CHARGE : LV_SYMBOL_BATTERY_FULL, std::clamp(battery.percent, 0, 100));
   for (int g = 0; g < pet::KSoundGroupCount; g++) {
     int v = s.settings.volume[g];
     if (v == 0)

@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hal/screen_turn.hpp"
 #include "nvs.h"
 #include "qmi8658.h"
 
@@ -20,7 +21,7 @@ const char* const TAG = "imu";
 // that calibration recorded (Settings > Calibrate motion, or the `calibrate` command).
 constexpr float kFaceDownDeg = 35; // within this angle of face down counts as face down
 constexpr float kPickUpDeg = 60;   // further than this from face down counts as picked up
-constexpr int kFaceDownMs = 1500;  // held face down this long starts a focus expedition
+constexpr int kFaceDownMs = 1500;  // held face down this long turns the screen off
 constexpr int kPickUpMs = 300;
 constexpr float kShakePeak = 0.90f;  // |total - 1 g| above this is a shake peak
 constexpr int kShakePeaks = 4;       // this many peaks...
@@ -28,12 +29,29 @@ constexpr int kShakeWindowMs = 1200; // ...within this time is a shake
 constexpr int kShakeCooldownMs = 1500;
 constexpr float kStillJerk = 0.035f;      // sample-to-sample change below this is "still"
 constexpr float kCalibrateMaxDev = 0.08f; // calibration needs |a| within this of 1 g
+constexpr float kUprightMaxDev = 0.15f;   // Set upright, held in a hand: |a| within this of 1 g
+// The top of the device is a quarter turn clockwise from the top of the screen, so Set upright always shows the
+// picture this much further clockwise than the angle it was held at.
+constexpr float kDeviceTopDeg = 90;
+
+// How the accelerometer sits on the panel. It reads "up" (the opposite of gravity); with these, the panel's
+// down direction is worked out as down_x = kPanelXSign * reading[kPanelXAxis], and the same for y.
+// Measured on the board (December 2026): lying screen up it reads z = -0.93 g, so the chip's z points out of the
+// back. Its x and y then run along the panel's x and y in a pair that turns the same way as the panel's (x right,
+// y down, or both reversed); with the first guess (x right, y up) the picture turned the wrong way. Which of
+// the two pairs it is only adds 180 degrees, and Settings > Set upright takes that out. Check with the `imu`
+// command: turn the board clockwise and "turn" should go down (towards -90 for a quarter turn).
+constexpr int kPanelXAxis = 0;
+constexpr float kPanelXSign = +1;
+constexpr int kPanelYAxis = 1;
+constexpr float kPanelYSign = +1;
 
 constexpr int kPeriodMs = 10;             // 100 Hz polling
 constexpr int kWindow = 1000 / kPeriodMs; // calibration averages the last second
 
 const char* const kNvsNamespace = "imu";
 const char* const kNvsKey = "down";
+const char* const kNvsUprightKey = "upright";
 
 const float kFaceDownCos = std::cos(kFaceDownDeg * (float)M_PI / 180);
 const float kPickUpCos = std::cos(kPickUpDeg * (float)M_PI / 180);
@@ -49,6 +67,20 @@ bool s_reset_face = false;    // calibration changed: forget the face-down state
 float s_win[kWindow][3];      // last second of readings
 int s_win_pos = 0, s_win_count = 0;
 int s_still_ms = 0;
+ScreenGravity s_screen_gravity;
+float s_upright_deg = 0; // Set upright: the angle the board read when held straight
+
+// Gravity across the screen from a reading in the chip's axes, before the upright calibration.
+ScreenGravity panel_gravity(const float reading[3]) {
+  return {kPanelXSign * reading[kPanelXAxis], kPanelYSign * reading[kPanelYAxis]};
+}
+
+// The same, with the upright calibration applied. Call with s_mux held.
+ScreenGravity screen_gravity(const float reading[3]) {
+  ScreenGravity gravity = panel_gravity(reading);
+  hal::turn_gravity(gravity.x, gravity.y, s_upright_deg);
+  return gravity;
+}
 
 void emit(hal::Motion m) {
   static const char* const kNames[] = {"shake", "face down", "pick up"};
@@ -70,15 +102,33 @@ void load_calibration() {
     s_down[2] = v[2];
     ESP_LOGI(TAG, "calibrated face down = (%+.2f, %+.2f, %+.2f)", v[0], v[1], v[2]);
   }
+  float upright;
+  len = sizeof upright;
+  if (nvs_get_blob(h, kNvsUprightKey, &upright, &len) == ESP_OK && len == sizeof upright) {
+    s_upright_deg = upright;
+    ESP_LOGI(TAG, "upright at %+.1f deg", upright);
+  }
   nvs_close(h);
 }
 
-void save_calibration(const float v[3]) {
+void save_blob(const char* key, const void* data, size_t size) {
   nvs_handle_t h;
   if (nvs_open(kNvsNamespace, NVS_READWRITE, &h) != ESP_OK) return;
-  nvs_set_blob(h, kNvsKey, v, 3 * sizeof(float));
+  nvs_set_blob(h, key, data, size);
   nvs_commit(h);
   nvs_close(h);
+}
+
+// The average of the last second of readings, and how many there were.
+int window_average(float average[3]) {
+  float sum[3] = {0, 0, 0};
+  taskENTER_CRITICAL(&s_mux);
+  int count = s_win_count;
+  for (int i = 0; i < count; i++)
+    for (int k = 0; k < 3; k++) sum[k] += s_win[i][k];
+  taskEXIT_CRITICAL(&s_mux);
+  for (int k = 0; k < 3; k++) average[k] = count ? sum[k] / count : 0;
+  return count;
 }
 
 void imu_task(void* arg) {
@@ -127,6 +177,8 @@ void imu_task(void* arg) {
     s_win_pos = (s_win_pos + 1) % kWindow;
     if (s_win_count < kWindow) s_win_count++;
     s_still_ms = still_ms;
+    const float low[3] = {lx, ly, lz};
+    s_screen_gravity = screen_gravity(low);
     float glen = std::sqrt(lx * lx + ly * ly + lz * lz);
     down_cos = glen > 0.5f ? (lx * s_down[0] + ly * s_down[1] + lz * s_down[2]) / glen : 0;
     bool reset_face = s_reset_face;
@@ -172,8 +224,11 @@ void imu_task(void* arg) {
     if (s_debug && (debug_ms += kPeriodMs) >= 200) {
       debug_ms = 0;
       float deg = std::acos(std::fmax(-1.0f, std::fmin(1.0f, down_cos))) * 180 / (float)M_PI;
-      std::printf("[imu] x=%+.2f y=%+.2f z=%+.2f  from face down=%3.0f deg%s  |a|-1=%.2f  max jerk=%.3f  still=%dms\n",
-                  x, y, z, deg, face_down ? " (face down)" : "", dev_g, max_jerk_dbg, still_ms);
+      ScreenGravity gravity = imu_screen_gravity();
+      float turn = hal::upright_angle(gravity.x, gravity.y);
+      std::printf("[imu] x=%+.2f y=%+.2f z=%+.2f  from face down=%3.0f deg%s  |a|-1=%.2f  max jerk=%.3f  still=%dms"
+                  "  turn=%+4.0f deg\n",
+                  x, y, z, deg, face_down ? " (face down)" : "", dev_g, max_jerk_dbg, still_ms, turn);
       max_jerk_dbg = 0;
     }
   }
@@ -199,20 +254,13 @@ void imu_start(MotionCallback cb) {
 
 hal::Calibration imu_calibrate() {
   if (!s_present) return hal::Calibration::NoSensor;
-  float sum[3] = {0, 0, 0};
-  int count, still_ms;
-  taskENTER_CRITICAL(&s_mux);
-  count = s_win_count;
-  still_ms = s_still_ms;
-  for (int i = 0; i < count; i++)
-    for (int k = 0; k < 3; k++) sum[k] += s_win[i][k];
-  taskEXIT_CRITICAL(&s_mux);
-
+  float g[3];
+  int count = window_average(g);
+  int still_ms = s_still_ms; // only the IMU task writes it
   if (count < kWindow || still_ms < 1000) {
     ESP_LOGW(TAG, "calibration failed: the device moved (still for %d ms)", still_ms);
     return hal::Calibration::NotStill;
   }
-  float g[3] = {sum[0] / count, sum[1] / count, sum[2] / count};
   float len = std::sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
   if (std::fabs(len - 1.0f) > kCalibrateMaxDev) {
     ESP_LOGW(TAG, "calibration failed: |a| = %.2f g", len);
@@ -226,9 +274,52 @@ hal::Calibration imu_calibrate() {
   s_down[2] = down[2];
   s_reset_face = true;
   taskEXIT_CRITICAL(&s_mux);
-  save_calibration(down);
+  save_blob(kNvsKey, down, sizeof down);
   ESP_LOGI(TAG, "calibrated: face down = (%+.2f, %+.2f, %+.2f)", down[0], down[1], down[2]);
   return hal::Calibration::Ok;
+}
+
+// Held in a hand, the board is never quite still, so unlike imu_calibrate() this takes the average of the last
+// second as long as it wasn't being shaken.
+hal::Calibration imu_calibrate_upright() {
+  if (!s_present) return hal::Calibration::NoSensor;
+  float g[3];
+  int count = window_average(g);
+  float len = std::sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+  if (count < kWindow || std::fabs(len - 1.0f) > kUprightMaxDev) {
+    ESP_LOGW(TAG, "set upright failed: |a| = %.2f g", len);
+    return hal::Calibration::NotStill;
+  }
+  ScreenGravity gravity = panel_gravity(g);
+  if (std::hypot(gravity.x, gravity.y) < hal::kTurnFlatG) {
+    ESP_LOGW(TAG, "set upright failed: lying too flat (%.2f g across the screen)", std::hypot(gravity.x, gravity.y));
+    return hal::Calibration::NotUpright;
+  }
+  // turn_gravity() subtracts the upright angle from what the board reads, so less means further clockwise.
+  float upright = hal::turn_wrap(hal::upright_angle(gravity.x, gravity.y) - kDeviceTopDeg);
+  taskENTER_CRITICAL(&s_mux);
+  s_upright_deg = upright;
+  taskEXIT_CRITICAL(&s_mux);
+  save_blob(kNvsUprightKey, &upright, sizeof upright);
+  ESP_LOGI(TAG, "set upright: %+.1f deg (held at %+.1f, plus the device's top)", upright, upright + kDeviceTopDeg);
+  return hal::Calibration::Ok;
+}
+
+void imu_turn_upright(float degrees) {
+  taskENTER_CRITICAL(&s_mux);
+  // turn_gravity() subtracts the upright angle from what the board reads, so less means further clockwise.
+  s_upright_deg = hal::turn_wrap(s_upright_deg - degrees);
+  float upright = s_upright_deg;
+  taskEXIT_CRITICAL(&s_mux);
+  save_blob(kNvsUprightKey, &upright, sizeof upright);
+  ESP_LOGI(TAG, "upright turned %+.1f deg: now %+.1f deg", degrees, upright);
+}
+
+ScreenGravity imu_screen_gravity() {
+  taskENTER_CRITICAL(&s_mux);
+  ScreenGravity gravity = s_screen_gravity;
+  taskEXIT_CRITICAL(&s_mux);
+  return gravity;
 }
 
 void imu_set_debug(bool on) {

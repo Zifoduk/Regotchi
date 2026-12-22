@@ -54,7 +54,7 @@ src/
     time_util.*           days, minutes, dates
     features/             one file per feature:
       water.cpp  vitamins.cpp  activity.cpp  weight.cpp  weight_plan.cpp  tasks.cpp
-      task_parse.*  cat.cpp  focus.cpp  alarm.cpp  rewards.cpp  room.cpp  goals.cpp  reminders.cpp
+      task_parse.*  cat.cpp  focus.cpp  pomodoro.cpp  alarm.cpp  rewards.cpp  room.cpp  goals.cpp  reminders.cpp
   ui/
     page.hpp              everything a page needs (include just this)
     page_list.cpp         where each page sits in the swipe row
@@ -66,7 +66,7 @@ src/
     sound.cpp             sound effects
     pages/                one file per page (+ page_template.cpp to copy)
     overlays/             one file per full-screen pop-up
-  hal/                    hal.hpp (what a device must provide), audio_mixer.hpp
+  hal/                    hal.hpp (what a device must provide), audio_mixer.hpp, screen_turn.hpp (picture turning)
   audio/                  WAV files played instead of beeps
 platform/sim/             the desktop simulator (SDL2)
 platform/esp32/           the ESP32 firmware (ESP-IDF)

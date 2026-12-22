@@ -20,6 +20,12 @@ namespace pet {
 // ============================================================ Answers the game gives
 // Small structs returned by the "question" functions of Game.
 
+// A task picked for a focus session (Game::pomodoro_tasks).
+struct SessionTask {
+  const Task* task;
+  int round; // 0 = for the whole session, n = for focus round n
+};
+
 // Thirsty, Heavy, Unwell and Restless are the sad faces for an ignored reminder (see Ignored).
 enum class Mood { Idle, Happy, Active, Sleep, Sad, Sick, Thirsty, Heavy, Unwell, Restless };
 enum class LifeStage { Kitten, Young, Adult, Elder };
@@ -28,6 +34,32 @@ enum class LifeStage { Kitten, Young, Adult, Elder };
 struct Stats {
   int hydration = 0, energy = 0, health = 0, mood = 0;
   int average() const { return (hydration + energy + health + mood) / 4; }
+};
+
+// Why the cat's stats are what they are, and what would raise them (the Cat page).
+struct CatReport {
+  Mood mood = Mood::Idle;
+  Stats stats;                   // as stats() gives them, an overdue weigh-in's cut included
+  bool weigh_in_overdue = false; // every stat is cut by balance::kOverduePenalty until you weigh in
+  bool tasks_cleared = false;    // every task today done: the cat is happy whatever its stats
+  // Hydration
+  int glasses = 0, water_goal = 0;
+  int glasses_behind = 0; // glasses to drink now to be back on today's schedule
+  // Energy
+  int active_minutes = 0;    // today, a running session included
+  int yesterday_minutes = 0; // half of these count today
+  int activity_goal = 0;
+  int minutes_to_full = 0; // more minutes today for full energy
+  // Health (the numbers below leave out an overdue weigh-in)
+  int missed_doses = 0; // vitamin doses missed in the last 7 days, today's late ones included
+  int missed_days = 0;  // days among those with a dose missed
+  int late_today = 0;   // doses today past balance::kVitaminGraceMin: taking them now still counts
+  int days_to_well = 0; // days of taking every dose, today first, until the cat is no longer sick (0 = today's do)
+  int days_to_full = 0; // ... until health is back to 100
+  // Mood
+  int tasks_done = 0, tasks = 0;
+  int pets = 0;        // strokes today
+  int pets_wanted = 0; // strokes in a day that give the whole affection bonus
 };
 
 // Reminders the user has let slide: each is true from a while after its reminder until it is done.
@@ -128,6 +160,22 @@ const char* rarity_name(Rarity rarity);
 
 // Names shown in the UI.
 extern const char* const kActivityTypes[]; // "Walk", "Weights", ...
+// Each activity type's expedition: what its checkpoints are and what it brings home (features/focus.cpp).
+struct ExpeditionTheme {
+  const char* journey;                                  // "Nature walk"
+  const char* verb;                                     // what a checkpoint is: "reached", "beaten", "unlocked"
+  const char* checkpoints[balance::kMaxCheckpoints];    // "Park gate", ...
+  const char* treasure;                                 // "Hidden treasure"
+  const char* extra;                                    // "Extra mile", "Bonus set", "Encore"
+  const char* souvenirs[balance::kSouvenirsPerTheme];   // "Pine cone", ...
+};
+const ExpeditionTheme& expedition_theme(int type);
+
+// What the exercise trip comes to next (Game::trail_next).
+struct TrailNext {
+  std::string name; // "Duck pond", "Hidden treasure", "Extra mile 2"
+  int seconds = 0;  // of exercise until then
+};
 extern const int kActivityTypeCount;
 const char* boss_name(int week);
 const char* life_stage_name(LifeStage stage);
@@ -145,6 +193,7 @@ class Game {
   const DayLog& day(int day) const; // what happened on a day (empty if nothing)
   void set_sound(bool on);
   void set_brightness(int level);
+  void set_turn_screen(bool on);
   void set_volume(SoundGroup group, int percent);
 
   // ---- Saving (save.cpp)
@@ -206,15 +255,60 @@ class Game {
   void play(Time now); // device shaken
   Stats stats(Time now) const;
   Mood mood(Time now) const;
+  CatReport cat_report(Time now) const; // the stats, what is behind each and what would raise it
   bool is_night(Time now) const;
   LifeStage life_stage(Time now) const;
   int bond_level() const;
 
-  // ---- Focus expedition (features/focus.cpp)
-  void focus_start(Time now);
-  void focus_abort(Time now); // picked up early: no reward
-  void focus_cancel();        // quietly, no event: it was started by mistake
+  // ---- Focus expedition (features/focus.cpp): runs while an activity is timed
+  void focus_start(Time now);                   // an activity started
+  void focus_abort(Time now);                   // the activity ended: the trip is over, its loot is kept
+  void focus_discard(Time now);                 // the activity was thrown away: all the trip's loot goes too
+  int focus_trip_seconds() const;               // the trip's length in exercise seconds (to the treasure)
+  int checkpoint_count() const;                 // checkpoints before the treasure
+  int checkpoint_seconds(int checkpoint) const; // exercise seconds into the trip where checkpoint 1.. is
+  TrailNext trail_next(Time now) const;         // the next checkpoint, the treasure or the next extra mile
+  int souvenirs_found(int type) const;          // of balance::kSouvenirsPerTheme
+  void focus_cancel();                          // quietly, no event
+  int focus_seconds_left(Time now) const;       // exercise still needed to bring the cat home
   void set_focus_minutes(int minutes);
+
+  // ---- Focus sessions, a pomodoro timer (features/pomodoro.cpp)
+  void pomodoro_start(Time now);
+  void pomodoro_pause(Time now);
+  void pomodoro_resume(Time now);
+  // Skip: a focus round ends now (it counts, for the minutes it ran) and the break starts; a break ends and the
+  // next round starts. Not in the last round: that one only stops.
+  void pomodoro_skip(Time now);
+  bool pomodoro_can_skip() const;
+  // Add rounds to this session (Continue, when a round ends). Once the session is over, starts it again with
+  // the next round.
+  void pomodoro_continue(int rounds, Time now);
+  bool pomodoro_can_continue() const; // a session with an end that has run at least one round
+  void pomodoro_stop(Time now);
+  // Put a task in the session (round 0 = the whole session, n = focus round n only), or take it out (round -1).
+  void pomodoro_set_task(int task_id, int round);
+  int pomodoro_seconds_left(Time now) const;  // in this phase; 0 when no session runs
+  bool pomodoro_busy() const;                 // a focus round is on (running or paused): the busy sign
+  int pomodoro_task_round(int task_id) const; // its round in the session, -1 = not in it
+  // The round a task picked now belongs to as "this round": the round running, the next one in a break, or
+  // round 1 before a session starts.
+  int pomodoro_planning_round() const;
+  // What the Focus page lists: the session's tasks for now (this round's, earlier rounds' and the whole
+  // session's), open ones first. Tasks set for a later round wait for it.
+  std::vector<SessionTask> pomodoro_tasks() const;
+  // What the session can be given: today's open tasks, then anything already in the session.
+  std::vector<const Task*> pomodoro_candidates(Time now) const;
+  void set_pomodoro_focus(int minutes);
+  void set_pomodoro_break(int minutes);      // 0 = no short breaks
+  void set_pomodoro_long_break(int minutes); // 0 = no long breaks
+  void set_pomodoro_long_break_every(int rounds);
+  void set_pomodoro_rounds(int rounds); // 0 = until stopped
+  // The session's expedition: bonuses need focus rounds of balance::kPomodoroBonusMinMinutes or more.
+  bool pomodoro_bonus_on() const;
+  // The Focus check-in ticks a task off for the round that just ended: it earns that round's task bonus.
+  void pomodoro_check_in_task(int task_id, Time now);
+  void dismiss_trip_report(); // Home's summary card was tapped away
 
   // ---- Alarm (features/alarm.cpp)
   void alarm_dismiss(Time now);
@@ -267,6 +361,17 @@ class Game {
   void tick_activity(Time now);
   void tick_activity_reminder(Time now);
   void tick_focus(Time now);
+  void bring_home_souvenir(Time now); // features/focus.cpp: the treasure's souvenir (or coins)
+  void tick_pomodoro(Time now);
+
+  // features/pomodoro.cpp
+  void pomodoro_begin_focus(int round, Time now);
+  void pomodoro_end_session();
+  void pomodoro_finish_focus(Time now, Time focused,
+                             bool skipped); // the focus round is over: count it, then break or end
+  void pomodoro_task_bonus(int task_id, Time now, bool from_check_in); // a session task was ticked off
+  void pomodoro_undo_task_bonus(int task_id, Time now);                // undo_task
+  int pomodoro_break_after(int round) const; // minutes of break after a focus round (0 = none)
 
   // features/reminders.cpp
   static int reminder_minute(int minute); // when a reminder set for `minute` goes off (after quiet hours)

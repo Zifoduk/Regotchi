@@ -2,6 +2,7 @@
 //   1. Listening: hold the big button and say the task ("Call mum tomorrow at five").
 //   2. Review: see what was understood, fix the day or clear the time, then Save.
 // The words are turned into a title, day and time by game/features/task_parse.cpp.
+// Opened from Session tasks (new_task_for_focus), the task also joins the focus session, and Save goes back there.
 #include "game/features/task_parse.hpp"
 #include "ui/page.hpp"
 
@@ -22,7 +23,8 @@ static lv_obj_t* s_time_button;
 static bool s_recording = false;
 static std::string s_transcript;
 static pet::ParsedTask s_task;
-static int s_day_choice = 0; // index into kDayChoices
+static int s_day_choice = 0;     // index into kDayChoices
+static bool s_for_focus = false; // opened from Session tasks: the task joins the focus session too
 
 static void show_listening(bool listening) {
   show(s_listen_view, listening);
@@ -61,10 +63,22 @@ static void save() {
   int minute = s_task.minute;
   // A time after midnight (but before the day starts at 04:00) belongs to the same game day.
   if (minute >= 0 && minute < pet::balance::kDayStartHour * 60) minute += 24 * 60;
-  game().add_task(s_task.title, day, minute);
+  int id = game().add_task(s_task.title, day, minute);
+  bool for_focus = s_for_focus; // closing forgets it
   close_overlay(new_task_overlay);
-  toast(s_day_choice == 1 ? "Task added for tomorrow" : "Task added");
+  if (for_focus) {
+    game().pomodoro_set_task(id, 0);
+    open_overlay(pomodoro_tasks_overlay);
+    toast("Task added to the session");
+  } else {
+    toast(s_day_choice == 1 ? "Task added for tomorrow" : "Task added");
+  }
   sound("reward");
+}
+
+void new_task_for_focus() {
+  open_overlay(new_task_overlay); // after on_open, which starts it fresh
+  s_for_focus = true;
 }
 
 // A small microphone drawn from shapes (the built-in symbol font has no microphone).
@@ -178,6 +192,7 @@ static void on_open() {
 
 // Closed mid-recording: stop the microphone.
 static void on_close() {
+  s_for_focus = false;
   if (!s_recording) return;
   std::string ignored;
   hw().speech_end(ignored);

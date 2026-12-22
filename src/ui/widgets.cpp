@@ -313,6 +313,36 @@ lv_obj_t* container(lv_obj_t* parent) {
   return box;
 }
 
+lv_obj_t* plain_row(lv_obj_t* list, const char* name) {
+  lv_obj_t* row = lv_obj_create(list);
+  lv_obj_remove_style_all(row);
+  lv_obj_set_size(row, 330, 52);
+  lv_obj_set_style_bg_color(row, colors::panel, 0);
+  lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(row, 14, 0);
+  lv_obj_set_style_pad_hor(row, 12, 0);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* name_label = label(row, &lv_font_montserrat_16, colors::text, name);
+  lv_obj_align(name_label, LV_ALIGN_LEFT_MID, 0, 0);
+  return row;
+}
+
+SettingRow stepper_row(lv_obj_t* list, const char* name, int step, std::function<void(int)> change) {
+  SettingRow r;
+  r.row = plain_row(list, name);
+  r.value = label(r.row, &lv_font_montserrat_16, colors::pink);
+  lv_obj_t* minus = button(r.row, LV_SYMBOL_MINUS, colors::accent, 40, 36);
+  lv_obj_align(minus, LV_ALIGN_RIGHT_MID, -136, 0);
+  on_click_and_repeat(minus, [change, step] { change(-step); });
+  lv_obj_t* plus = button(r.row, LV_SYMBOL_PLUS, colors::accent, 40, 36);
+  lv_obj_align(plus, LV_ALIGN_RIGHT_MID, 0, 0);
+  on_click_and_repeat(plus, [change, step] { change(+step); });
+  lv_obj_set_width(r.value, 92);
+  lv_obj_align(r.value, LV_ALIGN_RIGHT_MID, -42, 0);
+  return r;
+}
+
 void show(lv_obj_t* widget, bool visible) {
   bool hidden = lv_obj_has_flag(widget, LV_OBJ_FLAG_HIDDEN);
   if (visible == !hidden) return;
@@ -580,6 +610,39 @@ std::string boss_sprite(int hp, int max_hp) {
   if (max_hp <= 0 || 3 * hp > 2 * max_hp) return "boss_blob";
   if (3 * hp > max_hp) return "boss_blob_hurt";
   return "boss_blob_beaten";
+}
+
+// ============================================================ Scroll hints
+
+ScrollHints scroll_hints(lv_obj_t* list, lv_color_t color, int row_pitch) {
+  ScrollHints hints;
+  hints.list = list;
+  hints.row_pitch = row_pitch;
+  lv_obj_t* parent = lv_obj_get_parent(list);
+  hints.more = button(parent, "", color, 104, 24);
+  button_fill(hints.more, color, colors::ink);
+  lv_obj_set_style_text_font(button_label(hints.more), &lv_font_montserrat_14, 0);
+  hints.up = button(parent, LV_SYMBOL_UP, color, 32, 18);
+  button_fill(hints.up, color, colors::ink);
+  lv_obj_set_style_text_font(button_label(hints.up), &lv_font_montserrat_14, 0);
+  int page = row_pitch * 2; // a tap scrolls two rows
+  on_click(hints.more, [list, page] { lv_obj_scroll_by_bounded(list, 0, -page, LV_ANIM_ON); });
+  on_click(hints.up, [list, page] { lv_obj_scroll_by_bounded(list, 0, page, LV_ANIM_ON); });
+  on_lv_event(list, LV_EVENT_SCROLL_END, [] {}); // the screen refresh after it updates the hints
+  return hints;
+}
+
+void refresh_scroll_hints(const ScrollHints& hints) {
+  bool shown = !lv_obj_has_flag(hints.list, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_update_layout(hints.list);
+  int below = shown ? lv_obj_get_scroll_bottom(hints.list) : 0;
+  int rows_below = below > 0 ? (below + hints.row_pitch - 1) / hints.row_pitch : 0;
+  show(hints.more, rows_below > 0);
+  show(hints.up, shown && lv_obj_get_scroll_top(hints.list) > 0);
+  if (rows_below > 0) set_text(button_label(hints.more), LV_SYMBOL_DOWN "  %d more", rows_below);
+  // Over the right end of the list's bottom and top edges, clear of the rows' text (which starts on the left).
+  lv_obj_align_to(hints.more, hints.list, LV_ALIGN_BOTTOM_RIGHT, -12, 6);
+  lv_obj_align_to(hints.up, hints.list, LV_ALIGN_TOP_RIGHT, -12, -6);
 }
 
 } // namespace ui

@@ -78,7 +78,7 @@ const Page alarm_page = {
     .name = "Alarm",
     .create = create,
     .refresh = refresh,
-    .background = "view_5",
+    .background = "view_alarm",
 };
 
 } // namespace ui

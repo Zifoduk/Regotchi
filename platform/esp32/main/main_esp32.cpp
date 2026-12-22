@@ -2,15 +2,20 @@
 //
 // The board package (waveshare/esp32_s3_touch_amoled_1_75) brings up the CO5300 panel,
 // the CST9217 touch and an LVGL task. This file adds the hal::Platform (clock, brightness,
-// sound, saves, Wi-Fi), the IMU gestures and a small USB serial console for testing:
+// sound, saves, Wi-Fi), the IMU gestures, the picture turning to stay upright (board_display_turn.cpp) and a
+// small USB serial console for testing:
 //
 //   time 2026-12-14 18:30[:05]   set the clock (tools/esp32.sh does this after flashing)
 //   shake | facedown | pickup         fake a gesture
 //   task | print | reset              same as the simulator's N, P and R keys
 //   restore                           swap the game and the backup save (a save that couldn't be read)
 //   imu                               stream accelerometer readings (send again to stop)
-//   battery                           print what the power chip reports
+//   turn [on|off]                     the picture turning to stay upright: show the angle, or switch it
+//   battery                           print what the power chip reports, and what turned the board on
+//   batterylog [clear]                print the battery log as CSV (tools/esp32.sh batterylog saves it), or wipe it
 //   calibrate                         lay it flat, screen up, keep still, then send (also in Settings)
+//   upright                           hold it the way that should count as straight, then send (also in Settings)
+//   upright DEG                       turn what counts as straight DEG degrees clockwise (e.g. upright 90)
 //   vol 0..100                        speaker volume
 //   perf                              print drawing speed once a second (send again to stop)
 //   swipe left|right|up|down          change page as a swipe would
@@ -20,7 +25,9 @@
 
 #include "app.hpp"
 #include "board_audio.hpp"
+#include "board_battery_log.hpp"
 #include "board_clock.hpp"
+#include "board_display_turn.hpp"
 #include "board_imu.hpp"
 #include "board_power.hpp"
 #include "board_wifi.hpp"
@@ -53,11 +60,17 @@ class BoardPlatform : public hal::Platform {
   void set_brightness(uint8_t level) override {
     int percent = (level * 100 + 254) / 255; // round up so a dim level never becomes 0 (off)
     bsp_display_brightness_set(percent);
+    board::display_turn_set_paused(percent == 0);
+    board::battery_log_set_brightness(percent);
   }
 
+  void set_screen_turning(bool on) override { board::display_turn_set_on(on); }
+
   hal::Calibration calibrate_motion() override { return board::imu_calibrate(); }
+  hal::Calibration calibrate_upright() override { return board::imu_calibrate_upright(); }
 
   hal::Battery battery() override { return board::power_battery(); }
+  std::vector<hal::BatterySample> battery_history() override { return board::battery_log_samples(); }
 
   bool has_wifi() override { return true; }
   hal::WifiStatus wifi_status() override { return board::wifi_status(); }
@@ -250,7 +263,8 @@ void console_start() {
 void print_help() {
   std::printf(
       "commands: time YYYY-MM-DD HH:MM[:SS] | shake | facedown | pickup | task | print | reset | restore | imu | "
-      "calibrate | battery | vol N | mem | perf | swipe left|right|up|down\n");
+      "calibrate | upright [DEG] | turn [on|off] | battery | batterylog [clear] | vol N | mem | perf | swipe "
+      "left|right|up|down\n");
 }
 
 void run_command(const char* s) { // main loop, LVGL locked
@@ -272,14 +286,29 @@ void run_command(const char* s) { // main loop, LVGL locked
   } else if (!std::strcmp(s, "restore")) {
     app_restore_backup();
   } else if (!std::strcmp(s, "calibrate")) {
-    static const char* const kResult[] = {"calibrated", "failed: keep it flat and still for a second", "no IMU"};
+    static const char* const kResult[] = {"calibrated", "failed: keep it flat and still for a second", "", "no IMU"};
     std::printf("[imu] %s\n", kResult[(int)board::imu_calibrate()]);
+  } else if (std::sscanf(s, "upright %d", &v) == 1) {
+    board::imu_turn_upright((float)v);
+  } else if (!std::strcmp(s, "upright")) {
+    static const char* const kResult[] = {"upright set", "failed: it was shaken", "failed: lying too flat", "no IMU"};
+    std::printf("[imu] %s\n", kResult[(int)board::imu_calibrate_upright()]);
+  } else if (!std::strcmp(s, "turn on") || !std::strcmp(s, "turn off")) {
+    board::display_turn_set_on(!std::strcmp(s, "turn on"));
+  } else if (!std::strcmp(s, "turn")) {
+    std::printf("[turn] %s, showing %+.1f deg\n", board::display_turn_on() ? "on" : "off", board::display_turn_angle());
   } else if (!std::strcmp(s, "battery")) {
     hal::Battery battery = board::power_battery();
     if (battery.present)
-      std::printf("[power] %d%%%s\n", battery.percent, battery.plugged_in ? ", plugged in" : "");
+      std::printf("[power] %d%%, %d mV%s\n", battery.percent, battery.millivolts,
+                  battery.plugged_in ? ", plugged in" : "");
     else
       std::printf("[power] no battery%s\n", battery.plugged_in ? ", plugged in" : "");
+    std::printf("[power] turned on by: %s\n", board::power_start_reason());
+  } else if (!std::strcmp(s, "batterylog")) {
+    board::battery_log_print();
+  } else if (!std::strcmp(s, "batterylog clear")) {
+    board::battery_log_clear();
   } else if (!std::strcmp(s, "imu")) {
     board::imu_set_debug(!board::imu_debug());
   } else if (std::sscanf(s, "vol %d", &v) == 1) {
@@ -340,6 +369,7 @@ extern "C" void app_main(void) {
   console_start();
   board::clock_init();
   board::power_init();
+  board::battery_log_init();
 
   if (!bsp_display_start()) {
     ESP_LOGE(TAG, "display start failed");
@@ -349,6 +379,7 @@ extern "C" void app_main(void) {
   board::wifi_start(); // after the display, so the panel gets its internal RAM first
 
   bsp_display_lock(-1);
+  board::display_turn_start(lv_display_get_default());
   app_init(g_platform);
   bsp_display_unlock();
 
@@ -360,8 +391,10 @@ extern "C" void app_main(void) {
     bsp_display_lock(-1);
     app_update(); // not app_loop(): the board package's LVGL task already runs LVGL (and draws)
     handle_motion();
+    board::display_turn_update();
     handle_commands();
     handle_time();
+    board::battery_log_update();
     perf_report();
     bsp_display_unlock();
     vTaskDelay(pdMS_TO_TICKS(10));

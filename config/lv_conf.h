@@ -6,9 +6,11 @@
 /* The CO5300 AMOLED panel is driven in RGB565, so the simulator renders the same. */
 #define LV_COLOR_DEPTH 16
 
-/* 2 MB: room for the two 434 KB page snapshots taken while swiping (ui.cpp). The board uses PSRAM instead. */
+/* 3 MB: room for the two 434 KB page snapshots taken while swiping (ui.cpp), the sprite copies and every page's
+ * widgets. At 2 MB the swipes ran within 50 KB of the end, so a new page tipped them over. Only the simulator
+ * uses this pool: the board allocates from its 8 MB of PSRAM (platform/esp32/main/board_lvgl_memory.cpp). */
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_BUILTIN
-#define LV_MEM_SIZE (2048U * 1024U)
+#define LV_MEM_SIZE (3072U * 1024U)
 
 #define LV_USE_OS LV_OS_NONE
 #define LV_DEF_REFR_PERIOD 16

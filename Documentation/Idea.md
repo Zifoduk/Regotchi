@@ -60,7 +60,7 @@ Weight tracking is a core part of the product and cannot be turned off.
 - **Alarm:** the cat wakes you with a chiptune meow and stays sleepy until you pet it.
 - **Activity:** a live timer you run while you exercise (Walk, Weights, Dance, Other) with Pause, Resume and Finish. Minutes can't be typed in afterwards, so the activity is real. Discarding needs a hold so it can't happen by accident.
 - **Clock:** the idle screen is a watch face with the cat living in it. It has day and night cycles, and the cat sleeps at night.
-- **Round UI:** the outer ring shows progress arcs (water, vitamins, activity, tasks), with the cat in the centre. Pages for doing things (Tasks, Activity, Weigh-in) are to the left of Home; settings and the alarm are to the right. Progress opens as a sheet from Home.
+- **Round UI:** the outer ring shows progress arcs (water, vitamins, activity, tasks), with the cat in the centre. Activity and Weigh-in are to the left of Home; the work pages (Tasks, then Focus), then the alarm and settings, are to the right. Progress opens as a sheet from Home.
 
 ## 3. Tasks
 
@@ -110,10 +110,20 @@ Weight tracking is a core part of the product and cannot be turned off.
 - **Seasonal events:** Christmas, Halloween, the adoption birthday, plus limited-time items.
 - **Mini-games:** tilt-to-catch-fish (IMU) and tap rhythm, which earn treats.
 
-### Focus mode (Pomodoro)
+### Expeditions (while exercising)
 
-- Lay the device face down to start a focus timer. The cat goes on an **expedition** and comes back with loot when the timer ends.
-- Picking the device up early makes the cat come home empty-handed.
+- Starting the activity timer sends the cat on an **expedition**. It comes back with loot once you have exercised for the trip length (the trip clock stops while the timer is paused).
+- Each activity has its own expedition: a nature walk past the duck pond, an iron dungeon of gym monsters to beat, a dance-off of moves to unlock, or an adventure. Checkpoints come every 15 minutes on a walk, every 10 otherwise, each with a little loot and a banner; stopping early keeps what was found on the way.
+- The treasure at the end brings home a souvenir (six to collect per activity). Keep going past it for extra miles every 15 minutes.
+- Beating your longest session of an activity is a personal best, with its own celebration.
+- Finishing or discarding the activity early makes the cat come home empty-handed.
+- Laying the device face down only turns the screen off; it no longer starts a trip.
+
+### Expeditions (in a focus session)
+
+- Each focus session sends the cat on an expedition too. With focus rounds of 15 minutes or more it brings back bonuses: one for every focus round run to the end and one for every session task ticked off in a round. Breaks give nothing.
+- Skipping a focus round loses every bonus so far and costs a penalty, shown on a line of its own under the loot. Skipping a break is free.
+- When the cat comes home (from either kind of expedition), Home shows a card with what happened and what was earned.
 
 ### Social (later)
 
@@ -191,9 +201,187 @@ Finishing tasks should feel good straight away, not only add to a number on the 
 - **Saved data.** Owned items, placed items and unlocks (1, 2, 7) are new saved state, so `state.hpp` and `save.cpp` must follow section 5 of the coding rules. Items 3 to 6 mostly use data that is already saved.
 - **Numbers.** Prices, unlock levels and gift odds go in `balance.hpp`, explained in `Decisions.md`.
 
+### Trophy cabinet (idea, not built)
+
+A cabinet of 80 trophies earned for real achievements across every habit: expeditions, activity, focus, weigh-ins,
+vitamins, water and tasks. Coins and XP are spent and forgotten, but a trophy stays on the shelf, so the cabinet is a
+record of everything you have done with the cat.
+
+**How it looks**
+
+- **Where:** a Trophies page opened from the Progress sheet, plus a small cabinet in the cat's room on Home that
+  fills up as trophies are won (an empty shelf, then a few cups, then a full case).
+- **Shelves:** 10 shelves of 8, one shelf per screen, scrolled up and down. Each category has its own shelf colour.
+- **Locked trophies** show as dark outlines. Tapping one shows its name, how to earn it and the progress so far
+  ("Water: 312 / 500 glasses"), so there is always a next trophy in sight.
+- **Earned trophies** show the date they were won. The newest one sits at the front of the room cabinet.
+- **Winning one:** its own celebration (the cat lifts the trophy up, then puts it on the shelf), a toast, and a reward
+  that depends on the tier. If several are won at once, they come one after another on a single card.
+
+**Tiers**
+
+| Tier | Count | Reward | For |
+| :--- | :---: | :--- | :--- |
+| Bronze | 28 | small (XP and coins) | firsts and early habits |
+| Silver | 30 | medium, plus a chance of a gift | weeks of steady use |
+| Gold | 20 | large, plus a room item | months of steady use |
+| Platinum | 2 | a unique room item | reaching the weight goal, and the full cabinet |
+
+The rewards for each tier go in `balance.hpp`.
+
+**The 80 trophies**
+
+*Expeditions (exercise trips): 10*
+
+| # | Trophy | How to earn it | Tier |
+| :-: | :--- | :--- | :--- |
+| 1 | First Steps | Reach the first checkpoint (Meadow) on an expedition | Bronze |
+| 2 | Treasure Hunter | Reach the Treasure for the first time | Bronze |
+| 3 | Meadow Regular | Reach 25 checkpoints in total | Bronze |
+| 4 | Forest Ranger | Reach 100 checkpoints in total | Silver |
+| 5 | Mountain Goat | Reach 250 checkpoints in total | Gold |
+| 6 | Hoarder | Reach the Treasure 10 times | Silver |
+| 7 | Legendary Explorer | Reach the Treasure 50 times | Gold |
+| 8 | Double Trip | Reach the Treasure twice in one day | Silver |
+| 9 | Treasure Week | Reach the Treasure 7 days in a row | Gold |
+| 10 | Every Path | Reach the Treasure with each activity type (Walk, Weights, Dance, Other) | Silver |
+
+*Focus (focus sessions and their expeditions): 12*
+
+| # | Trophy | How to earn it | Tier |
+| :-: | :--- | :--- | :--- |
+| 11 | Heads Down | Run a focus round to the end | Bronze |
+| 12 | Full Session | Finish a whole focus session without skipping a round | Bronze |
+| 13 | In the Zone | Tick off a session task during a focus round | Bronze |
+| 14 | Deep Worker | 25 focus rounds run to the end | Silver |
+| 15 | Focus Master | 100 focus rounds run to the end | Gold |
+| 16 | Ten Hours Deep | 10 hours in focus rounds in total | Silver |
+| 17 | Focus Century | 100 hours in focus rounds in total | Gold |
+| 18 | Marathon | 8 focus rounds in one day | Silver |
+| 19 | Unbroken | 5 focus sessions in a row without a skipped round | Silver |
+| 20 | Task Crusher | 25 session tasks ticked off in focus rounds | Silver |
+| 21 | Working Week | At least one focus round on each day from Monday to Friday | Gold |
+| 22 | Big Haul | A focus expedition that brings home 4 round bonuses and 3 task bonuses | Silver |
+
+*Activity: 12*
+
+| # | Trophy | How to earn it | Tier |
+| :-: | :--- | :--- | :--- |
+| 23 | Warm Up | Save your first activity | Bronze |
+| 24 | Goal Getter | Meet the daily activity goal for the first time | Bronze |
+| 25 | Twice a Day | Save two activities in one day | Bronze |
+| 26 | Early Bird | Start an activity before 08:00 | Bronze |
+| 27 | Mix It Up | Do all four activity types in one week | Bronze |
+| 28 | Hour of Power | 60 minutes in one activity | Silver |
+| 29 | Ten Hours | 10 hours of activity in total | Bronze |
+| 30 | Fifty Hours | 50 hours of activity in total | Silver |
+| 31 | Hundred Hours | 100 hours of activity in total | Gold |
+| 32 | Hundred Sessions | 100 activities saved | Silver |
+| 33 | Week Warrior | A 7-day activity streak | Silver |
+| 34 | Month of Motion | A 30-day activity streak | Gold |
+
+*Weigh-in and weight: 12*
+
+| # | Trophy | How to earn it | Tier |
+| :-: | :--- | :--- | :--- |
+| 35 | On the Scale | Your first weigh-in | Bronze |
+| 36 | Weekly Ritual | Weigh in every week for 4 weeks in a row | Bronze |
+| 37 | Steady Habit | Weigh in every week for 12 weeks in a row | Silver |
+| 38 | Year on the Scale | Weigh in every week for 52 weeks in a row | Gold |
+| 39 | First Kilo | Your first 1 kg milestone | Bronze |
+| 40 | Five Down | 5 kg milestones | Silver |
+| 41 | Ten Down | 10 kg milestones | Gold |
+| 42 | New Shape | The cat moves up a body stage | Silver |
+| 43 | On Track | Your first plan week that ends on target | Bronze |
+| 44 | Plan Keeper | 8 plan weeks on target | Silver |
+| 45 | Goal! | Reach your goal weight (the last body stage) | Platinum |
+| 46 | Holding Steady | Stay within 1 kg of your goal for 4 weeks after reaching it | Gold |
+
+*Vitamins: 8*
+
+| # | Trophy | How to earn it | Tier |
+| :-: | :--- | :--- | :--- |
+| 47 | First Dose | Take your first vitamin | Bronze |
+| 48 | Pill Week | A 7-day vitamin streak | Bronze |
+| 49 | Punctual | 30 doses taken within 15 minutes of their time | Silver |
+| 50 | Hundred Doses | 100 doses taken | Silver |
+| 51 | Pill Month | A 30-day vitamin streak | Silver |
+| 52 | Never Late | A 30-day streak with every dose taken within the hour of its time | Gold |
+| 53 | Hundred Days Strong | A 100-day vitamin streak | Gold |
+| 54 | Year of Doses | 365 doses taken | Gold |
+
+*Water: 10*
+
+| # | Trophy | How to earn it | Tier |
+| :-: | :--- | :--- | :--- |
+| 55 | First Sip | Log your first glass | Bronze |
+| 56 | Topped Up | Meet the water goal for the first time | Bronze |
+| 57 | Morning Splash | Drink half the day's goal before 12:00 | Bronze |
+| 58 | Twenty-Five Litres | 100 glasses in total | Bronze |
+| 59 | Water Week | A 7-day water streak | Bronze |
+| 60 | Hydration Hero | Drink the goal plus every bonus glass in one day | Silver |
+| 61 | Bathtub | 500 glasses (125 litres) in total | Silver |
+| 62 | Water Month | A 30-day water streak | Silver |
+| 63 | Reservoir | 2,000 glasses (500 litres) in total | Gold |
+| 64 | Water Century | A 100-day water streak | Gold |
+
+*Tasks: 10*
+
+| # | Trophy | How to earn it | Tier |
+| :-: | :--- | :--- | :--- |
+| 65 | Done! | Finish your first task | Bronze |
+| 66 | List Cleared | Finish every task of the day, with at least 2 on the list | Bronze |
+| 67 | Ahead of Time | Finish a task before its due time | Bronze |
+| 68 | Fifty Done | 50 tasks finished | Bronze |
+| 69 | Busy Day | 8 tasks finished in one day | Silver |
+| 70 | Tidy Week | A 7-day task streak | Silver |
+| 71 | Punctual Pro | 25 tasks finished by their due time | Silver |
+| 72 | Two-Fifty | 250 tasks finished | Silver |
+| 73 | Tidy Month | A 30-day task streak | Gold |
+| 74 | Thousand Things | 1,000 tasks finished | Gold |
+
+*All-round: 6*
+
+| # | Trophy | How to earn it | Tier |
+| :-: | :--- | :--- | :--- |
+| 75 | Perfect Day | Your first Perfect Day | Bronze |
+| 76 | Boss Slayer | Defeat your first weekly boss | Silver |
+| 77 | Top of the Class | An A on the Sunday report card | Silver |
+| 78 | Perfect Week | 7 Perfect Days in a row | Gold |
+| 79 | Old Friends | The cat turns one year old | Gold |
+| 80 | Completionist | Win every other trophy | Platinum |
+
+**Rules**
+
+- **Keep it kind.** No trophy is for a penalty or for losing weight fast. Weight trophies follow the plan's safe pace,
+  and "Holding Steady" rewards keeping the weight off rather than losing more. A broken streak never takes a trophy
+  away.
+- **The undo rule.** A trophy is won by an action, so undoing that action (an extra glass, a ticked task) takes the
+  trophy and its reward back, like every other reward (rule 4.2 of the coding rules). Streak trophies are checked
+  when the day closes at 04:00, when there is nothing left to undo.
+- **Nothing to farm.** Counts use what is already capped or checked: activities shorter than a minute are not saved,
+  focus rounds under 15 minutes earn no bonus, and "List Cleared" needs at least 2 tasks.
+
+**How it would be built**
+
+- **Saved data (follow section 5 of the coding rules).** Day logs are kept for only 60 days (`kKeepDays`), so lifetime
+  totals need their own saved counters: glasses, doses, doses on time, tasks, tasks on time, activity minutes and
+  sessions, checkpoints, treasures, focus rounds, focus minutes, session tasks, the weekly weigh-in run, and a few
+  "in a row" counts (treasure days, sessions without a skip, perfect days). Then add which trophies are won (bits, 3
+  `uint32_t`s hold 96) and the day each was won. Trophies are saved by their number, so new ones only go at the end.
+- **Some things aren't recorded yet:** when a task was finished (only the day is saved), which activity types were done
+  each day, and how long the weight has stayed near the goal.
+- **Older saves:** on the first boot with trophies, an `upgrade()` step fills the counters from what is already saved
+  (the 60 days of logs, `milestones`, `best_overall`, `boss.defeated`, the cat's age), and any trophies already earned
+  come as one "Welcome to your trophy cabinet" card, not 20 celebrations.
+- **Code:** a `features/trophies.cpp` with the table of 80 (name, category, tier, how to check it and its target), one
+  `check_trophies()` called after each action and at day close, and the targets and rewards in `balance.hpp`.
+- **Art:** 80 separate icons is too many to start with. Use about 8 trophy shapes (cup, medal, shield, star, boot,
+  pill, drop, tick) in 4 tier colours, with placeholders from `tools/make_placeholders.py` until real art exists.
+
 ## 5. Hardware use
 
-- **IMU:** pick up to wake, shake to play, face down starts focus mode.
+- **IMU:** pick up to wake, shake to play, face down turns the screen off.
 - **RTC:** reminders and alarms work offline.
 - **Speaker:** chiptune sound effects and alarms.
 - **AMOLED:** dark always-on mode with a dim sleeping cat at night (black pixels use almost no power).
@@ -330,6 +518,31 @@ The ideas, all doable on the board without a computer once there is a card:
 
 **Order if picked up:** 1 and 3 first (small, no new saved data, testable in the simulator; 1 can start before the
 card arrives), then 2 once the card works, then 4, then 5 together with Wi-Fi updates.
+
+### Backburner: more ideas (not built)
+
+1. **The screen turns to stay upright (being built).** Whichever way the device is stood or held, the picture turns smoothly, to
+   any angle rather than in 90° steps, so the cat and the clock are always the right way up. The round screen
+   suits this: nothing gets cut off at any angle.
+   - The angle comes from the QMI8658 accelerometer (the direction of gravity across the screen), smoothed so it
+     glides rather than jitters, with a small dead zone so it doesn't drift while the device sits still. When the
+     device lies flat, gravity gives no direction, so it keeps the last angle.
+   - Touch must be turned by the same angle, so taps still land on what is drawn.
+   - **How it is built:** the turning happens as the picture is sent to the panel, not inside LVGL (see
+     "Turning the screen to stay upright" in `Documentation/Code/Platform.md`). Nothing new is saved.
+   - **Still to do:** check on the board which way the accelerometer's axes point (the `imu` command), and
+     measure the speed with `perf` while turned. If it is too slow, fall back to 90° steps (cheap, done by the
+     display driver) and turn only the cat and the clock hands smoothly.
+   - **Settings > Turn screen** switches it on or off (saved; on by default, and for older saves).
+   - **Steps of the case:** the case has 14 flat sides, so the picture turns half a side (about 12.9°) at a time.
+   - **Settings > Set upright** records the angle you hold it at as straight (kept on the board, not in the save).
+2. **Ring the device to find it.** From a phone or computer on the same Wi-Fi, press a button and the device
+   plays a loud, repeating sound (and the cat looks around and meows) until it is tapped or a minute passes.
+   - It needs a small web server on the board. It fits with the web config page (step 8 of the order above), so
+     build it as one of that page's buttons, or as a single URL that Home Assistant could also call.
+   - It should ring even during quiet hours and at any volume setting, like the alarm, since the point is to find
+     it. The screen wakes and shows "Found me!" with a tap to stop.
+   - Only devices on the home network can reach it. Nothing new is saved.
 
 ## 8. Sprite list needed
 

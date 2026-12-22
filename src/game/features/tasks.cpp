@@ -28,6 +28,7 @@ void Game::complete_task(int id, Time now) {
     edit_day(d).tasks_done++;
     give_reward(d, balance::kRewardTask);
     emit(EventType::TaskDone, id, task.title);
+    pomodoro_task_bonus(id, now, false); // features/pomodoro.cpp: in a focus round, the expedition's bonus
     check_goals(now);
     return;
   }
@@ -39,6 +40,7 @@ void Game::undo_task(int id, Time now) {
     DayLog& done_on = edit_day(task.done_day);
     done_on.tasks_done = std::max(0, done_on.tasks_done - 1);
     take_back_reward(day_of(now), balance::kRewardTask);
+    pomodoro_undo_task_bonus(id, now); // features/pomodoro.cpp
     task.done_day = -1;
     emit(EventType::TaskUndone, id, task.title);
     return;

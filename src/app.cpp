@@ -96,11 +96,21 @@ void app_update() {
     level = 0;
   else if (screen == ui::Screen::Dimmed)
     level = s_game.quiet_hours(s_hw->local_time()) ? balance::kScreenDimLevelNight : balance::kScreenDimLevelDay;
+  if (screen == ui::Screen::Dimmed && s_game.state.pomodoro.phase != pet::PomodoroPhase::Off)
+    level += balance::kScreenDimFocusBoost; // the busy / break sign stays readable across the room
   if (level != s_brightness) {
     s_brightness = level;
     s_hw->set_brightness(level);
   }
-  if (idle > kHomeAfterMs) ui::go_home();
+  if (idle > kHomeAfterMs) ui::go_resting(); // Home, or the Focus page's busy sign during a session
+
+  // Settings > Turn screen. Told on the first loop, then whenever it changes.
+  static int s_turning = -1; // -1 = not told yet
+  int turning = s_game.state.settings.turn_screen ? 1 : 0;
+  if (turning != s_turning) {
+    s_turning = turning;
+    s_hw->set_screen_turning(turning);
+  }
 
   // Save soon after anything changes, but not on every single tap.
   if (s_game.needs_save && lv_tick_elaps(s_last_save) > kSaveDebounceMs) app_save_now();

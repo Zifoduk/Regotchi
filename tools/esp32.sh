@@ -5,6 +5,8 @@
 #   tools/esp32.sh flash      build, flash and set the board's clock, then exit (add --monitor to keep the serial monitor open)
 #   tools/esp32.sh monitor    serial monitor only (Ctrl+] quits; type commands such as `print`)
 #   tools/esp32.sh time       set the board's clock to this computer's local time
+#   tools/esp32.sh batterylog save the board's battery log to battery_log.csv here and summarise it
+#                             (add --clear to wipe it on the board afterwards, --out FILE for another file)
 #   tools/esp32.sh erase      wipe the whole flash, including the saved game
 #
 # Extra arguments go to idf.py, e.g. tools/esp32.sh flash -p /dev/ttyACM1
@@ -56,6 +58,7 @@ case "$cmd" in
            if [[ $monitor == 1 ]]; then idf.py monitor "${args[@]}"; fi ;;
   monitor) check_port; idf.py monitor "$@" ;;
   time)    check_port; python "$ROOT/tools/set_time.py" ;;
+  batterylog) check_port; cd - >/dev/null; python "$ROOT/tools/battery_log.py" "$@" ;; # the CSV goes where you are
   erase)   check_port; idf.py erase-flash "$@" ;;
-  *)       sed -n '2,12p' "$0"; exit 1 ;;
+  *)       sed -n '2,14p' "$0"; exit 1 ;;
 esac

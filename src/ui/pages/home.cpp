@@ -1,12 +1,18 @@
 // Home: the watch face and the main way to use the pet.
 //
 // From the top:
+//   - a pull-tab at the very top, "v (heart) 68 v": the cat's health, with arrows saying "pull down here". Pulling
+//     down (or tapping the tab) opens the Cat page: how the cat feels, why, and how to help. It flashes red while
+//     the cat is sick. In quiet hours the tab opens a gap after its left arrow for the moon badge, "v (moon)
+//     (heart) 68", and moves sideways to keep that gap under the moon (it drops its right arrow, to stay inside
+//     the round screen)
 //   - four progress rings round the edge: water, vitamins, activity, tasks
 //   - the clock and date, with the battery's charge right of the date (only when the device has a battery), red
 //     when nearly empty; under them a status line that opens the Progress overlay
 //   - a chip above the cat with the next task or the running activity timer; with a task it has a tick on its
 //     right end to complete the task from here
-//   - the cat: stroke it to pet it, tap it to make it hop. Its mood icon is left of its head, the streak flame
+//   - the cat: stroke it to pet it, tap it to make it hop. Its mood icon is left of its head (tap it: the scale and
+//     dumbbell open their pages, any other icon the Cat page with what is behind the mood), the streak flame
 //     (it grows with the overall streak) right of it; tap the flame to open Progress
 //   - the cat's room: the items placed from the Shop (two on the wall either side of the cat, one on the floor,
 //     a rug under the cat)
@@ -18,13 +24,16 @@
 //   - from 21:00 until the day ends, a small recap button left of the chip: tap it to see the evening wrap-up
 //     (or Sunday's report card) again
 //
+//   - while the cat is on an expedition (you exercise, or a focus session runs) a card stands in for it; when the
+//     cat comes home a gold-edged card in its place says what the trip did and earned: tap it to close it
+//
 // The cat shows its mood (happy, sad, sleepy...) and briefly "reacts" to things you do.
 // A reminder left undone makes the cat sad in its own way (thirsty, heavy, unwell, restless), with a
 // matching icon, and flashes its button or ring. A task left past its time turns the chip red.
 //
 // While nobody uses it (the screen is dimmed) Home becomes a calm always-on face against AMOLED burn-in:
 // only the cat, its icon and a grey clock that drifts to a new spot every minute. The room, the boss and the
-// present hide too.
+// present hide too. While you exercise the cat on it exercises too.
 #include <algorithm>
 #include <cstdlib>
 
@@ -44,19 +53,24 @@ static const int kClockDrift[][2] = {{0, 0}, {-28, 6}, {24, 12}, {-14, 18}, {30,
 // The wall spots sit either side of the cat, below the mood icon and the streak flame; the floor spot is under the
 // left one. The rug is wider than the cat, so its ends show.
 static const int kSpotPlace[pet::kRoomSpots][2] = {{-124, 23}, {132, 38}, {-124, 89}, {8, 112}};
-static const int kBossX = 132, kBossY = 115; // the boss stands in the bottom-right corner of the room
-static const int kBossBarY = kBossY - 36;    // its HP bar, just above it
-static const int kGiftX = 0, kGiftY = 95;    // a present sits in front of the cat, over its belly
-static const int kCatY = 13;                 // the cat's centre, a little below the screen's centre
-static const int kButtonY = 172;             // the water and vitamin buttons, under the cat
-static const int kButtonX = 58;              // ... either side of the quest pips
-static const int kChipY = 135;               // the chip's top, between the status line and the cat
+static const int kBossX = 132, kBossY = 115;    // the boss stands in the bottom-right corner of the room
+static const int kBossBarY = kBossY - 36;       // its HP bar, just above it
+static const int kGiftX = 0, kGiftY = 95;       // a present sits in front of the cat, over its belly
+static const int kCatY = 13;                    // the cat's centre, a little below the screen's centre
+static const int kButtonY = 172;                // the water and vitamin buttons, under the cat
+static const int kButtonX = 58;                 // ... either side of the quest pips
+static const int kChipY = 135;                  // the chip's top, between the status line and the cat
+static const int kPullTabY = 4;                 // the pull-tab's top, above the clock (where the quiet-hours moon goes)
+static const int kPullTabGap = 6;               // between the parts of the pull-tab ...
+static const int kPullTabMoonGap = 40;          // ... and after its left arrow in quiet hours, round the moon
+static const int kPullTabPad = 10;              // inside the tab's ends ...
+static const int kPullTabQuietPad = 6;          // ... in quiet hours, when it is off-centre and nearer the edge
+static const uint32_t kPullNudgeEveryMs = 4000; // the tab's arrows dip once this often, to invite a pull
 
 // The battery symbol for each charge, fullest first: at least this percent shows this symbol.
 static const int kBatteryLevels[] = {90, 65, 40, 15, 0};
 static const char* const kBatterySymbols[] = {LV_SYMBOL_BATTERY_FULL, LV_SYMBOL_BATTERY_3, LV_SYMBOL_BATTERY_2,
                                               LV_SYMBOL_BATTERY_1, LV_SYMBOL_BATTERY_EMPTY};
-static const int kBatteryLowPercent = 15; // at or below this (and not plugged in) the battery turns red
 
 // ============================================================ Widgets
 static lv_obj_t* s_tile;
@@ -73,12 +87,16 @@ static lv_obj_t* s_chip;      // "Next: Call mum 17:00" or the activity timer
 static lv_obj_t* s_chip_done; // the tick at the right end of a task chip: completes that task
 static lv_obj_t* s_recap;     // left of the chip in the evening: opens the wrap-up again
 static lv_obj_t* s_cat;
-static lv_obj_t* s_icon;      // small icon next to the cat: Zz, thermometer, scale, glass...
-static lv_obj_t* s_away_text; // shown instead of the cat during a focus expedition
-static lv_obj_t* s_status;    // "Kitten - Lv 1 - 3 coins >"
-static lv_obj_t* s_flame;     // the streak flame left of the cat
-static lv_obj_t* s_streak;    // the streak's length, under the flame
-static lv_obj_t* s_pips[3];   // today's quests: filled when done
+static lv_obj_t* s_icon;       // small icon next to the cat: Zz, thermometer, scale, glass...
+static lv_obj_t* s_away_text;  // a card shown instead of the cat during a focus expedition
+static lv_obj_t* s_away_clock; // the dimmed face's line under the exercising cat: the expedition's time left
+static lv_obj_t* s_trip;       // the report of an expedition just over: tap it away
+static lv_obj_t* s_trip_heading;
+static lv_obj_t* s_trip_body;
+static lv_obj_t* s_status;  // "Kitten - Lv 1 - 3 coins >"
+static lv_obj_t* s_flame;   // the streak flame left of the cat
+static lv_obj_t* s_streak;  // the streak's length, under the flame
+static lv_obj_t* s_pips[3]; // today's quests: filled when done
 static lv_obj_t* s_water_button;
 static lv_obj_t* s_water_text;
 static lv_obj_t* s_vitamin_button;
@@ -86,11 +104,17 @@ static lv_obj_t* s_vitamin_text;
 static lv_obj_t* s_room;                        // the room's items, behind the cat (hidden on the always-on face)
 static lv_obj_t* s_room_items[pet::kRoomSpots]; // one picture per spot
 static lv_obj_t* s_boss;
-static lv_obj_t* s_boss_bar; // its HP, under it
-static lv_obj_t* s_gift;     // a present waiting to be opened
+static lv_obj_t* s_boss_bar;       // its HP, under it
+static lv_obj_t* s_gift;           // a present waiting to be opened
+static lv_obj_t* s_pull_tab;       // at the top: pull down (or tap) for the Cat page
+static lv_obj_t* s_pull_moon_room; // an empty gap after the left arrow, under the moon in quiet hours
+static lv_obj_t* s_pull_heart;
+static lv_obj_t* s_pull_health;      // the cat's health, 0..100
+static lv_obj_t* s_pull_right_arrow; // hidden in quiet hours, when the tab moves right of centre
 
 // ============================================================ Page state
-static const char* s_icon_name = nullptr;  // which icon is showing (the scale and dumbbell are tappable)
+static const char* s_icon_name = nullptr;  // which icon is showing (the scale and dumbbell open their pages)
+static bool s_pull_tab_quiet = false;      // the pull-tab has its gap open for the quiet-hours moon
 static const Page* s_chip_opens = nullptr; // the page the chip opens
 static int s_chip_task_id = 0;             // the task the chip shows (0 = none)
 
@@ -320,6 +344,78 @@ static void create_chip(lv_obj_t* parent) {
   on_click(s_chip_done, complete_chip_task);
 }
 
+// The expedition report: a card over the cat, gold-edged, that closes when tapped.
+static void create_trip_card(lv_obj_t* tile) {
+  s_trip = lv_obj_create(tile);
+  lv_obj_remove_style_all(s_trip);
+  lv_obj_set_size(s_trip, 300, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(s_trip, colors::panel, 0);
+  lv_obj_set_style_bg_opa(s_trip, LV_OPA_90, 0);
+  lv_obj_set_style_radius(s_trip, 20, 0);
+  lv_obj_set_style_border_color(s_trip, colors::gold, 0);
+  lv_obj_set_style_border_width(s_trip, 3, 0);
+  lv_obj_set_style_pad_all(s_trip, 14, 0);
+  lv_obj_set_style_pad_row(s_trip, 6, 0);
+  lv_obj_set_flex_flow(s_trip, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(s_trip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_remove_flag(s_trip, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_align(s_trip, LV_ALIGN_CENTER, 0, 30); // below the chip
+  s_trip_heading = label(s_trip, &lv_font_montserrat_20, colors::gold);
+  s_trip_body = label(s_trip, &lv_font_montserrat_16, colors::text);
+  lv_obj_set_style_text_align(s_trip_body, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(s_trip_body, LV_LABEL_LONG_MODE_WRAP); // a long line wraps instead of running off
+  lv_obj_set_width(s_trip_body, 270);
+  label(s_trip, &lv_font_montserrat_14, colors::dim, "Tap to close");
+  on_click(s_trip, [] { game().dismiss_trip_report(); });
+  show(s_trip, false);
+}
+
+// The pull-tab's arrows dip down and back now and then, to say "pull down".
+static void nudge(lv_obj_t* arrow) {
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, arrow);
+  lv_anim_set_exec_cb(&a, set_y_offset);
+  lv_anim_set_values(&a, 0, 4);
+  lv_anim_set_duration(&a, 250);
+  lv_anim_set_reverse_duration(&a, 250);
+  lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+  lv_anim_set_repeat_delay(&a, kPullNudgeEveryMs);
+  lv_anim_start(&a);
+}
+
+// The pull-tab at the top of the screen: "v (heart) 68 v". The tile behind it takes the pull; a tap works too.
+static void create_pull_tab(lv_obj_t* parent) {
+  s_pull_tab = lv_obj_create(parent);
+  lv_obj_remove_style_all(s_pull_tab);
+  lv_obj_set_size(s_pull_tab, LV_SIZE_CONTENT, 30);
+  lv_obj_set_style_radius(s_pull_tab, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(s_pull_tab, colors::panel, 0);
+  lv_obj_set_style_bg_opa(s_pull_tab, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(s_pull_tab, 2, 0);
+  lv_obj_set_style_border_color(s_pull_tab, colors::pink, 0);
+  lv_obj_set_style_pad_hor(s_pull_tab, kPullTabPad, 0);
+  lv_obj_set_flex_flow(s_pull_tab, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(s_pull_tab, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(s_pull_tab, kPullTabGap, 0);
+  lv_obj_align(s_pull_tab, LV_ALIGN_TOP_MID, 0, kPullTabY);
+  lv_obj_add_flag(s_pull_tab, LV_OBJ_FLAG_CLICKABLE);
+  on_click(s_pull_tab, [] { go_to(cat_status_page); });
+
+  lv_obj_t* left_arrow = label(s_pull_tab, &lv_font_montserrat_14, colors::pink, LV_SYMBOL_DOWN);
+  s_pull_moon_room = lv_obj_create(s_pull_tab);
+  lv_obj_remove_style_all(s_pull_moon_room);
+  lv_obj_set_size(s_pull_moon_room, kPullTabMoonGap - 2 * kPullTabGap, 1); // the gaps either side make up the rest
+  lv_obj_remove_flag(s_pull_moon_room, LV_OBJ_FLAG_CLICKABLE);
+  show(s_pull_moon_room, false);
+  s_pull_heart = sprite(s_pull_tab, "icon_heart", 1);
+  lv_obj_remove_flag(s_pull_heart, LV_OBJ_FLAG_CLICKABLE);
+  s_pull_health = label(s_pull_tab, &lv_font_montserrat_16, colors::text);
+  s_pull_right_arrow = label(s_pull_tab, &lv_font_montserrat_14, colors::pink, LV_SYMBOL_DOWN);
+  nudge(left_arrow);
+  nudge(s_pull_right_arrow);
+}
+
 static void create(lv_obj_t* tile) {
   s_tile = tile;
   s_full_face = container(tile);
@@ -377,8 +473,13 @@ static void create(lv_obj_t* tile) {
   show(s_icon, false);
   on_click(s_icon, [] {
     if (!s_icon_name) return;
-    if (std::string(s_icon_name) == "icon_scale") go_to(weigh_in_page);
-    if (std::string(s_icon_name) == "icon_dumbbell") go_to(activity_page);
+    std::string icon = s_icon_name;
+    if (icon == "icon_scale")
+      go_to(weigh_in_page);
+    else if (icon == "icon_dumbbell")
+      go_to(activity_page);
+    else
+      go_to(cat_status_page); // why the cat feels this way, and what would help
   });
 
   // Today's quests as three pips between the water and vitamin buttons.
@@ -418,9 +519,22 @@ static void create(lv_obj_t* tile) {
   lv_obj_align(s_vitamin_button, LV_ALIGN_CENTER, kButtonX, kButtonY);
   on_click(s_vitamin_button, take_vitamin);
 
-  s_away_text = label(tile, &lv_font_montserrat_20, colors::pink, "");
-  lv_obj_align(s_away_text, LV_ALIGN_CENTER, 0, 40);
+  // On a card of its own, so it reads over the room's picture.
+  s_away_text = label(tile, &lv_font_montserrat_20, colors::text, "");
+  lv_obj_set_style_text_align(s_away_text, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_bg_color(s_away_text, colors::panel, 0);
+  lv_obj_set_style_bg_opa(s_away_text, LV_OPA_90, 0);
+  lv_obj_set_style_radius(s_away_text, 20, 0);
+  lv_obj_set_style_border_color(s_away_text, colors::activity, 0);
+  lv_obj_set_style_border_width(s_away_text, 2, 0);
+  lv_obj_set_style_pad_hor(s_away_text, 20, 0);
+  lv_obj_set_style_pad_ver(s_away_text, 14, 0);
+  lv_obj_align(s_away_text, LV_ALIGN_CENTER, 0, 8);
   show(s_away_text, false);
+  create_trip_card(tile);
+  s_away_clock = label(tile, &lv_font_montserrat_16, colors::dim, "");
+  lv_obj_align(s_away_clock, LV_ALIGN_CENTER, 0, kCatY + 112);
+  show(s_away_clock, false);
 
   // This week's boss in the corner, with its HP above it. Tap it to see the fight in Progress.
   s_boss = sprite(s_full_face, "boss_blob", kSpriteScale);
@@ -450,6 +564,7 @@ static void create(lv_obj_t* tile) {
   lv_obj_align(s_status, LV_ALIGN_TOP_MID, 0, 100); // under the date
   on_click(s_status, [] { open_overlay(progress_overlay); });
 
+  create_pull_tab(s_full_face);
   lv_obj_move_foreground(s_full_face); // the chip and buttons sit above the cat's (mostly empty) picture
   lv_timer_create(breathe, 700, nullptr);
 }
@@ -619,23 +734,102 @@ static void refresh_buttons() {
   }
 }
 
+// The loot the trip brought home: "+80 XP  +32 coins" (skips are on a line of their own).
+static std::string trip_earnings(const pet::TripReport& report) {
+  if (report.xp == 0 && report.coins == 0) return "No loot";
+  return format("+%d XP  +%d coins", report.xp, report.coins);
+}
+
+// What the exercise trip did: how far it got (or the treasure and extra miles), its souvenir, a personal best,
+// and the loot.
+static std::string exercise_report(const pet::Game& g, const pet::TripReport& report) {
+  const pet::ExpeditionTheme& theme = pet::expedition_theme(g.state.focus.type);
+  std::string text = format("%d min  -  %s", report.minutes, theme.journey);
+  if (report.treasure) {
+    text += format("\nFound the %s", theme.treasure);
+    if (report.extra_miles > 0) text += format("\n%s x%d", theme.extra, report.extra_miles);
+  } else if (report.checkpoints > 0) {
+    int reached = std::min(report.checkpoints, pet::balance::kMaxCheckpoints);
+    text += format("\n%s %s  -  %d of %d", theme.checkpoints[reached - 1], theme.verb, reached,
+                   std::max(reached, g.checkpoint_count()));
+  } else {
+    text += "\nTurned back before the first checkpoint";
+  }
+  if (report.souvenir >= 0 && report.souvenir < pet::balance::kSouvenirsPerTheme)
+    text += format("\nSouvenir: %s", theme.souvenirs[report.souvenir]);
+  if (report.best) text += "\nNew personal best!";
+  return text + "\n" + trip_earnings(report);
+}
+
+// The report of the expedition just over. Returns false when there is none to show.
+static bool refresh_trip_card(const pet::Game& g) {
+  pet::TripKind kind = g.state.trip_unread;
+  bool show_it = kind != pet::TripKind::None && !screen_dimmed();
+  show(s_trip, show_it);
+  if (!show_it) return false;
+  if (kind == pet::TripKind::Exercise) {
+    const pet::TripReport& report = g.state.focus.report;
+    set_text(s_trip_heading, report.failed ? "Expedition cut short" : "Back from the expedition!");
+    set_text_color(s_trip_heading, report.failed ? colors::alert : colors::gold);
+    set_text(s_trip_body, "%s", exercise_report(g, report).c_str());
+    return true;
+  }
+  const pet::TripReport& report = g.state.pomodoro.report;
+  set_text(s_trip_heading, "Back from the expedition!");
+  std::string skipped = report.skips > 0
+                            ? format("\n%d skipped  -%d XP  -%d coins", report.skips, report.lost_xp, report.lost_coins)
+                            : "";
+  set_text(s_trip_body, "%d min of focus\n%d round bonus%s  -  %d task bonus%s\n%s%s", report.minutes, report.rounds,
+           report.rounds == 1 ? "" : "es", report.tasks, report.tasks == 1 ? "" : "es", trip_earnings(report).c_str(),
+           skipped.c_str());
+  set_text_color(s_trip_heading, colors::gold);
+  return true;
+}
+
 static void refresh_cat() {
   pet::Game& g = game();
   pet::Time t = now();
 
-  // On a focus expedition the cat is away.
-  if (g.state.focus.active) {
+  // While you exercise, the dimmed face shows the cat exercising too, with what its expedition comes to next.
+  bool expedition = g.state.focus.active;
+  pet::TrailNext next = expedition ? g.trail_next(t) : pet::TrailNext{};
+  if (screen_dimmed() && (expedition || g.activity_running())) {
+    show(s_cat, true);
+    show(s_icon, false);
+    show(s_away_text, false);
+    show(s_trip, false);
+    show(s_away_clock, expedition);
+    set_sprite(s_cat, cat_sprite("active", g.state.shown_stage));
+    if (expedition) set_text(s_away_clock, "%s  %02d:%02d", next.name.c_str(), next.seconds / 60, next.seconds % 60);
+    return;
+  }
+  show(s_away_clock, false);
+
+  // On an expedition (while you exercise, or in a focus session) the cat is away.
+  bool focus_session = g.state.pomodoro.phase != pet::PomodoroPhase::Off;
+  if (expedition || focus_session) {
     show(s_cat, false);
     show(s_icon, false);
+    show(s_trip, false);
     show(s_away_text, true);
-    int left = (int)(g.state.focus.end - t);
-    if (left < 0) left = 0;
-    set_text(s_away_text, "Out on an\nexpedition\n\n%02d:%02d\n\nPick me up to\ncall the cat home", left / 60,
-             left % 60);
+    if (expedition) {
+      set_text(s_away_text, "Out on a %s\n%s in %02d:%02d\nLoot so far %d coins",
+               pet::expedition_theme(g.state.focus.type).journey, next.name.c_str(), next.seconds / 60,
+               next.seconds % 60, g.state.focus.report.coins);
+    } else {
+      const pet::TripReport& report = g.state.pomodoro.report;
+      set_text(s_away_text, "Out on a focus expedition\nLoot so far\n+%d XP  +%d coins", report.xp, report.coins);
+    }
+    return;
+  }
+  show(s_away_text, false);
+  // Just back: the report stands in for the cat until it is tapped away.
+  if (refresh_trip_card(g)) {
+    show(s_cat, false);
+    show(s_icon, false);
     return;
   }
   show(s_cat, true);
-  show(s_away_text, false);
 
   pet::Mood mood = g.mood(t);
   const char* mood_text = mood_name(mood);
@@ -717,6 +911,37 @@ static void refresh_room() {
   show(s_gift, g.state.room.gifts_waiting > 0);
 }
 
+// The pull-tab: the cat's health, red and flashing while it is sick. In quiet hours a gap opens after the left
+// arrow, and the tab moves sideways until that gap is under the moon badge (centred on the screen).
+static void refresh_pull_tab() {
+  pet::Game& g = game();
+  pet::Time t = now();
+  int health = g.stats(t).health;
+  bool sick = health < pet::balance::kSickHealth;
+  set_text(s_pull_health, "%d", health);
+  set_text_color(s_pull_health, sick ? colors::alert : colors::text);
+  set_border_color(s_pull_tab, sick ? colors::alert : colors::pink);
+  set_flashing(s_pull_tab, sick);
+
+  bool quiet = g.quiet_hours(t);
+  if (quiet != s_pull_tab_quiet) {
+    s_pull_tab_quiet = quiet;
+    show(s_pull_moon_room, quiet);
+    show(s_pull_right_arrow, !quiet);
+    lv_obj_set_style_pad_hor(s_pull_tab, quiet ? kPullTabQuietPad : kPullTabPad, 0);
+  }
+  int shift = 0;
+  if (quiet) {
+    lv_obj_update_layout(s_pull_tab); // the number's width may just have changed
+    lv_area_t tab, room;
+    lv_obj_get_coords(s_pull_tab, &tab);
+    lv_obj_get_coords(s_pull_moon_room, &room);
+    shift = (tab.x1 + tab.x2) / 2 - (room.x1 + room.x2) / 2;
+  }
+  if (lv_obj_get_style_translate_x(s_pull_tab, LV_PART_MAIN) != shift)
+    lv_obj_set_style_translate_x(s_pull_tab, shift, 0);
+}
+
 static void refresh() {
   pet::Game& g = game();
   pet::Time t = now();
@@ -732,6 +957,7 @@ static void refresh() {
   show(s_recap, g.recap_time(t));
   refresh_buttons();
   refresh_cat();
+  refresh_pull_tab();
 }
 
 // ============================================================ Reactions to game events
@@ -817,7 +1043,7 @@ const Page home_page = {
     .create = create,
     .refresh = refresh,
     .on_event = on_event,
-    .background = "view_4",
+    .background = "view_home",
 };
 
 } // namespace ui

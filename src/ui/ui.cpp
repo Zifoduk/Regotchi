@@ -55,17 +55,24 @@ static bool page_exists_at(int column, int row) {
   return false;
 }
 
-// Which ways you can swipe from a page: to the pages next to it.
+// Which ways you can swipe from a page: to the pages next to it. A page below the main row always leads back up
+// to it, and a page above it back down.
 static lv_dir_t swipe_directions(const PagePlace& place) {
   int directions = LV_DIR_NONE;
   if (place.row == 0) {
     if (page_exists_at(place.column - 1, 0)) directions |= LV_DIR_LEFT;
     if (page_exists_at(place.column + 1, 0)) directions |= LV_DIR_RIGHT;
-  } else {
-    directions |= LV_DIR_TOP;
   }
-  if (page_exists_at(place.column, place.row + 1)) directions |= LV_DIR_BOTTOM;
+  if (place.row > 0 || page_exists_at(place.column, place.row - 1)) directions |= LV_DIR_TOP;
+  if (place.row < 0 || page_exists_at(place.column, place.row + 1)) directions |= LV_DIR_BOTTOM;
   return (lv_dir_t)directions;
+}
+
+// The tileview counts rows from 0 at the top, so a row above the main row (-1) moves every row down by one.
+static uint32_t tile_row(const PagePlace& place) {
+  int top = 0;
+  for (const PagePlace& other : kPageLayout) top = std::min(top, other.row);
+  return (uint32_t)(place.row - top);
 }
 
 // The place of the page on screen.
@@ -142,7 +149,8 @@ static void create_pages(lv_obj_t* screen) {
   int columns = 0;
   for (const PagePlace& place : kPageLayout) {
     Tile tile;
-    tile.tile = lv_tileview_add_tile(s_tileview, (uint8_t)place.column, (uint8_t)place.row, swipe_directions(place));
+    tile.tile =
+        lv_tileview_add_tile(s_tileview, (uint8_t)place.column, (uint8_t)tile_row(place), swipe_directions(place));
     lv_obj_remove_flag(tile.tile, LV_OBJ_FLAG_SCROLLABLE);
     // A see-through box the size of the tile, so the page can be hidden in one go while swiping.
     tile.content = lv_obj_create(tile.tile);
@@ -159,7 +167,7 @@ static void create_pages(lv_obj_t* screen) {
     columns = std::max(columns, place.column + 1);
   }
   const PagePlace& home = place_of(home_page);
-  lv_tileview_set_tile_by_index(s_tileview, (uint32_t)home.column, (uint32_t)home.row, LV_ANIM_OFF);
+  lv_tileview_set_tile_by_index(s_tileview, (uint32_t)home.column, tile_row(home), LV_ANIM_OFF);
   // Only now, so moving to Home above doesn't take snapshots.
   lv_obj_add_event_cb(s_tileview, freeze_pages_on_screen, LV_EVENT_SCROLL_BEGIN, nullptr);
   lv_obj_add_event_cb(s_tileview, freeze_pages_on_screen, LV_EVENT_SCROLL, nullptr);
@@ -182,7 +190,9 @@ static void create_pages(lv_obj_t* screen) {
     lv_obj_set_style_radius(dot, dot_size / 2, 0);
     lv_obj_set_pos(dot, (int32_t)std::lround(kScreen / 2.0f + std::cos(angle) * radius - dot_size / 2.0f),
                    (int32_t)std::lround(kScreen / 2.0f + std::sin(angle) * radius - dot_size / 2.0f));
-    lv_color_t color = column < home_column() ? colors::activity : column == home_column() ? colors::pink : colors::dim;
+    lv_color_t color = column == home_column()                ? colors::pink
+                       : column < place_of(alarm_page).column ? colors::activity
+                                                              : colors::dim;
     lv_obj_set_style_bg_color(dot, color, 0);
     lv_obj_set_style_bg_opa(dot, LV_OPA_30, 0);
     s_dots.push_back(dot);
@@ -190,7 +200,7 @@ static void create_pages(lv_obj_t* screen) {
 }
 
 // Only the page on screen and its neighbours (seen while swiping) need fresh data.
-// A page below row 0 is only seen from its own column.
+// A page above or below row 0 is only seen from its own column.
 static void refresh_pages() {
   const PagePlace& here = current_place();
   for (const PagePlace& place : kPageLayout) {
@@ -253,7 +263,7 @@ void close_overlay(const Overlay& overlay) {
   show(state.layer, false);
 }
 
-static bool any_overlay_open() {
+bool overlay_open() {
   for (size_t i = 0; i < kOverlays.size(); i++)
     if (!kOverlays[i]->show_when && is_open(s_overlays[i])) return true;
   return false;
@@ -286,16 +296,30 @@ void go_to(const Page& page) {
   for (const Overlay* overlay : kOverlays)
     if (!overlay->show_when) close_overlay(*overlay);
   const PagePlace& place = place_of(page);
-  lv_tileview_set_tile_by_index(s_tileview, (uint32_t)place.column, (uint32_t)place.row, LV_ANIM_ON);
+  lv_tileview_set_tile_by_index(s_tileview, (uint32_t)place.column, tile_row(place), LV_ANIM_ON);
   update();
 }
 
-void go_home() {
-  if (any_overlay_open()) {
+// Close the overlays (not the ones that follow the game) and go to `page`, unless it is already showing.
+static void go_back_to(const Page& page) {
+  if (overlay_open()) {
     for (const Overlay* overlay : kOverlays)
       if (!overlay->show_when) close_overlay(*overlay);
   }
-  if (current_place().page != &home_page) go_to(home_page);
+  if (current_place().page != &page) go_to(page);
+}
+
+void go_home() {
+  go_back_to(home_page);
+}
+
+bool showing(const Page& page) {
+  return current_place().page == &page;
+}
+
+void go_resting() {
+  bool session = s_game->state.pomodoro.phase != pet::PomodoroPhase::Off;
+  go_back_to(session ? pomodoro_page : home_page);
 }
 
 std::vector<std::string> screen_names() {
@@ -421,7 +445,7 @@ static const Overlay* ceremony_overlay(pet::Ceremony ceremony) {
 static void present_ceremony() {
   pet::Time t = now();
   pet::Ceremony ceremony = s_game->ceremony(t);
-  if (ceremony == pet::Ceremony::None || any_overlay_open()) return; // don't cover what the user left open
+  if (ceremony == pet::Ceremony::None || overlay_open()) return; // don't cover what the user left open
   int today = pet::day_of(t);
   int& presented = s_presented_day[(int)ceremony];
   bool recap_waiting = s_game->recap_time(t) && s_recap_dismissed_day != today;
@@ -489,11 +513,8 @@ void on_motion(hal::Motion motion) {
   case hal::Motion::Shake:
     s_game->play(t);
     break;
-  case hal::Motion::FaceDown:
-    s_game->focus_start(t);
-    break;
+  case hal::Motion::FaceDown: // only turns the screen off (app.cpp); expeditions come from exercise
   case hal::Motion::PickUp:
-    s_game->focus_abort(t);
     break;
   }
   update();

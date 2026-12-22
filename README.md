@@ -22,13 +22,14 @@ cmake --build build -j
 | :--- | :--- |
 | Mouse | Touch: click, drag left/right to change page, stroke the cat to pet it, hold the mic button on New task |
 | **S** | Shake the device |
-| **F** / **U** | Lay face down (starts a focus expedition) / pick it up |
+| **F** / **U** | Lay face down (screen off) / pick it up |
 | **G** / **H** / **D** / **W** | Skip ahead 10 minutes / 1 hour / 1 day / 1 week |
 | **M** | Game speed ×1 → ×60 → ×600 |
 | **N** | Add a sample task |
 | **A** | Ring the alarm now |
 | **B** | Swap the game and the backup save (`sim_save.txt.backup`, a save the simulator couldn't read) |
 | **C** | Change the pretend battery: 80%, 35%, 9%, 9% plugged in, full and plugged in, no battery |
+| **[** / **]** | Turn the device one side of its 14-sided case left / right (the picture turns to stay upright) |
 | **P** | Print the game state to the terminal |
 | **R** | Reset to a new game |
 | **X** | Save a screenshot (BMP) |
@@ -109,7 +110,9 @@ tools/esp32.sh flash      # build, flash, set the board's clock from this PC, th
 
 `tools/esp32.sh` also has `build`, `monitor`, `time` (set the clock again) and `erase` (wipe the flash and the saved game). The game is saved in flash (NVS) and survives reflashing.
 
-In the serial monitor (Ctrl+] quits) you can type commands: `shake`, `tap`, `facedown`, `pickup`, `task`, `print`, `reset`, `restore` (swap the game and the backup: a save the firmware couldn't read, kept instead of being overwritten), `time YYYY-MM-DD HH:MM`, `vol 0..100`, `mem`, `battery`, which prints the charge and whether USB power is in, `calibrate`, `imu`, which streams accelerometer readings for tuning the gesture thresholds in [platform/esp32/main/board_imu.cpp](platform/esp32/main/board_imu.cpp), `perf`, which prints the drawing speed (frames per second, time per frame) once a second, and `swipe left/right/up/down`, which changes page as a swipe would.
+In the serial monitor (Ctrl+] quits) you can type commands: `shake`, `tap`, `facedown`, `pickup`, `task`, `print`, `reset`, `restore` (swap the game and the backup: a save the firmware couldn't read, kept instead of being overwritten), `time YYYY-MM-DD HH:MM`, `vol 0..100`, `mem`, `battery`, which prints the charge, the battery voltage and whether USB power is in, `batterylog` (or `batterylog clear`), which prints the battery log (below), `calibrate`, `upright` (hold the board the way that should count as straight, like Settings > Set upright) or `upright DEG` (turn what counts as straight DEG degrees clockwise, e.g. `upright 90`), `imu`, which streams accelerometer readings for tuning the gesture thresholds in [platform/esp32/main/board_imu.cpp](platform/esp32/main/board_imu.cpp) (and shows the angle the picture would turn to), `turn` (or `turn on` / `turn off`), which shows the angle the picture is turned to, or switches turning on or off until the next restart (Settings > Turn screen is the lasting switch), `perf`, which prints the drawing speed (frames per second, time per frame) once a second, and `swipe left/right/up/down`, which changes page as a swipe would.
+
+**Settings > Battery** shows the charge over the last 24 hours and how long the battery should last, worked out from how fast it has been draining. For the raw numbers, plug the board in and run `tools/esp32.sh batterylog`. The board samples the charge every 5 minutes and keeps the last 2 days in flash, so the log survives the battery running flat. The tool saves it to `battery_log.csv` in the current folder and prints the drain per hour with the screen on, dimmed and off, and how long a full charge would last. It works this out from the power chip's percentage and, as a check, from the battery voltage, which it also turns into a current in mA (`--capacity-mah` for a battery other than 2000 mAh). Add `--clear` to start a fresh log afterwards. `python3 tools/battery_log.py --summary FILE` summarises a saved file again.
 
 If face down or pick up misbehave, calibrate the motion sensor: lay the device flat, screen up, and tap **Settings > Calibrate motion** (or send `calibrate`). It is measured 2 s after the tap and kept in flash.
 

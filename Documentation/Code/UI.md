@@ -9,14 +9,27 @@ A **page** is one screen in the row you swipe through. An **overlay** is a full-
 that covers the pages until it's closed.
 
 ```
-                     column 0    1          2       3      4       5
-  row 0 (swipe ←→):  Weigh-in  Activity   Tasks   HOME   Alarm   Settings
-  row 1 (swipe ↑):   Plan                          Shop
+                     column 0    1          2       3       4       5       6
+  row -1 (pull ↓):                        Cat
+  row 0 (swipe ←→):  Weigh-in  Activity   HOME    Tasks   Focus   Alarm   Settings
+  row 1 (swipe ↑):   Plan                 Shop
 
-  Overlays: Progress (from Home's status line), New task (from Tasks), Wi-Fi (from Settings),
-            Alarm ringing (by itself), and the daily ceremonies: Morning card, Wrap-up and
-            Report card (when the screen wakes, see below)
+  Overlays: Progress (from Home's status line), New task (from Tasks and Session tasks), Wi-Fi and Battery
+            (from Settings), Focus setup and Session tasks (from Focus), Alarm ringing and Focus check-in
+            (by themselves), and the daily ceremonies: Morning card, Wrap-up and Report card (when the screen
+            wakes, see below)
 ```
+
+The **Focus** page (`pages/pomodoro.cpp`) is a pomodoro timer that doubles as a sign: during a focus round the
+whole page is red with BUSY, in a break green with BREAK, and the sign stays, big, on the dimmed screen. After a
+minute untouched the device goes back to Home, except during a focus session, when it goes to Focus instead
+(`go_resting()` in `ui.cpp`). The **Focus check-in** overlay opens by itself after each focus round (the Focus
+page's `on_event` calls `pomodoro_check_in()`) but only shows outside a focus round, so it never hides the sign.
+Mid-session it offers Next and Stop; after the last round, Continue (a tap for one more round, a hold for two)
+and Done. The session is also the cat's expedition: a gold loot line tops the page, bonuses fly into it, and the
+check-in ticks tasks off with `pomodoro_check_in_task()` so they earn the round's task bonus. When an expedition
+ends (`TripDone`), Home shows its report card in the cat's place until tapped (`dismiss_trip_report()`). A finished
+activity or focus session goes to Home by itself (`go_home()`; the automatic ones only if that page is `showing()`).
 
 The layout lives in [page_list.cpp](../../src/ui/page_list.cpp). Each page is one file in
 `src/ui/pages/`; each overlay is one file in `src/ui/overlays/`.
@@ -76,15 +89,16 @@ const Page tasks_page = {                       // 4. tie it together
    extern const Page my_page;               // pages/my_page.cpp
    ```
 4. In [page_list.cpp](../../src/ui/page_list.cpp), **give it a place**. For example, to put it
-   between Tasks and Home, shift the columns after it along by one:
+   between Focus and Alarm, shift the columns after it along by one:
    ```cpp
-       {&tasks_page,        2,      0},
-       {&my_page,           3,      0},
-       {&home_page,         4,      0},
-       {&alarm_page,        5,      0},
-       {&settings_page,     6,      0},
+       {&pomodoro_page,     4,      0},
+       {&my_page,           5,      0},
+       {&alarm_page,        6,      0},
+       {&settings_page,     7,      0},
    ```
-   Or put it in row 1 under another page to reach it by swiping up.
+   Or put it in row 1 under another page to reach it by swiping up, or in row -1 above it to reach it by
+   pulling down. Give such a page a visible sign on the page it hangs from (like Home's pull-tab for the Cat
+   page): nobody finds a hidden swipe by themselves.
 5. **Build** (`cmake --build build -j`). New files are found automatically, on the board too.
    Try it in the simulator.
 
@@ -198,7 +212,7 @@ To use a variable inside the lambda, list it in the brackets: `[i] { tap_row(i);
 1. Take the game's new events. For each one, `show_notification` (`notifications.cpp`) shows its
    pop-up and plays its sound, and every page's `on_event` gets a look.
 2. Refresh the pages: only the one on screen and its neighbours (you see those while swiping).
-   A page in row 1 is only refreshed while you're in its column.
+   A page in row 1 or row -1 is only refreshed while you're in its column.
 3. Refresh any open overlay, and keep the alarm sound going while the alarm rings.
    Show the quiet-hours moon at the top of the screen while `Game::quiet_hours()` is true. It sits on
    LVGL's system layer, so it stays above every page, overlay and pop-up.
@@ -305,7 +319,7 @@ a sprite at least 128 px wide is shown, `widgets.cpp` makes an RGB565A8 copy of 
 ### Page backgrounds
 
 A sprite named `view_*` is a full-screen scene (drawn 1:1; `png2c.py` scales the 224 × 224 art to the 466 px screen at build time). Give a page one with
-`.background = "view_2"` in its `Page`; the framework draws it behind the page's widgets
+`.background = "view_activity"` in its `Page`; the framework draws it behind the page's widgets
 (`background()` in `widgets.hpp`). `png2c.py` stores these as RGB565 so LVGL draws them straight from
 flash (an indexed image would be decoded into a 196 KB copy in RAM on every draw), and darkens them by
 `BACKGROUND_BRIGHTNESS` so the text stays readable. About 434 KB of flash each; pages can share one.

@@ -60,6 +60,8 @@ constexpr int kSickHealth = 40;
 constexpr int kSadAverage = 40;
 constexpr int kSadMinimum = 15;
 constexpr int kHappyAverage = 75;
+constexpr int kMoodPerPet = 5;        // each stroke today adds this to the mood stat ...
+constexpr int kMoodMaxAffection = 20; // ... up to this much
 
 // ---- Rewards: {xp, coins, boss damage}
 struct Reward {
@@ -131,6 +133,34 @@ constexpr int kBondPerLevel = 50;
 
 // ---- Focus expedition
 constexpr int kFocusMinutes = 25; // default; changeable in Settings
+// Each activity type has its own expedition (features/focus.cpp): checkpoints on the way, a treasure at the end of
+// the trip (kRewardFocus), then extra miles for as long as you keep going.
+constexpr int kCheckpointMinutesWalk = 15;   // a walk's checkpoints come every 15 minutes of exercise ...
+constexpr int kCheckpointMinutes = 10;       // ... the other types' every 10
+constexpr int kMaxCheckpoints = 6;           // names each theme has (a 60 min trip has at most 5 before the treasure)
+constexpr Reward kRewardCheckpoint{8, 3, 5}; // each checkpoint before the treasure; kept if you finish early
+constexpr int kExtraMileMinutes = 15;        // after the treasure, an extra mile every 15 minutes of exercise
+constexpr Reward kRewardExtraMile{10, 4, 5};
+constexpr int kPersonalBestMinMinutes = 10;     // beating a best only counts once that best is this long
+constexpr Reward kRewardPersonalBest{20, 8, 0}; // the longest session yet of that activity type
+constexpr int kSouvenirsPerTheme = 6;           // one comes home with each treasure, the next one not found yet
+constexpr Reward kRewardSouvenirRepeat{0, 10, 0}; // a treasure found once all of the theme's souvenirs are found
+
+// ---- Focus sessions (a pomodoro timer): the defaults, all changeable on the Focus page
+constexpr int kPomodoroFocusMin = 25;
+constexpr int kPomodoroBreakMin = 5;
+constexpr int kPomodoroLongBreakMin = 15;
+constexpr int kPomodoroLongBreakEvery = 4;     // rounds
+constexpr int kPomodoroRounds = 4;             // in a session
+constexpr int kPomodoroMaxTasks = 8;           // tasks picked for one session (they fit the Focus page's short list)
+constexpr int kPomodoroContinueRounds = 1;     // rounds a tap on Continue adds when a round ends ...
+constexpr int kPomodoroContinueHoldRounds = 2; // ... and a hold
+constexpr int kPomodoroSessionRoundsMax = 24;  // Continue can't make a session longer than this
+// The session's expedition: bonuses on top of the usual rewards, only with focus rounds this long or longer.
+constexpr int kPomodoroBonusMinMinutes = 15;
+constexpr Reward kRewardPomodoroRound{20, 8, 10}; // a focus round run to the end
+constexpr Reward kRewardPomodoroTask{10, 4, 5};   // a session task ticked off in a focus round (or its check-in)
+constexpr Reward kPomodoroSkipPenalty{15, 6, 0};  // skipping a focus round: lost on top of all bonuses so far
 
 // ---- Alarm
 constexpr int kSnoozeMinutes = 9;
@@ -151,18 +181,24 @@ constexpr int kActivityGoalMinSetting = 10, kActivityGoalMaxSetting = 120, kActi
 constexpr int kVitaminStepMin = 15;
 constexpr int kReminderStepMin = 15; // weigh-in and activity reminder times
 constexpr int kFocusMinSetting = 5, kFocusMaxSetting = 60, kFocusStep = 5;
+constexpr int kPomodoroFocusMinSetting = 5, kPomodoroFocusMaxSetting = 90, kPomodoroFocusStep = 5;
+constexpr int kPomodoroBreakMaxSetting = 30, kPomodoroBreakStep = 1;         // 0 = no short breaks
+constexpr int kPomodoroLongBreakMaxSetting = 60, kPomodoroLongBreakStep = 5; // 0 = no long breaks
+constexpr int kPomodoroLongBreakEveryMin = 2, kPomodoroLongBreakEveryMax = 8;
+constexpr int kPomodoroRoundsMaxSetting = 12; // 0 = until stopped
 constexpr int kBrightnessLevels = 4;
 constexpr int kVolumeStep = 10;
 
 // ---- Screen (AMOLED burn-in and power)
-constexpr int kScreenDimAfterSec = 20;  // untouched this long: dim, and show the always-on face
-constexpr int kScreenHomeAfterSec = 60; // untouched this long: go back to Home
-constexpr int kScreenOffAfterMin = 10;  // untouched this long at night: the panel goes fully off
-constexpr int kScreenDimLevelDay = 70;  // brightness (of 255) while dimmed by day ...
-constexpr int kScreenDimLevelNight = 4; // ... and in quiet hours (4 is about 2% on the panel; 1 is the lowest)
-constexpr int kPixelShiftPx = 3;        // the dimmed screen moves up to this far from centre ...
-constexpr int kPixelShiftEveryMin = 1;  // ... one step this often, so no pixel shows the same thing all day
-constexpr int kDefaultBrightness = 3;   // Settings > Brightness for a new game (of kBrightnessLevels)
+constexpr int kScreenDimAfterSec = 20;   // untouched this long: dim, and show the always-on face
+constexpr int kScreenHomeAfterSec = 60;  // untouched this long: go back to Home
+constexpr int kScreenOffAfterMin = 10;   // untouched this long at night: the panel goes fully off
+constexpr int kScreenDimLevelDay = 70;   // brightness (of 255) while dimmed by day ...
+constexpr int kScreenDimLevelNight = 4;  // ... and in quiet hours (4 is about 2% on the panel; 1 is the lowest)
+constexpr int kScreenDimFocusBoost = 13; // added to those during a focus session (5% of 255), so the sign reads
+constexpr int kPixelShiftPx = 3;         // the dimmed screen moves up to this far from centre ...
+constexpr int kPixelShiftEveryMin = 1;   // ... one step this often, so no pixel shows the same thing all day
+constexpr int kDefaultBrightness = 3;    // Settings > Brightness for a new game (of kBrightnessLevels)
 
 // ---- History kept on the device
 constexpr int kKeepDays = 60;

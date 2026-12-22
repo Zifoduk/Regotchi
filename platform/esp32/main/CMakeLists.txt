@@ -22,7 +22,9 @@ idf_component_register(
   SRCS
     main_esp32.cpp
     board_clock.cpp
+    board_display_turn.cpp
     board_audio.cpp
+    board_battery_log.cpp
     board_imu.cpp
     board_power.cpp
     board_wifi.cpp

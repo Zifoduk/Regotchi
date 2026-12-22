@@ -204,7 +204,7 @@ const Page tasks_page = {
     .name = "Tasks",
     .create = create,
     .refresh = refresh,
-    .background = "view_3",
+    .background = "view_tasks",
 };
 
 } // namespace ui

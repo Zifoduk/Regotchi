@@ -14,13 +14,14 @@ namespace hal {
 
 enum class Motion {
   Shake,    // IMU: device shaken -> play with the cat
-  FaceDown, // IMU: laid face down -> start a focus expedition
-  PickUp,   // IMU: lifted / turned face up -> wake, abort focus
+  FaceDown, // IMU: laid face down -> screen off
+  PickUp,   // IMU: lifted / turned face up -> wake
 };
 
 enum class Calibration {
   Ok,
-  NotStill, // the device moved during the measurement
+  NotStill,   // the device moved during the measurement
+  NotUpright, // Set upright: the device was lying too flat to tell which way is up
   NoSensor,
 };
 
@@ -42,6 +43,18 @@ struct Battery {
   bool present = false;    // false: no battery fitted, or no way to tell; nothing is shown
   int percent = 0;         // charge left, 0..100
   bool plugged_in = false; // on USB power (charging, or already full)
+  int millivolts = 0;      // the battery's voltage, 0 = not measured
+};
+
+// One entry in the battery log: the charge at a moment, and what the device was doing.
+struct BatterySample {
+  pet::Time time = 0;      // local seconds
+  int percent = 0;         // 0..100 (only meaningful if present)
+  bool present = false;    // a battery was fitted
+  bool plugged_in = false; // on USB power
+  bool start = false;      // the first sample after a start-up (the device was off, or the battery ran flat, before it)
+  int brightness = 0;      // screen brightness in percent, 0 = off
+  int millivolts = 0;      // the battery's voltage, about 6 mV steps; 0 = not measured (older samples)
 };
 
 // A Wi-Fi password is 8 to 63 characters; an open network has none.
@@ -58,6 +71,10 @@ class Platform {
 
   // Screen brightness 0..255. AMOLED: lower also saves power.
   virtual void set_brightness(uint8_t level) = 0;
+
+  // Whether the picture turns to stay upright whichever way the device is held (hal/screen_turn.hpp). Off, it
+  // goes back upright. A device without a motion sensor ignores it.
+  virtual void set_screen_turning(bool on) { (void)on; }
 
   // Queue a tone; frequency 0 is a rest. Tones play one after another.
   virtual void tone(int freq_hz, int ms, int volume) = 0;
@@ -82,9 +99,16 @@ class Platform {
   // the sensor is mounted. The result is kept across restarts.
   virtual Calibration calibrate_motion() { return Calibration::NoSensor; }
 
+  // Set upright: call while the device is held the way that should count as straight, for the last second. From
+  // then on the picture turns to keep that position upright (hal/screen_turn.hpp). Kept across restarts.
+  virtual Calibration calibrate_upright() { return Calibration::NoSensor; }
+
   // The battery's charge. Cheap enough to call every second: the device re-reads its power chip only every
   // few seconds.
   virtual Battery battery() { return {}; }
+  // The battery log, oldest first: a sample every few minutes for the last day or two (empty if the device keeps
+  // none). Not cheap on the device (it reads flash): call it now and then, not on every refresh.
+  virtual std::vector<BatterySample> battery_history() { return {}; }
 
   // Wi-Fi. While connected, the device sets its clock from the internet. The device keeps
   // the remembered networks itself (in flash) and reconnects to them after a restart.

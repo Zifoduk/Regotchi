@@ -68,9 +68,24 @@ enum class EventType {
   AlarmStopped,
 
   // ---- Focus expedition
-  FocusStarted, // value = minutes
-  FocusDone,    // value = coins earned
-  FocusFailed,
+  FocusStarted, // value = minutes, text = the theme's journey ("Nature walk")
+  FocusDone,    // value = coins earned, text = the theme's treasure ("Champion's belt")
+  FocusFailed,  // value = coins kept from the checkpoints, text = "kept 6 coins" or "no loot"
+  Checkpoint,    // value = coins found, text = what happened ("Duck pond reached", "Iron golem beaten")
+  ExtraMile,     // value = coins, text = the theme's name for it and its number ("Encore 2")
+  PersonalBest,  // value = minutes beaten, text = the activity type ("Walk")
+  SouvenirFound, // value = souvenir (-1 = all found: coins instead), text = its name or "+10 coins"
+
+  // ---- Focus sessions (pomodoro)
+  PomodoroFocusStarted, // value = the round starting
+  PomodoroFocusDone,    // value = the round just finished
+  PomodoroBreakStarted, // value = minutes
+  PomodoroSessionDone,  // value = focus rounds finished
+  PomodoroRoundBonus,   // value = coins, text = "+20 XP  +8 coins" (a round's expedition bonus)
+  PomodoroTaskBonus,    // value = coins, text = "+10 XP  +4 coins" (a task's expedition bonus)
+  PomodoroStopped,      // value = coins kept, text = "loot kept  +20 XP  +8 coins" or "no loot"
+  PomodoroSkipped,      // value = focus rounds skipped so far, text = "-15 XP  -6 coins" (bonuses lost and penalty)
+  TripDone,             // value = (int)TripKind: an expedition is over and its report waits on Home
 
   NewDay, // value = the new game day
 };

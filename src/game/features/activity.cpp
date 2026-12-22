@@ -31,6 +31,7 @@ void Game::activity_start(int type, Time now) {
   state.activity.start = now;
   state.last_activity_type = type;
   emit(EventType::ActivityStarted, type, kActivityTypes[type]);
+  focus_start(now); // the cat sets off on an expedition while you exercise
 }
 
 void Game::activity_pause(Time now) {
@@ -51,6 +52,8 @@ void Game::activity_resume(Time now) {
 int Game::activity_finish(Time now) {
   if (!state.activity.active) return 0;
   const ActivitySession session = state.activity; // a copy: we clear the real one next
+  tick_focus(now);                                // the trip may have just finished
+  focus_abort(now);                               // still out: cut short
   int minutes = activity_elapsed(now) / 60;
   state.activity = ActivitySession{};
   if (minutes < balance::kActivityMinMinutes) {
@@ -69,13 +72,16 @@ int Game::activity_finish(Time now) {
   int xp = std::min(minutes * balance::kActivityXpPerMinute, xp_left_today);
   log.activity_xp += xp;
   give_reward(d, {xp, minutes / balance::kActivityMinutesPerCoin, minutes * balance::kActivityDamagePerMinute});
+  int& best = state.best_minutes[std::clamp(session.type, 0, kActivityTypeSlots - 1)];
+  best = std::max(best, minutes); // the longest session of this type (features/focus.cpp celebrates beating it)
   emit(EventType::ActivityLogged, minutes, kActivityTypes[session.type]);
   check_goals(now);
   return minutes;
 }
 
-void Game::activity_discard(Time) {
+void Game::activity_discard(Time now) {
   if (!state.activity.active) return;
+  focus_discard(now);
   state.activity = ActivitySession{};
   emit(EventType::ActivityDiscarded);
 }

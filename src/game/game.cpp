@@ -42,6 +42,7 @@ void Game::tick(Time now) {
   tick_activity(now);          // features/activity.cpp
   tick_activity_reminder(now); // features/activity.cpp
   tick_focus(now);             // features/focus.cpp
+  tick_pomodoro(now);          // features/pomodoro.cpp
   update_body_stage(now);      // features/weight.cpp
 }
 
@@ -88,6 +89,11 @@ void Game::set_volume(SoundGroup group, int percent) {
 
 void Game::set_brightness(int level) {
   state.settings.brightness = std::clamp(level, 1, balance::kBrightnessLevels);
+  needs_save = true;
+}
+
+void Game::set_turn_screen(bool on) {
+  state.settings.turn_screen = on;
   needs_save = true;
 }
 

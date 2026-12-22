@@ -12,7 +12,8 @@ namespace ui {
 // The round screen is 466 x 466 pixels. Anything outside the circle is invisible
 // on the real device, so keep widgets well inside it.
 constexpr int kScreen = 466;
-constexpr int kSpriteScale = 2; // icons drawn 2x; the cat at scale 2 is its ready-made 192 px picture
+constexpr int kBatteryLowPercent = 15; // at or below this (and not plugged in) the battery's charge shows red
+constexpr int kSpriteScale = 2;        // icons drawn 2x; the cat at scale 2 is its ready-made 192 px picture
 // The coloured ring round the edge of a page (page_ring, and Home's four arcs). The page dots sit on its middle line.
 constexpr int kPageRingSize = kScreen - 16; // across, outer edge to outer edge
 constexpr int kPageRingWidth = 12;
@@ -34,6 +35,9 @@ inline const lv_color_t gold = lv_color_hex(0xFFD966);
 inline const lv_color_t alert = lv_color_hex(0xE8505B); // warnings, destructive buttons
 inline const lv_color_t panel = lv_color_hex(0x1C1A20); // button and row backgrounds
 inline const lv_color_t ink = lv_color_hex(0x141018);   // dark text on light fills
+// The Focus page's sign, read from across the room: busy while a focus round runs, available in a break.
+inline const lv_color_t busy = lv_color_hex(0xB3202C);
+inline const lv_color_t available = lv_color_hex(0x1F8A3E);
 // Disc behind sprites: lifts their black outlines off the black screen.
 inline const lv_color_t backdrop = lv_color_hex(0x2A2330);
 } // namespace colors
@@ -70,6 +74,16 @@ void set_switch(lv_obj_t* sw, bool on);
 // An invisible full-screen box. Put widgets in it to show or hide them all together.
 lv_obj_t* container(lv_obj_t* parent);
 
+// Rows for a list of settings (Settings, Focus setup). Put them in a scrolling flex column.
+struct SettingRow {
+  lv_obj_t* row;
+  lv_obj_t* value; // the value text, e.g. "8 glasses"
+};
+// A grey row with `name` on the left. Put a control on its right yourself.
+lv_obj_t* plain_row(lv_obj_t* list, const char* name);
+// A row with  [-] value [+]  on the right. Pressing - calls change(-step); + calls change(+step).
+SettingRow stepper_row(lv_obj_t* list, const char* name, int step, std::function<void(int)> change);
+
 void show(lv_obj_t* widget, bool visible);               // show or hide
 void set_text(lv_obj_t* label, const char* format, ...); // printf-style: set_text(l, "%d glasses", n)
 void set_text_color(lv_obj_t* label, lv_color_t color);
@@ -104,6 +118,20 @@ void on_stroke(lv_obj_t* widget, int distance, Action action);
 void on_toggle(lv_obj_t* sw, std::function<void(bool on)> action);
 // Any other LVGL event, e.g. LV_EVENT_PRESSED or LV_EVENT_RELEASED.
 void on_lv_event(lv_obj_t* widget, lv_event_code_t event, Action action);
+
+// ============================================================ Scroll hints
+// For a list that scrolls up and down: a "v 2 more" chip on the right of its bottom edge while rows are hidden
+// below, and a small "^" on the right of its top edge while it is scrolled down. Tap either to scroll. Make them after
+// the list (so they sit on top of it), then call refresh_scroll_hints() whenever the list changes or moves (after it is
+// placed).
+struct ScrollHints {
+  lv_obj_t* list = nullptr;
+  lv_obj_t* more = nullptr;
+  lv_obj_t* up = nullptr;
+  int row_pitch = 0; // a row's height plus the gap to the next one, to count the rows hidden below
+};
+ScrollHints scroll_hints(lv_obj_t* list, lv_color_t color, int row_pitch);
+void refresh_scroll_hints(const ScrollHints& hints);
 
 // ============================================================ Text
 std::string format(const char* format, ...);              // printf into a std::string
