@@ -9,7 +9,7 @@ release since the one it had (the What's new screen), and GitHub's release page 
 
 `tools/changelog.py` reads this file and builds it into the firmware.
 
-## v1.0.2
+## v1.1.0
 
 - Say a new task out loud, or type it on the new keyboard
 - After an update, this screen shows what changed

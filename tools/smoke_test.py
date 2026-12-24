@@ -267,11 +267,11 @@ def check_whats_new(out_dir):
     shutil.rmtree(folder, ignore_errors=True)
     pet = folder / "card" / "PET"
     pet.mkdir(parents=True)
-    (pet / "UPDATES.TXT").write_text("installed v1.0.2 over v1.0.0\n")
+    (pet / "UPDATES.TXT").write_text("installed v1.1.0 over v1.0.0\n")
     seen = pet / "SEEN.TXT"
     problems = []
 
-    def go(script, firmware="v1.0.2"):
+    def go(script, firmware="v1.1.0"):
         args = [str(SIM), "--headless", "--save", str(folder / "save.txt"), "--start", "2026-12-20 13:30",
                 "--card", str(folder / "card"), "--firmware", firmware, "--script", script.format(dir=folder)]
         result = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT_S)
@@ -295,7 +295,7 @@ def check_whats_new(out_dir):
     if seen.exists():
         problems.append("What's new counts as seen without being dismissed")
     go("wait 500; tap 233 384; wait 500; shot {dir}/dismissed.bmp")
-    if not seen.exists() or seen.read_text() != "v1.0.2\n" or same("start", "dismissed"):
+    if not seen.exists() or seen.read_text() != "v1.1.0\n" or same("start", "dismissed"):
         problems.append("Got it did not dismiss What's new")
     go("wait 500; shot {dir}/restarted.bmp")
     if same("start", "restarted"):

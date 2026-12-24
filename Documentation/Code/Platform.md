@@ -72,7 +72,7 @@ builds, so a firmware carries the changes of every release up to its own.
 [release_notes.hpp](../../src/hal/release_notes.hpp) picks those since the version the device had: the one in
 `PET/SEEN.TXT` on the card (the last whose changes were dismissed) or, the first time, the one `PET/UPDATES.TXT` says
 the update replaced. Only release versions (`v1.0.2`) count, not builds in between. To see it in the simulator, run it
-with `--firmware v1.0.2` and `v1.0.0` in `sim_card/PET/SEEN.TXT`.
+with `--firmware v1.1.0` and `v1.0.0` in `sim_card/PET/SEEN.TXT`.
 
 [audio_mixer.hpp](../../src/hal/audio_mixer.hpp) turns queued beeps and sound clips into audio
 samples. Both platforms use it.
