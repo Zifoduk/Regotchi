@@ -12,6 +12,7 @@ Another run checks that a save the simulator can't read is kept as the backup an
 that a version 1 save starts a new founder's game with its settings, kept as the backup.
 The last puts a signed update package on the card (tools/make_update.py), first with its signature broken, then
 with a damaged firmware, then whole, and taps Update.
+Another run goes through a new game's tutorial, a page's hint and the Guide.
 Another run pretends to be a release just installed, and checks that What's new shows until it is dismissed.
 The screenshots stay in the output folder (one subfolder per run) so you can look at them afterwards.
 """
@@ -30,9 +31,11 @@ TIMEOUT_S = 120
 # "tour DIR" visits every page and overlay; the rest tries a few real actions on top.
 # WAKE lets the screen dim, then touches it: the first wake in a part of the day presents its ceremony.
 WAKE = "wait 21000; tap 233 60; wait 800"
+SKIP = "screen Home; tap 233 437; wait 500"  # a new game's tutorial opens over Home: skip it
 RUNS = [
     ("new_game", None, "2026-12-14 10:30",
-     "wait 500; tour {dir}; key n; key n; screen Tasks; shot {dir}/tasks_with_two.bmp;"
+     f"wait 500; tour {{dir}}; {SKIP};"
+     " key n; key n; screen Tasks; shot {dir}/tasks_with_two.bmp;"
      " screen Home; key a; wait 1200; shot {dir}/alarm_ringing.bmp; key g; wait 1100;"
      f" {WAKE}; shot {{dir}}/morning_card_on_wake.bmp;"
      # 21:00 on Home with the screen on: the wrap-up comes up by itself. Past midnight it is yesterday's recap,
@@ -44,7 +47,8 @@ RUNS = [
      f" advance 480; {WAKE}; shot {{dir}}/report_card_on_wake.bmp; print"),
     # New task: said, a voice server that fails, then typed ("we" and OK), with Retry going back to the words.
     ("new_task", None, "2026-12-14 10:30",
-     "wait 500; screen New task; shot {dir}/new_task_listen.bmp; say Call mum tomorrow at five.; hold 233 223 600;"
+     f"wait 500; {SKIP};"
+     " screen New task; shot {dir}/new_task_listen.bmp; say Call mum tomorrow at five.; hold 233 223 600;"
      " wait 200; shot {dir}/new_task_working.bmp; wait 1500; shot {dir}/new_task_heard.bmp;"
      # The clock face opens on 17:00. Tap 18 (inner ring), drag to 23 minutes, OK; then it opens on 18:23, and Cancel.
      " tap 313 257; wait 300; shot {dir}/new_task_hour.bmp; tap 233 303; wait 300; shot {dir}/new_task_minute.bmp;"
@@ -313,6 +317,50 @@ def check_whats_new(out_dir):
     return problems
 
 
+def check_tutorial(out_dir):
+    """A new game's tutorial comes back on each wake until it is finished, then not again, and each page's hint shows
+    once. A topic of the Guide opens its page."""
+    name = "tutorial"
+    folder = out_dir / name
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    problems = []
+
+    def go(script):
+        output = sim(folder, script.format(dir=folder))
+        problems.extend(line.strip() for line in output.splitlines()
+                        if "[Warn]" in line or "[Error]" in line or "(exited with" in line)
+
+    def same(one, other):
+        return (folder / f"{one}.bmp").read_bytes() == (folder / f"{other}.bmp").read_bytes()
+
+    def guide_line():
+        return next(line for line in (folder / "save.txt").read_text().splitlines() if line.startswith("guide "))
+
+    # Left alone it closes as the device goes Home, and the next wake brings it back.
+    go(f"wait 1500; shot {{dir}}/start.bmp; wait 62000; {WAKE}; shot {{dir}}/wake.bmp")
+    if is_blank(folder / "start.bmp") or not same("start", "wake") or guide_line() != "guide 0 0":
+        problems.append("the tutorial did not show at start-up and again on the next wake")
+    # Its six cards: Next is in the middle on the first, then right of Back.
+    go("wait 1500; tap 233 394; wait 300; shot {dir}/step_2.bmp;"
+       + "".join(f" tap 289 394; wait 300; shot {{dir}}/step_{step}.bmp;" for step in range(3, 7))
+       + " tap 289 394; wait 500; shot {dir}/finished.bmp")
+    if not guide_line().startswith("guide 1 ") or same("step_6", "finished"):
+        problems.append("the tutorial's last card did not finish it")
+    go("wait 1500; shot {dir}/restarted.bmp; wait 9000; screen Tasks; wait 2500; shot {dir}/tasks_hint.bmp;"
+       " wait 7000; tap 233 20; screen Guide; shot {dir}/guide.bmp; tap 233 291; wait 300; shot {dir}/topic.bmp;"
+       " tap 289 398; wait 2500; shot {dir}/show_me.bmp")
+    if same("start", "restarted"):
+        problems.append("the tutorial showed again after it was finished")
+    if not int(guide_line().split()[2]) & (1 << 5):  # pet::Hint::Tasks
+        problems.append("the Tasks page's hint did not show")
+    if not int(guide_line().split()[2]) & (1 << 4):  # pet::Hint::Activity: the topic tapped was Activity
+        problems.append("the Guide's Show me did not open the Activity page")
+
+    print(f"{name}: {'ok' if not problems else 'failed'}, screenshots in {folder}")
+    return problems
+
+
 def check_room(out_dir):
     """The 9-day save with a wallpaper up and a new item placed (saved by key): Home must show them, and the Shop's
     Walls tab must list the wallpapers. A picture that can't be found makes LVGL log a warning, which fails."""
@@ -359,6 +407,12 @@ if __name__ == "__main__":
     if problems:
         failed = True
         print((out_dir / "backup" / "output.txt").read_text())
+    problems = check_tutorial(out_dir)
+    for problem in problems:
+        print(f"  FAIL tutorial: {problem}")
+    if problems:
+        failed = True
+        print((out_dir / "tutorial" / "output.txt").read_text())
     problems = check_whats_new(out_dir)
     for problem in problems:
         print(f"  FAIL whats_new: {problem}")

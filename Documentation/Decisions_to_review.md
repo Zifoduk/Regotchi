@@ -1315,3 +1315,15 @@ change log.
 - **When. Choices:** (a) once; (b) on every wake until dismissed. **Picked: (b),** since nobody may be watching as the
   device restarts. It goes before the daily cards, which wait for the next wake.
 - **An update rolled back** shows nothing, and the next one that works tells of both.
+
+### D75. A tutorial, a guide and hints
+
+You asked for a tutorial and hints for what can be done, maybe as a guide page with a simple section for each thing.
+
+- **Where the guide is. Choices:** (a) a page of its own in the swipe row; (b) a screen opened from the top of Settings.
+- **Picked: (b).** It is read now and then, and every page in the row makes the others further to swipe.
+- **The tutorial. Choices:** (a) cards to read; (b) steps you do on the real pages. **Picked: (a).** It is quick to read
+  or skip, and logs no glass you didn't drink. Each Guide topic's **Show me** goes to the real page.
+- **Hints. Choices:** (a) one per page, once; (b) a tip every day. **Picked: (a),** as (b) soon repeats itself.
+- **A game you already have** shows neither by itself. **Play the tutorial again** in the Guide brings both back.
+- **Resetting the game** shows them again, since a new cat may mean a new owner.

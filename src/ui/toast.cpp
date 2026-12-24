@@ -16,6 +16,7 @@ namespace ui {
 
 static const uint32_t kShowMs = 2600;
 static const uint32_t kShowWithUndoMs = 4000;
+static const uint32_t kShowHintMs = 6000; // two lines to read
 
 struct Message {
   std::string text;
@@ -35,12 +36,14 @@ static int s_last_id = 0;
 static int s_action_id = 0; // the action's own message, since the last toast_rewards() (0 = none)
 static int s_events = 0;    // above 0 while the game's events are shown: their messages aren't an action's
 
+static bool s_held = false; // messages wait: the tutorial is up
+
 static bool on_screen() {
   return !lv_obj_has_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void show_next() {
-  if (s_waiting.empty()) {
+  if (s_held || s_waiting.empty()) {
     show(s_toast, false);
     s_undo = nullptr;
     return;
@@ -82,6 +85,22 @@ void toast_undo(const std::string& text, std::function<void()> undo) {
 }
 void toast_action(const std::string& text) {
   add({text, nullptr}, true);
+}
+
+void toast_hold(bool held) {
+  if (held == s_held) return;
+  s_held = held;
+  if (held && on_screen()) s_waiting.push_front({s_shown, std::move(s_undo), s_shown_id}); // it shows again afterwards
+  show_next();
+}
+
+// Not an action's own message, so what the next action earns is never added to it.
+bool toast_hint(const std::string& text) {
+  if (on_screen() || s_held) return false;
+  s_waiting.push_back({text, nullptr, ++s_last_id});
+  show_next();
+  s_hide_at = lv_tick_get() + kShowHintMs;
+  return true;
 }
 
 void toast_events_begin() {

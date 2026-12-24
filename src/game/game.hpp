@@ -265,6 +265,12 @@ class Game {
   void set_sound(bool on);
   void set_brightness(int level);
   void set_turn_screen(bool on);
+
+  // ---- Learning the device (features/guide.cpp)
+  void finish_tutorial();             // read to its end, or skipped
+  bool hint_waiting(Hint hint) const; // not seen yet (none are until the tutorial is done)
+  void see_hint(Hint hint);
+  void restart_tutorial(); // show the tutorial and every hint again
   void set_volume(SoundGroup group, int percent);
 
   // ---- Saving (save.cpp)

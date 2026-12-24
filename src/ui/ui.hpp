@@ -50,6 +50,12 @@ void toast_init();
 // action earned ("+5 XP +3 coins", "" = nothing) is added to its message.
 void toast_events_begin();
 void toast_rewards(const std::string& rewards);
+// While held, messages wait instead of showing (over the tutorial, whose headings they would cover).
+void toast_hold(bool held);
+// Show a page's hint, for longer than other messages. False (and nothing shown) while another message is up.
+bool toast_hint(const std::string& text);
+// hints.cpp: once a second, show the hint of the page on screen if it hasn't been seen yet
+void tick_hints();
 // celebration.cpp: the animation and sound for a big moment (see notifications.cpp for which event gets which)
 enum class Celebration { None, Quest, LevelUp, PerfectDay, KnockOut, Milestone, Gift };
 void celebration_init();

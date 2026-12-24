@@ -58,7 +58,7 @@ src/
       water.cpp  vitamins.cpp  activity.cpp  weight.cpp  weight_plan.cpp  tasks.cpp
       task_parse.*  cat.cpp  focus.cpp  pomodoro.cpp  alarm.cpp  economy.cpp  boss.cpp  catalog.cpp  unlocks.cpp
       pantry.cpp  shop_extras.cpp  away.cpp  goals.cpp  challenge.cpp  trophies.cpp  traits.cpp  welcome_back.cpp  seasons.cpp
-      reminders.cpp
+      reminders.cpp  guide.cpp
   ui/
     page.hpp              everything a page needs (include just this)
     page_list.cpp         where each page sits in the swipe row
@@ -66,6 +66,7 @@ src/
     ui.cpp / ui.hpp       the machinery: builds pages, moves between them, refreshes them
     notifications.cpp     the pop-up text and sound for each game event
     toast.cpp             the pop-up messages
+    hints.cpp             a tip for each page, shown once
     celebration.cpp       the animation and tune for each big moment (level-up, Perfect Day, boss K.O....)
     sound.cpp             sound effects
     assets.cpp            finds each sprite and sound: built in, or from the asset pack on the memory card
@@ -165,5 +166,5 @@ To see a screen without clicking through, run the simulator headless and take a 
 
 ```bash
 ./build/tamagotchi_sim --headless --fresh --save /tmp/test.txt --start "2026-12-14 10:30" \
-  --script "wait 500; drag 100 233 400 233 300; wait 800; shot tasks.bmp"
+  --script "wait 500; tap 233 437; drag 100 233 400 233 300; wait 800; shot tasks.bmp"
 ```

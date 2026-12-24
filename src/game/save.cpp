@@ -208,6 +208,7 @@ std::string Game::serialize() const {
     << " " << s.last_activity_type << "\n";
   o << "settings " << s.settings.sound << " " << s.settings.brightness << " " << s.settings.focus_minutes << " "
     << s.settings.turn_screen << "\n";
+  o << "guide " << s.guide.tutorial_done << " " << s.guide.hints_seen << "\n";
   const int* vol = s.settings.volume;
   o << "volume " << vol[kSoundAlarm] << " " << vol[kSoundTouch] << " " << vol[kSoundMisc] << " " << vol[kSoundReminder]
     << "\n";
@@ -272,7 +273,8 @@ int Game::save_version() {
 // so a broken save never leaves the game half-loaded.
 bool Game::deserialize(const std::string& text) {
   State s;
-  int version = 0; // 0 until the "version" line is read
+  s.guide = {true, ~0u}; // older saves have no guide line: whoever plays them knows the device already
+  int version = 0;       // 0 until the "version" line is read
   // The "room" line, for a save from before the catalogue was saved by key (its first 32 entries, by number).
   uint32_t room_bits = 0;
   int room_spots[kRoomSpots] = {-1, -1, -1, -1};
@@ -391,6 +393,8 @@ bool Game::deserialize(const std::string& text) {
       } else if (key == "settings") {
         in >> s.settings.sound >> s.settings.brightness >> s.settings.focus_minutes;
         if (!in.fail() && !(in >> s.settings.turn_screen)) in.clear(); // older saves: turning stays on
+      } else if (key == "guide") {
+        in >> s.guide.tutorial_done >> s.guide.hints_seen;
       } else if (key == "volume") {
         in >> s.settings.volume[kSoundAlarm] >> s.settings.volume[kSoundTouch] >> s.settings.volume[kSoundMisc];
         if (!in.fail() && !(in >> s.settings.volume[kSoundReminder])) in.clear(); // older saves: no reminder volume

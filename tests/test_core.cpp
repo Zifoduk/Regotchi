@@ -4000,3 +4000,34 @@ TEST(volume_settings) {
   CHECK_EQ(h.state.settings.volume[kSoundMisc], 30);
   CHECK_EQ(h.state.settings.volume[kSoundAlarm], 0);
 }
+
+TEST(tutorial_and_hints_show_once) {
+  Game g = fresh();
+  CHECK(!g.state.guide.tutorial_done);
+  CHECK(!g.hint_waiting(Hint::Tasks)); // the tutorial comes first
+  g.finish_tutorial();
+  CHECK(g.hint_waiting(Hint::Tasks));
+  g.see_hint(Hint::Tasks);
+  CHECK(!g.hint_waiting(Hint::Tasks));
+  CHECK(g.hint_waiting(Hint::Shop));
+
+  // Both are remembered in the save.
+  std::string text = g.serialize();
+  Game h;
+  CHECK(h.deserialize(text));
+  CHECK(h.state.guide.tutorial_done);
+  CHECK(!h.hint_waiting(Hint::Tasks));
+  CHECK(h.hint_waiting(Hint::Shop));
+
+  // A save from before the tutorial: its player needs neither.
+  size_t line = text.find("guide ");
+  text.erase(line, text.find('\n', line) + 1 - line);
+  CHECK(h.deserialize(text));
+  CHECK(h.state.guide.tutorial_done);
+  CHECK(!h.hint_waiting(Hint::Shop));
+
+  h.restart_tutorial();
+  CHECK(!h.state.guide.tutorial_done);
+  h.finish_tutorial();
+  CHECK(h.hint_waiting(Hint::Tasks));
+}

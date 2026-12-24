@@ -315,6 +315,14 @@ struct Settings {
   bool turn_screen = true; // the picture turns to stay upright, whichever way the device is held
 };
 
+// ============================================================ Learning the device
+// A hint for each page, shown once. They are saved by number: only add new ones at the end.
+enum class Hint : uint8_t { Home, Cat, Shop, WeighIn, Activity, Tasks, Focus, Alarm, Settings };
+struct Guide {
+  bool tutorial_done = false; // finished or skipped
+  uint32_t hints_seen = 0;    // bits, by Hint
+};
+
 // ============================================================ Everything
 struct State {
   Time adopted_at = 0;
@@ -370,6 +378,7 @@ struct State {
   uint32_t souvenirs[kActivityTypeSlots] = {}; // bits: the souvenirs found from each type's expedition
   Settings settings;
   SeasonTrack season;
+  Guide guide;
 };
 
 } // namespace pet

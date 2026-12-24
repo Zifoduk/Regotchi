@@ -1,4 +1,5 @@
-// Settings: a scrolling list of rows. Daily goals, reminder times, the weight plan, away mode, and device options.
+// Settings: a scrolling list of rows. The Guide (how everything works), daily goals, reminder times, the weight plan,
+// away mode, and device options.
 //
 // Most rows are "stepper rows" (stepper_row() in widgets.hpp): a name on the left and  [-] value [+]  on the
 // right. To add one: make a static SettingRow, create it in create() with stepper_row(), and set its value text
@@ -142,6 +143,9 @@ static void create(lv_obj_t* tile) {
 
   lv_obj_t* title = label(s_list, &lv_font_montserrat_20, colors::pink, "Settings");
   lv_obj_set_style_pad_bottom(title, 10, 0);
+
+  lv_obj_t* guide = button(s_list, "Guide: how things work", colors::gold, 240, 44);
+  on_click(guide, [] { open_overlay(guide_overlay); });
 
   // ---- Daily goals
   heading("Daily goals");

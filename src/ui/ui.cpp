@@ -510,6 +510,7 @@ static const Overlay* ceremony_overlay(pet::Ceremony ceremony) {
 }
 
 static void present_ceremony() {
+  if (!s_game->state.guide.tutorial_done) return; // a new cat's tutorial goes first
   pet::Time t = now();
   pet::Ceremony ceremony = s_game->ceremony(t);
   if (ceremony == pet::Ceremony::None || overlay_open()) return; // don't cover what the user left open
@@ -527,6 +528,14 @@ static void present_recap_on_home() {
   if (screen_dimmed() || current_place().page != &home_page || !s_game->recap_time(t)) return;
   if (s_presented_day[(int)s_game->ceremony(t)] == pet::day_of(t)) return;
   present_ceremony();
+}
+
+// A new cat's tutorial, over Home, until it is finished or skipped. Left alone it closes as the device goes Home, and
+// is back on the next wake, at the step it was on.
+static void present_tutorial() {
+  if (s_game->state.guide.tutorial_done || screen_dimmed() || overlay_open() || !showing(home_page)) return;
+  if (!updates::new_releases().empty() || s_game->state.alarm.ringing) return;
+  open_overlay(tutorial_overlay);
 }
 
 void show_evening_recap() {
@@ -585,6 +594,10 @@ static std::string rewards_text(const pet::Payout& earned) {
 }
 
 void update() {
+  if (s_ready) {
+    present_tutorial();
+    toast_hold(is_open(state_of(tutorial_overlay))); // before the events below show their messages
+  }
   // Everything earned since the last update is one action's (a tap runs update() straight after it).
   pet::Payout earned;
   toast_events_begin();
@@ -597,6 +610,7 @@ void update() {
   toast_rewards(rewards_text(earned));
   if (!s_ready) return;
   present_recap_on_home();
+  tick_hints();
   // An update downloaded over Wi-Fi is offered as soon as it is on the card, as one found at start-up is.
   updates::tick();
   if (updates::take_downloaded() && updates::good_time()) open_overlay(update_overlay);

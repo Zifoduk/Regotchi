@@ -157,6 +157,7 @@ day leave its target. Run it after changing any number in `balance.hpp`.
 | `shop_extras.cpp` | Streak freezes for sale, quest rerolls, streak repair, mystery boxes | `buy_freeze`, `reroll_quest`, `repair_streak`, `buy_box` and their undos and prices |
 | `away.cpp` | Away mode: food, quests and streaks pause | `start_away`, `end_away`, `away`, `away_days_left` |
 | `unlocks.cpp` | The one unlock rule: a `Requirement` (level, bond, best streak, bosses, life stage, trophies, treasures, a personality trait) and the first thing it still misses (an upgrade's base is checked in `catalog.cpp`: `Gate::Base`) | `check` |
+| `guide.cpp` | Whether the tutorial is done, and which pages' hints have been seen | `finish_tutorial`, `hint_waiting`, `see_hint`, `restart_tutorial` |
 | `goals.cpp` | Daily goals, quests (easy, medium, hard), clear the list, Perfect Day, streaks, the streak chest and milestones, and what the daily ceremonies show | `daily_goals_met`, `quests`, `check_goals`, `close_day`, `ceremony`, `day_summary`, `week_report` |
 
 ### How the cat feels

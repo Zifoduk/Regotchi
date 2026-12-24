@@ -9,6 +9,13 @@ release since the one it had (the What's new screen), and GitHub's release page 
 
 `tools/changelog.py` reads this file and builds it into the firmware.
 
+## v1.3.0
+
+- A new cat starts with a short tutorial: six cards on the basics, which you can skip
+- The new Guide explains how everything works, one topic at a time. It is at the top of Settings
+- The first time you open a page, a tip points out something handy. To see the tips on a game you already have, tap
+  Play the tutorial again at the end of the Guide
+
 ## v1.2.0
 
 - Set a new task's time on a clock face, like on Android: tap or drag to the hour, then the minute

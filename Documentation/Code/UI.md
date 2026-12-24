@@ -20,7 +20,8 @@ under it (`hide_pages_under_overlays()` in `ui.cpp`): an overlay must therefore 
             (from Settings), Focus setup and Session tasks (from Focus), Alarm ringing and Focus check-in
             (by themselves), and the daily ceremonies: Morning card, Wrap-up and Report card (when the screen
             wakes, see below), Update (at start-up, when an update is on the memory card)
-            and What's new (after an update)
+            and What's new (after an update), Guide (from Settings) and Tutorial (over Home for a new cat,
+            or from the Guide)
 ```
 
 The **Update** overlay (`overlays/update.cpp`) opens at start-up when `updates::init()` found an update on the
@@ -32,6 +33,13 @@ step with a bar, and Later closes it until the next start-up. If a check fails i
 The **What's new** overlay (`overlays/whats_new.cpp`) lists what changed in every release since the version the device
 had (`updates::new_releases()`), from [CHANGELOG.md](../../CHANGELOG.md). It opens at start-up after an update, and again
 on each wake (before the daily ceremonies, not during a focus session) until **Got it** dismisses it.
+
+The **Tutorial** overlay (`overlays/tutorial.cpp`) shows a new cat's owner the basics on a few cards. `present_tutorial()`
+in `ui.cpp` opens it over Home, before the daily ceremonies, until it is finished or skipped; pop-ups wait while it is
+up (`toast_hold()`). The **Guide** overlay (`overlays/guide.cpp`) explains everything in short topics: when you change
+how something works, change its topic in `topics()` too. A **hint** ([hints.cpp](../../src/ui/hints.cpp)) is a tip shown
+once, the first time you stay on a page: one line per page in `kHints`, and a `pet::Hint` in `state.hpp` (new ones at
+the end, they are saved by number). What has been seen is in the save (`State::guide`).
 
 The **Focus** page (`pages/pomodoro.cpp`) is a pomodoro timer that doubles as a sign: during a focus round the
 whole page is red with BUSY, in a break green with BREAK, and the sign stays, big, on the dimmed screen. After a
@@ -359,7 +367,7 @@ The simulator can run a script and save screenshots. Coordinates are screen pixe
 
 ```bash
 ./build/tamagotchi_sim --headless --fresh --save /tmp/test.txt --start "2026-12-14 10:30" \
-  --script "wait 500; drag 100 233 400 233 300; wait 800; tap 233 349; wait 300; shot newtask.bmp"
+  --script "wait 500; tap 233 437; drag 100 233 400 233 300; wait 800; tap 233 349; wait 300; shot newtask.bmp"
 ```
 
-`drag 100 233 400 233 300` swipes right, which shows the page to the **left**. See the main README for all the commands.
+`drag 100 233 400 233 300` swipes right, which shows the page to the **left**. The first tap skips a new game's tutorial. See the main README for all the commands.
