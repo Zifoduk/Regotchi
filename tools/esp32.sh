@@ -20,6 +20,9 @@
 #                             build this commit as VERSION (e.g. v1.0.0), sign it here and publish it as a GitHub
 #                             release, where devices find it (tools/release.py). --dry-run stops before publishing
 #
+#   tools/esp32.sh release-build VERSION
+#                             only the build half of that: the firmware and the asset pack, not signed (GitHub Actions)
+#
 # Extra arguments go to idf.py, e.g. tools/esp32.sh flash -p /dev/ttyACM1
 # ESP-IDF is expected in ~/esp/esp-idf (or set IDF_PATH).
 set -euo pipefail
@@ -55,6 +58,12 @@ check_port() {
   done
 }
 
+# A build folder of its own, so the version given here doesn't stick to the everyday builds
+release_build() {
+  idf.py -B build_release -DPROJECT_VER="$1" build
+  python "$ROOT/tools/make_pack.py" --out "$ROOT/build/card/ASSETS.PAK"
+}
+
 cmd="${1:-build}"
 shift || true
 CALLER="$PWD"
@@ -85,10 +94,9 @@ case "$cmd" in
            python "$ROOT/tools/make_update.py" "$PROJ/build_look/tamagotchi.bin" --pack "$ROOT/build/card/ASSETS.PAK" \
              --out "$ROOT/build/look" ;;
   serve)   python "$ROOT/tools/serve_update.py" "$@" ;;
+  release-build) release_build "${1:?the version, e.g. v1.0.0}" ;;
   release) python "$ROOT/tools/release.py" check "$@"
-           # A build folder of its own, so the version given here doesn't stick to the everyday builds
-           idf.py -B build_release -DPROJECT_VER="$1" build
-           python "$ROOT/tools/make_pack.py" --out "$ROOT/build/card/ASSETS.PAK"
+           release_build "$1"
            python "$ROOT/tools/make_update.py" "$PROJ/build_release/tamagotchi.bin" \
              --pack "$ROOT/build/card/ASSETS.PAK" --out "$ROOT/build/release"
            python "$ROOT/tools/release.py" publish "$@" ;;

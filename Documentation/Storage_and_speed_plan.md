@@ -333,8 +333,9 @@ signature <128 hex digits>         the Ed25519 signature of every line above it
 ```
 
 The reader and the checks are [src/hal/update_package.hpp](../src/hal/update_package.hpp), with unit tests. An update
-is offered only if it is **signed with your key** (the private half is on your computer,
-`~/.config/tamagotchi/update_signing_key.txt`; the firmware holds the public half, [src/hal/update_keys.hpp](../src/hal/update_keys.hpp)),
+is offered only if it is **signed with one of your keys** (the master key, on your computer in
+`~/.config/tamagotchi/update_signing_key.txt`, or GitHub Actions' key, section 6.4; the firmware holds the public
+halves, [src/hal/update_keys.hpp](../src/hal/update_keys.hpp)),
 its serial is higher than that of the last update installed (`PET/SERIAL.TXT`), its version differs from the
 running one, it can read today's save, and it wasn't rolled back before (then its manifest is `MANIFEST.BAD`). The
 signature covers the SHA-256 of each file, so it vouches for the whole package, however it arrived. Signatures are
@@ -373,8 +374,19 @@ Writing a 7.5 MB firmware took 49–57 s on the board.
 | Wi-Fi, now | `update get URL` on the console fetches from any server once, the same way |
 | The server | Any web server that sends the three files: `http://` or `https://` (the board checks the certificate against ESP-IDF's common root certificates), and it follows redirects, as file hosts often send a download on. At home, `tools/esp32.sh serve` serves `build/card/UPDATE` from this computer ([tools/serve_update.py](../tools/serve_update.py)) |
 
-**From GitHub.** `tools/esp32.sh release v1.0.0 --notes "What is new"` builds the pushed commit with that version,
-signs it on this computer and publishes the three files as a GitHub release ([tools/release.py](../tools/release.py)).
+**From GitHub.** Push a tag: `git tag v1.0.2 && git push origin v1.0.2`. GitHub Actions
+([release.yml](../.github/workflows/release.yml)) runs CI on it and builds it, then waits: approve it on the
+repository's Actions page and it signs the update with its own key and publishes it. That key is a secret of the
+`release` environment, which only a `v*` tag can use. `gh workflow run release.yml --ref v1.0.2` on a tag that is
+there already is a rehearsal: everything but publishing.
+
+If GitHub's key may have leaked: delete the secret, make a new key
+(`python3 tools/make_update.py --new-key kReleaseKey --key FILE`), and release from this computer (below). Devices
+that install that release no longer trust the old key. Then store the new one with
+`gh secret set UPDATE_SIGNING_KEY --env release < FILE` and delete the file.
+
+**From this computer.** `tools/esp32.sh release v1.0.0 --notes "What is new"` builds the pushed commit with that version,
+signs it with the master key and publishes the three files as a GitHub release ([tools/release.py](../tools/release.py)).
 It stops first if there are uncommitted changes, CI hasn't passed on the commit, the version is released already or
 the repository isn't public; `--dry-run` only builds and signs. GitHub serves the newest release's files at one
 address, so a device is told once: `update server https://github.com/OWNER/REPO/releases/latest/download/`.

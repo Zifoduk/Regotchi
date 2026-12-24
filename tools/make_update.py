@@ -10,12 +10,13 @@ The package (read by src/hal/update_package.hpp; see Documentation/Storage_and_s
   UPDATE/ASSETS.PAK     the asset pack (optional: without one the card's pack stays as it is)
 
 The device installs only an update signed with a key it trusts (src/hal/update_keys.hpp), and only one with a
-higher serial (the time it was made) than the last it installed. The private key stays on this computer, outside the
+higher serial (the time it was made) than the last it installed. The master key stays on this computer, outside the
 repository: ~/.config/tamagotchi/update_signing_key.txt. Make it once with --new-key, and keep a copy somewhere safe:
-without it, the devices only take a new key by cable.
+without it, the devices only take a new key by cable. GitHub Actions signs with a key of its own (kReleaseKey).
 
 Usage:
   python3 tools/make_update.py --new-key     make your signing key and put its public half in update_keys.hpp
+  python3 tools/make_update.py --new-key kReleaseKey --key FILE     the same for GitHub Actions' key
   python3 tools/make_update.py platform/esp32/build/tamagotchi.bin --pack build/card/ASSETS.PAK --out build/card
   tools/esp32.sh package     (builds the firmware and the pack, then runs this)
 """
@@ -55,8 +56,8 @@ def public_bytes(key) -> bytes:
     return key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 
 
-def new_key(path: Path):
-    """Makes the signing key and writes its public half into src/hal/update_keys.hpp."""
+def new_key(path: Path, name: str):
+    """Makes a signing key and writes its public half into src/hal/update_keys.hpp, as name."""
     if path.exists():
         sys.exit(f"{path} is there already: a new key would stop the devices taking updates signed with the old one")
     import os
@@ -67,12 +68,12 @@ def new_key(path: Path):
     public = public_bytes(ed25519().Ed25519PrivateKey.from_private_bytes(seed))
     header = KEYS_HEADER.read_text()
     numbers = ", ".join(f"0x{b:02x}" for b in public)
-    header, found = re.subn(r"kUpdateKey\[32\] = \{[^}]*\}", f"kUpdateKey[32] = {{{numbers}}}", header)
+    header, found = re.subn(rf"{name}\[32\] = \{{[^}}]*\}}", f"{name}[32] = {{{numbers}}}", header)
     if found != 1:
-        sys.exit(f"kUpdateKey not found in {KEYS_HEADER}")
+        sys.exit(f"{name} not found in {KEYS_HEADER}")
     KEYS_HEADER.write_text(header)
     print(f"Made {path} (keep a copy somewhere safe) and put its public key in {KEYS_HEADER.relative_to(ROOT)}.")
-    print("Firmware built from now on takes only updates signed with it.")
+    print("Firmware built from now on takes updates signed with it.")
 
 
 def sign(lines, key) -> str:
@@ -118,10 +119,11 @@ def main():
     ap.add_argument("--version", help="the version to name (default: the one in the firmware)")
     ap.add_argument("--save", type=int, help="the newest save version the firmware reads (default: src/game/save.cpp)")
     ap.add_argument("--key", type=Path, default=DEFAULT_KEY, help=f"the private key to sign with (default {DEFAULT_KEY})")
-    ap.add_argument("--new-key", action="store_true", help="make the signing key (once), then stop")
+    ap.add_argument("--new-key", nargs="?", const="kUpdateKey", choices=("kUpdateKey", "kReleaseKey"),
+                    help="make a signing key (once), then stop")
     args = ap.parse_args()
     if args.new_key:
-        new_key(args.key)
+        new_key(args.key, args.new_key)
         return
     if not args.firmware or not args.out:
         ap.error("the firmware and --out are needed")

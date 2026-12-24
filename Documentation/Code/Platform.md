@@ -52,15 +52,15 @@ the old slot (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`) and remembers the failed 
 update, applies it on the storage task, and at the next start tidies up or puts the old asset pack back. A firmware
 flashed over USB always goes into `ota_0` and starts there.
 
-An update must be **signed** with your key (`tools/make_update.py` signs it; [update_keys.hpp](../../src/hal/update_keys.hpp)
+An update must be **signed** with one of your keys, the master key or GitHub Actions' (`tools/make_update.py` signs it; [update_keys.hpp](../../src/hal/update_keys.hpp)
 holds the public keys the firmware trusts; the desktop builds also trust the tests' key, `tests/update_test_key.txt`,
 through `PET_TRUST_TEST_KEY`, so the smoke test can sign its own) and newer than the last one installed.
 
 An update can also be **downloaded over Wi-Fi**: by itself once a day from the update server (`update server URL`
 on the board's console or in a simulator script, kept on the card as `PET/SERVER.TXT`; Settings > Updates has
 **Check now**), or once with `update get URL` (`update URL` in a simulator script), for example from a computer
-running `tools/esp32.sh serve`. The server can be GitHub: `tools/esp32.sh release VERSION`
-([release.py](../../tools/release.py)) publishes a signed update as a GitHub release, and
+running `tools/esp32.sh serve`. The server can be GitHub: pushing a version tag
+([release.yml](../../.github/workflows/release.yml)) or `tools/esp32.sh release VERSION` publishes a signed update as a GitHub release, and
 `https://github.com/OWNER/REPO/releases/latest/download/` always serves the newest. The board fetches `http://` and `https://` and follows redirects; the simulator
 fetches `http://` only (its script command `wifi NAME` joins the pretend Wi-Fi, which the daily check needs). [update_download.hpp](../../src/hal/update_download.hpp)
 fetches the manifest, then each file into `UPDATE/` on the card, 64 KB at a time through the storage task, going on
@@ -205,13 +205,16 @@ To check a screen in more detail, see headless screenshots ([UI.md](UI.md#seeing
 
 ## Continuous integration
 
-[.github/workflows/ci.yml](../../.github/workflows/ci.yml) runs on every push and pull request:
+[.github/workflows/ci.yml](../../.github/workflows/ci.yml) runs on every push and pull request, and before a release:
 
 | Job | Does |
 | :--- | :--- |
 | Simulator, tests and smoke test | builds with `-DWARNINGS_AS_ERRORS=ON` (any warning in `src/` fails), runs `ctest`, and keeps the smoke test screenshots as a download (`smoke-screenshots`) |
 | Tests with sanitizers | the same tests built with AddressSanitizer and UndefinedBehaviorSanitizer, which catch memory bugs that only crash sometimes. It doesn't block a push yet (`continue-on-error`) |
 | Board firmware | `tools/esp32.sh build` in Espressif's ESP-IDF v5.5.5 container |
+
+[release.yml](../../.github/workflows/release.yml) runs when a version tag is pushed (`v1.0.2`): CI, a build of the
+firmware and the asset pack, then, once you approve it, signing and publishing ([release.py](../../tools/release.py)).
 
 To check locally what the first job checks:
 

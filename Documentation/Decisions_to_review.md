@@ -1240,4 +1240,25 @@ You asked for GitHub to host the latest version, and for devices to update from 
   It has 4 KB now, in PSRAM, only while fetching. GitHub's certificates are in the bundle the firmware has.
 - **On the board** (2026-12-24): it runs `b781f02`, with the fix, installed over Wi-Fi from this computer. It then
   fetched a small file of another project's GitHub release, through both redirects over HTTPS, in 4 s (and refused it,
-  as it isn't a manifest). Not tested yet: a whole update from GitHub, which needs the public repository and a release.
+  as it isn't a manifest). Then the first release, `v1.0.0` (github.com/Zifoduk/Regotchi): downloaded from GitHub in 54 s,
+  installed in 31 s, and kept after its trial, with the game as it was. The board checks GitHub once a day now.
+
+### D71. Releases signed by GitHub Actions, with a key of its own
+
+You asked to move the signing to CI, so a release needs only a tag, from any computer. This replaces D70's "who
+builds and signs", (a), as the everyday way; releasing from this computer still works.
+
+- **The cost:** someone who gets into your GitHub account could now make an update your device accepts. The device
+  still asks before it installs one.
+- **Which key. Choices:** (a) put the master key on GitHub; (b) a second key for GitHub, trusted beside it.
+- **Picked: (b)** (`kReleaseKey`). If it leaks, a release signed here with the master key replaces it, over Wi-Fi.
+  With (a) the only way back would be the cable. GitHub holds the only copy: a lost one is replaced the same way.
+- **Who can use it. Choices:** (a) a repository secret, which any workflow on any branch could read; (b) a secret of
+  an environment, `release`, only for `v*` tags and only after you approve the run.
+- **Picked: (b).** The build runs in a job before it, without the key, since that is where other people's code runs.
+  Actions and the build container are pinned to exact versions.
+- **A last check:** release.py verifies the package against the keys in `update_keys.hpp` before publishing, so a
+  wrong secret can't make a release devices would refuse.
+- **The change-over:** devices on `v1.0.0` trust only the master key, so `v1.0.1`, which brings the new key, is
+  released from this computer. A device must install `v1.0.1` (or a later release signed here) before one signed by
+  GitHub.
