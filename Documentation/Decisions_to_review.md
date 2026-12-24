@@ -145,8 +145,7 @@ mirror, and `PET/SNAP/` keeps one a day.
   (`update server http://192.168.0.26:8765/`), which answers only while `tools/esp32.sh serve` runs; until then
   Settings > Updates says it couldn't reach it, which does no harm. `update server none` stops the checks. For updates
   from anywhere, publish them on GitHub (D70): put this repository on GitHub, public; install `gh` and run
-  `gh auth login`; get the board onto firmware with D70's fix (`tools/esp32.sh package` and `serve`, as before); run
-  `tools/esp32.sh release v1.0.0`; then send the board the `update server` command it prints.
+  `gh auth login`; run `tools/esp32.sh release v1.0.0`; then send the board the `update server` command it prints.
 
 ## Decisions
 
@@ -1239,4 +1238,6 @@ You asked for GitHub to host the latest version, and for devices to update from 
 - **A fix the board needs first:** GitHub sends each download on to a signed address of about 1000 characters (939
   measured). ESP-IDF's HTTP client has 512 bytes for a request, so firmware before this can't download from GitHub.
   It has 4 KB now, in PSRAM, only while fetching. GitHub's certificates are in the bundle the firmware has.
-- **Not tested yet:** a download from GitHub by the board. It needs the public repository and a first release.
+- **On the board** (2026-12-24): it runs `b781f02`, with the fix, installed over Wi-Fi from this computer. It then
+  fetched a small file of another project's GitHub release, through both redirects over HTTPS, in 4 s (and refused it,
+  as it isn't a manifest). Not tested yet: a whole update from GitHub, which needs the public repository and a release.
