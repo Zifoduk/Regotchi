@@ -144,8 +144,9 @@ mirror, and `PET/SNAP/` keeps one a day.
 - **The server:** the board checks its update server once a day. It is set to this computer for now
   (`update server http://192.168.0.26:8765/`), which answers only while `tools/esp32.sh serve` runs; until then
   Settings > Updates says it couldn't reach it, which does no harm. `update server none` stops the checks. For updates
-  from anywhere, put the three files of `build/card/UPDATE` on any web host (a GitHub release, say) and set its
-  address with `update server URL`. The signature keeps the files safe wherever they are.
+  from anywhere, publish them on GitHub (D70): put this repository on GitHub, public; install `gh` and run
+  `gh auth login`; get the board onto firmware with D70's fix (`tools/esp32.sh package` and `serve`, as before); run
+  `tools/esp32.sh release v1.0.0`; then send the board the `update server` command it prints.
 
 ## Decisions
 
@@ -1223,3 +1224,19 @@ You asked me to look into freeing PSRAM on phase 7 (D68: 395 KB left at a swipe'
   recording loads 5 minutes before the alarm and is freed after it, and after leaving Settings. The `assets` script
   command is new (what art is in memory).
 
+### D70. Updates from GitHub: releases, built and signed on this computer
+
+You asked for GitHub to host the latest version, and for devices to update from there.
+
+- **Where the files live. Choices:** (a) a GitHub release; (b) files committed to the repository; (c) GitHub Pages.
+- **Picked: (a).** `releases/latest/download/` always serves the newest release's files, so the device's existing
+  update server setting is enough: no new code to find the newest version. (b) and (c) would add 12 MB to the
+  repository with every version.
+- **Who builds and signs. Choices:** (a) this computer; (b) GitHub Actions, with the signing key as a secret.
+- **Picked: (a),** as in D56: the key stays off GitHub, so someone who got into the GitHub account still couldn't make
+  an update your device takes. CI must have passed on the commit, so a release is always tested code.
+- **Versions:** the release's name (`v1.0.0`) is built into the firmware, so Settings shows the same version as GitHub.
+- **A fix the board needs first:** GitHub sends each download on to a signed address of about 1000 characters (939
+  measured). ESP-IDF's HTTP client has 512 bytes for a request, so firmware before this can't download from GitHub.
+  It has 4 KB now, in PSRAM, only while fetching. GitHub's certificates are in the bundle the firmware has.
+- **Not tested yet:** a download from GitHub by the board. It needs the public repository and a first release.

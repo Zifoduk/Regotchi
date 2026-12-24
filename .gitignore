@@ -14,3 +14,4 @@ platform/esp32/sdkconfig.old
 battery_log.csv
 board_backups/
 build_look/
+build_release/

@@ -37,6 +37,9 @@ constexpr int kConnectTimeoutMs = 15000; // per network
 constexpr int kRetryMs = 60000;          // between rounds when nothing connected
 constexpr int kHttpTimeoutMs = 10000;    // a download gives up when the server says nothing for this long
 constexpr size_t kHttpPieceBytes = 8192; // read from the connection at a time (in PSRAM)
+// Room for a request's address (in PSRAM). GitHub sends a release's files on to signed addresses of about 1000
+// characters, and ESP-IDF's usual 512 bytes can't ask for those.
+constexpr int kHttpRequestBytes = 4096;
 constexpr uint32_t kNetworkStack = 8192; // the network task's stack (internal RAM, only while a download runs):
                                          // room for a TLS handshake
 constexpr int kMaxRedirects = 5;         // a file host often sends the download on to another address
@@ -304,6 +307,7 @@ bool wifi_http_get(const std::string& url, uint64_t from, const std::function<bo
   esp_http_client_config_t config = {};
   config.url = url.c_str();
   config.timeout_ms = kHttpTimeoutMs;
+  config.buffer_size_tx = kHttpRequestBytes;
   // https://: the server's certificate must chain to one of the common root certificates built in (ESP-IDF's
   // bundle). An http:// address that redirects to https:// gets the same check.
   config.crt_bundle_attach = esp_crt_bundle_attach;

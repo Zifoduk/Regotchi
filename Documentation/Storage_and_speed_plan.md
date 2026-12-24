@@ -373,6 +373,15 @@ Writing a 7.5 MB firmware took 49–57 s on the board.
 | Wi-Fi, now | `update get URL` on the console fetches from any server once, the same way |
 | The server | Any web server that sends the three files: `http://` or `https://` (the board checks the certificate against ESP-IDF's common root certificates), and it follows redirects, as file hosts often send a download on. At home, `tools/esp32.sh serve` serves `build/card/UPDATE` from this computer ([tools/serve_update.py](../tools/serve_update.py)) |
 
+**From GitHub.** `tools/esp32.sh release v1.0.0 --notes "What is new"` builds the pushed commit with that version,
+signs it on this computer and publishes the three files as a GitHub release ([tools/release.py](../tools/release.py)).
+It stops first if there are uncommitted changes, CI hasn't passed on the commit, the version is released already or
+the repository isn't public; `--dry-run` only builds and signs. GitHub serves the newest release's files at one
+address, so a device is told once: `update server https://github.com/OWNER/REPO/releases/latest/download/`.
+GitHub sends each download on to an address of about 1000 characters, which firmware from before
+`kHttpRequestBytes` ([board_wifi.cpp](../platform/esp32/main/board_wifi.cpp)) can't ask for: such a device needs one
+more update from this computer (`tools/esp32.sh serve`) or by cable first.
+
 Sending an update over the USB cable is not needed: `tools/esp32.sh flash` does that job.
 
 The save format rules (section 5 of the coding rules) matter even more with OTA: an update arrives without a

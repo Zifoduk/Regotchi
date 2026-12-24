@@ -16,6 +16,9 @@
 #                             go back to the firmware before it
 #   tools/esp32.sh serve      serve build/card/UPDATE over Wi-Fi (tools/serve_update.py); on the board's console,
 #                             `update get <the address it prints>` downloads it onto the card and offers it
+#   tools/esp32.sh release VERSION [--notes TEXT] [--dry-run]
+#                             build this commit as VERSION (e.g. v1.0.0), sign it here and publish it as a GitHub
+#                             release, where devices find it (tools/release.py). --dry-run stops before publishing
 #
 # Extra arguments go to idf.py, e.g. tools/esp32.sh flash -p /dev/ttyACM1
 # ESP-IDF is expected in ~/esp/esp-idf (or set IDF_PATH).
@@ -82,5 +85,12 @@ case "$cmd" in
            python "$ROOT/tools/make_update.py" "$PROJ/build_look/tamagotchi.bin" --pack "$ROOT/build/card/ASSETS.PAK" \
              --out "$ROOT/build/look" ;;
   serve)   python "$ROOT/tools/serve_update.py" "$@" ;;
-  *)       sed -n '2,18p' "$0"; exit 1 ;;
+  release) python "$ROOT/tools/release.py" check "$@"
+           # A build folder of its own, so the version given here doesn't stick to the everyday builds
+           idf.py -B build_release -DPROJECT_VER="$1" build
+           python "$ROOT/tools/make_pack.py" --out "$ROOT/build/card/ASSETS.PAK"
+           python "$ROOT/tools/make_update.py" "$PROJ/build_release/tamagotchi.bin" \
+             --pack "$ROOT/build/card/ASSETS.PAK" --out "$ROOT/build/release"
+           python "$ROOT/tools/release.py" publish "$@" ;;
+  *)       sed -n '2,/^set -euo/{/^#/p}' "$ROOT/tools/esp32.sh"; exit 1 ;;
 esac

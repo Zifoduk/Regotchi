@@ -59,7 +59,9 @@ through `PET_TRUST_TEST_KEY`, so the smoke test can sign its own) and newer than
 An update can also be **downloaded over Wi-Fi**: by itself once a day from the update server (`update server URL`
 on the board's console or in a simulator script, kept on the card as `PET/SERVER.TXT`; Settings > Updates has
 **Check now**), or once with `update get URL` (`update URL` in a simulator script), for example from a computer
-running `tools/esp32.sh serve`. The board fetches `http://` and `https://` and follows redirects; the simulator
+running `tools/esp32.sh serve`. The server can be GitHub: `tools/esp32.sh release VERSION`
+([release.py](../../tools/release.py)) publishes a signed update as a GitHub release, and
+`https://github.com/OWNER/REPO/releases/latest/download/` always serves the newest. The board fetches `http://` and `https://` and follows redirects; the simulator
 fetches `http://` only (its script command `wifi NAME` joins the pretend Wi-Fi, which the daily check needs). [update_download.hpp](../../src/hal/update_download.hpp)
 fetches the manifest, then each file into `UPDATE/` on the card, 64 KB at a time through the storage task, going on
 where it stopped after a break; it checks each file's SHA-256 and writes the manifest last. It runs as a network job,

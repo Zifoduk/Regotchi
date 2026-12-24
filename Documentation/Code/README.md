@@ -83,7 +83,8 @@ platform/esp32/           the ESP32 firmware (ESP-IDF)
 tests/test_core.cpp       unit tests for src/game
 assets/sprites/           the pixel art (PNG)
 tools/                    scripts: sprite and sound converters, hot reload, flashing, the asset pack and updates
-                          (make_update.py makes one, serve_update.py serves it over Wi-Fi);
+                          (make_update.py makes one, serve_update.py serves it over Wi-Fi,
+                          release.py publishes it on GitHub);
                           economy_sim/ plays four players through months of the game
 ```
 
