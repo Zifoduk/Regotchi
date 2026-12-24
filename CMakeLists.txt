@@ -55,6 +55,10 @@ if(BUILD_SIM)
     SOURCE_SUBDIR no-cmake)  # download only; we build the sources below with our own lv_conf.h
   FetchContent_MakeAvailable(lvgl)
   file(GLOB_RECURSE LVGL_SOURCES ${lvgl_SOURCE_DIR}/src/*.c)
+  # LVGL's line charts scale empty points (LV_CHART_POINT_NONE, the largest int32) before skipping them, which
+  # overflows. -fwrapv makes that well defined, so CI's sanitizers don't stop there. Only this file: the rest stays
+  # checked.
+  set_source_files_properties(${lvgl_SOURCE_DIR}/src/widgets/chart/lv_chart.c PROPERTIES COMPILE_OPTIONS -fwrapv)
   add_library(lvgl STATIC ${LVGL_SOURCES})
   target_include_directories(lvgl SYSTEM PUBLIC ${lvgl_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/config)
   target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
