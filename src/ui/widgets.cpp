@@ -238,9 +238,10 @@ static void check_waiting(lv_timer_t*) {
   for (const WaitingSprite& waiting : s_waiting) {
     int scale = (int)(intptr_t)lv_obj_get_user_data(waiting.img);
     assets::Sprite found = sprite_picture(waiting.name, scale);
-    if (found.picture) {
-      release_picture(lv_image_get_src(waiting.img));
+    if (found.picture) { // hold the new picture before letting the old one go, which may free what isn't held
+      const void* old = lv_image_get_src(waiting.img);
       lv_image_set_src(waiting.img, take_picture(found.picture, waiting.name));
+      release_picture(old);
     } else if (found.coming) {
       still.push_back(waiting);
     } else {
@@ -274,6 +275,7 @@ lv_obj_t* sprite(lv_obj_t* parent, const std::string& name, int scale) {
   lv_obj_t* img = lv_image_create(parent);
   lv_obj_set_user_data(img, (void*)(intptr_t)scale); // set_sprite() needs it
   lv_obj_add_event_cb(img, on_sprite_deleted, LV_EVENT_DELETE, nullptr);
+  if (name.empty()) return img; // nothing yet: set_sprite() gives it a picture
   assets::Sprite found = sprite_picture(name, scale);
   if (found.width > 0) lv_obj_set_size(img, found.width, found.height); // drawn 1:1, never scaled
   if (found.picture)
@@ -299,8 +301,14 @@ void set_sprite(lv_obj_t* img, const std::string& name) {
   const void* shown = lv_image_get_src(img);
   auto fast = s_fast.find(found.picture);
   if (shown == found.picture || (fast != s_fast.end() && shown == &fast->second.dsc)) return; // unchanged
+  lv_image_set_src(img, take_picture(found.picture, name)); // held before the old one goes (see check_waiting())
   release_picture(shown);
-  lv_image_set_src(img, take_picture(found.picture, name));
+}
+
+void clear_sprite(lv_obj_t* img) {
+  stop_waiting(img);
+  release_picture(lv_image_get_src(img));
+  lv_image_set_src(img, nullptr);
 }
 
 // ------------------------------------------------------------ What the cat wears

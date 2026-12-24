@@ -482,6 +482,27 @@ TEST(alarm_rings_snoozes_and_stops) {
   CHECK(!g.state.alarm.ringing);
 }
 
+TEST(alarm_near_covers_the_lead_the_ringing_and_the_snooze) {
+  Game g = fresh(at(0, 6)); // Friday
+  const Time lead = 5 * kMinute;
+  CHECK(!g.alarm_near(at(0, 6, 58), lead)); // no alarm set
+  g.set_alarm(true, 7 * 60);
+  CHECK(!g.alarm_near(at(0, 6, 54), lead));
+  CHECK(g.alarm_near(at(0, 6, 55), lead));
+  g.tick(at(0, 7, 0));
+  CHECK(g.alarm_near(at(0, 7, 0), lead)); // ringing
+  g.alarm_snooze(at(0, 7, 1));
+  CHECK(g.alarm_near(at(0, 7, 2), lead)); // snoozing
+  g.alarm_dismiss(at(0, 7, 3));
+  CHECK(!g.alarm_near(at(0, 7, 4), lead));  // rang today: not again
+  CHECK(!g.alarm_near(at(1, 6, 58), lead)); // Saturday: weekdays only
+  g.set_alarm(true, 0);                     // midnight
+  g.set_alarm_days(0x7F);
+  CHECK(g.alarm_near(at(1, 23, 57), lead)); // late on Saturday, for Sunday's 00:00
+  g.set_alarm(false, 0);
+  CHECK(!g.alarm_near(at(1, 23, 57), lead));
+}
+
 static const Event* last_event(const std::vector<Event>& events, EventType type) {
   const Event* found = nullptr;
   for (const Event& event : events)

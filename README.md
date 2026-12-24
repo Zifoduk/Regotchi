@@ -59,7 +59,7 @@ Headless mode is for automated checks and screenshots:
   --script "wait 1000; tap 64 250; drag 100 233 400 233 300; shot tasks.bmp; print"
 ```
 
-Script commands, separated by `;`: `wait MS`, `tap X Y`, `hold X Y MS`, `drag X1 Y1 X2 Y2 MS`, `key C`, `advance MINUTES`, `say TEXT` (what the next voice recording hears), `shot FILE`, `print`, `screen NAME` (go to a page or open an overlay by its name, e.g. `screen Weight plan`), `tour DIR` (a screenshot of every page and overlay, saved in `DIR`).
+Script commands, separated by `;`: `wait MS`, `tap X Y`, `hold X Y MS`, `drag X1 Y1 X2 Y2 MS`, `key C`, `advance MINUTES`, `say TEXT` (what the next voice recording hears), `shot FILE`, `print`, `assets` (what art is loaded from the card), `screen NAME` (go to a page or open an overlay by its name, e.g. `screen Weight plan`), `tour DIR` (a screenshot of every page and overlay, saved in `DIR`).
 
 ## Tests
 

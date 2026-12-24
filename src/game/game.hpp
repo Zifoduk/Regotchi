@@ -415,6 +415,8 @@ class Game {
   void alarm_snooze(Time now);
   void set_alarm(bool enabled, int minute);
   void set_alarm_days(uint8_t mask);
+  // The alarm is ringing, snoozing, or due to ring within `lead` seconds (so its recording can be loaded first).
+  bool alarm_near(Time now, Time lead) const;
 
   // ---- Reminders: quiet hours and ignored reminders (features/reminders.cpp)
   bool quiet_hours(Time now) const; // 22:00 -> 09:00: no reminders, no sound but the alarm

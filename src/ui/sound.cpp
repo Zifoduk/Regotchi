@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "ui/assets.hpp" // the clips: built in (tools/wav2c.py) or from the memory card
+#include "ui/page.hpp"
 #include "ui/ui.hpp"
 
 namespace ui {
@@ -47,7 +48,8 @@ static const SoundEffect* find_sound(const char* name) {
   return nullptr;
 }
 
-static int s_alarm_clip_volume = 0; // volume of the looping alarm recording; 0 = not playing
+static int s_alarm_clip_volume = 0;       // volume of the looping alarm recording; 0 = not playing
+static uint32_t s_alarm_previewed_at = 0; // lv_tick_get() when Settings last played it; 0 = never
 static int volume_for(pet::SoundGroup group) {
   const pet::Settings& settings = game().state.settings;
   return settings.sound ? settings.volume[group] : 0;
@@ -61,6 +63,7 @@ static void play(const char* name) {
 
   const int16_t* samples;
   uint32_t count;
+  if (std::strcmp(name, "alarm") != 0) assets::want_clip(name); // a clip from the card: beeps until it has loaded
   if (assets::find_clip(name, samples, count) && s_alarm_clip_volume == 0) { // while the alarm loops: beeps
     hw().play_clip(samples, count, false, volume);
     return;
@@ -85,6 +88,7 @@ void preview_sound(pet::SoundGroup group) {
   if (group == pet::kSoundMisc) play("drink");
   if (group == pet::kSoundReminder) play("notify");
   if (group == pet::kSoundAlarm && !game().state.alarm.ringing) {
+    s_alarm_previewed_at = lv_tick_get();
     play("alarm");
     lv_timer_t* timer = lv_timer_create(
         [](lv_timer_t*) {
@@ -100,7 +104,23 @@ void preview_sound(pet::SoundGroup group) {
 // stops the moment the alarm is dismissed, snoozed or muted. Without one, the beeps
 // repeat every 1.2 seconds.
 
+// The alarm's recording is 1 MB of PSRAM, so it is only kept while it may play: from kAlarmClipLeadSeconds before
+// the alarm until it stops ringing or snoozing, and while the Settings page (its preview) shows. It loads from the
+// card in about a third of a second. It is freed only once it has stopped playing: the alarm's loop is stopped, and
+// a preview plays for 1.5 seconds.
+constexpr pet::Time kAlarmClipLeadSeconds = 5 * 60;
+constexpr uint32_t kAlarmPreviewMs = 3000; // the preview's 1.5 s, and time for the audio task to let go of it
+
+static void keep_alarm_clip() {
+  bool previewing = s_alarm_previewed_at != 0 && lv_tick_elaps(s_alarm_previewed_at) < kAlarmPreviewMs;
+  if (game().alarm_near(now(), kAlarmClipLeadSeconds) || showing(settings_page))
+    assets::want_clip("alarm");
+  else if (s_alarm_clip_volume == 0 && !previewing)
+    assets::drop_clip("alarm");
+}
+
 static void alarm_sound(bool beep_now) {
+  keep_alarm_clip();
   int volume = game().state.alarm.ringing ? volume_for(pet::kSoundAlarm) : 0;
   const int16_t* samples;
   uint32_t count;

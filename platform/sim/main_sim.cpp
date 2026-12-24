@@ -697,6 +697,8 @@ int run_script(const std::string& script) {
       in >> g_device_deg;
     } else if (op == "print") {
       app_debug_print_state();
+    } else if (op == "assets") {
+      std::printf("%s\n", app_debug_assets().c_str());
     } else if (op == "screen") {
       std::string name;
       std::getline(in, name);

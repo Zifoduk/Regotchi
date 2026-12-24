@@ -43,6 +43,7 @@ struct Tile {
   lv_obj_t* tile = nullptr;          // the tileview's tile
   lv_obj_t* content = nullptr;       // the page's widgets: the page builds into this
   lv_obj_t* background = nullptr;    // the page's background picture, or nullptr (hidden while dimmed)
+  std::string background_name;       // what it shows when its page is near (see "Backgrounds near the page")
   lv_obj_t* picture = nullptr;       // shows the snapshot while the pages slide (see "Fast swiping")
   lv_draw_buf_t* snapshot = nullptr; // the page drawn once, or nullptr when the page is live
 };
@@ -146,6 +147,27 @@ static void thaw_pages_when_still(void*) {
   for (Tile& tile : s_tiles) thaw(tile);
 }
 
+// ---- Backgrounds near the page
+// A page background is 424 KB of PSRAM, and seven pages have one. Only the pages near the one showing hold theirs:
+// its column and the columns either side, the pages a swipe can reach (and the ones a swipe slides past). The
+// others let theirs go, and assets.cpp frees it; it is read from the card again (about 120 ms) when its page comes
+// near, before it can be swiped to.
+static bool near_column(int column, int a, int b) {
+  return std::abs(column - a) <= 1 || std::abs(column - b) <= 1;
+}
+
+// Pages in columns near a or b hold their backgrounds; the rest let them go.
+static void keep_backgrounds_near(int a, int b) {
+  for (size_t i = 0; i < s_tiles.size(); i++) {
+    Tile& tile = s_tiles[i];
+    if (!tile.background) continue;
+    if (near_column(kPageLayout[i].column, a, b))
+      set_sprite(tile.background, tile.background_name);
+    else
+      clear_sprite(tile.background);
+  }
+}
+
 static void create_pages(lv_obj_t* screen) {
   s_tileview = lv_tileview_create(screen);
   lv_obj_set_size(s_tileview, kScreen, kScreen);
@@ -156,7 +178,13 @@ static void create_pages(lv_obj_t* screen) {
   // page, then lay them all out again, at the start of each swipe and again at its end. Without the style a swipe
   // marks about 250 objects for layout on the board instead of about 1,900.
   lv_obj_remove_style(s_tileview, nullptr, (lv_style_selector_t)LV_PART_SCROLLBAR | LV_STATE_SCROLLED);
-  lv_obj_add_event_cb(s_tileview, [](lv_event_t*) { update(); }, LV_EVENT_VALUE_CHANGED, nullptr); // page changed
+  lv_obj_add_event_cb( // the page changed
+      s_tileview,
+      [](lv_event_t*) {
+        keep_backgrounds_near(current_place().column, current_place().column);
+        update();
+      },
+      LV_EVENT_VALUE_CHANGED, nullptr);
 
   int columns = 0;
   for (const PagePlace& place : kPageLayout) {
@@ -170,7 +198,12 @@ static void create_pages(lv_obj_t* screen) {
     lv_obj_set_size(tile.content, kScreen, kScreen);
     lv_obj_remove_flag(tile.content, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(tile.content, LV_OBJ_FLAG_CLICKABLE); // touches go to the tile, as before
-    if (place.page->background) tile.background = background(tile.content, place.page->background);
+    if (place.page->background) {
+      tile.background_name = place.page->background;
+      // Pages far from Home start without theirs (keep_backgrounds_near() below), so it isn't loaded for nothing.
+      bool near_home = near_column(place.column, home_column(), home_column());
+      tile.background = background(tile.content, near_home ? tile.background_name : std::string());
+    }
     place.page->create(tile.content);
     tile.picture = lv_image_create(tile.tile);
     lv_obj_remove_flag(tile.picture, LV_OBJ_FLAG_CLICKABLE);
@@ -180,6 +213,7 @@ static void create_pages(lv_obj_t* screen) {
   }
   const PagePlace& home = place_of(home_page);
   lv_tileview_set_tile_by_index(s_tileview, (uint32_t)home.column, tile_row(home), LV_ANIM_OFF);
+  keep_backgrounds_near(home.column, home.column);
   // Only now, so moving to Home above doesn't take snapshots.
   lv_obj_add_event_cb(s_tileview, freeze_pages_on_screen, LV_EVENT_SCROLL_BEGIN, nullptr);
   lv_obj_add_event_cb(s_tileview, freeze_pages_on_screen, LV_EVENT_SCROLL, nullptr);
@@ -319,6 +353,7 @@ void go_to(const Page& page) {
   for (const Overlay* overlay : kOverlays)
     if (!overlay->show_when) close_overlay(*overlay);
   const PagePlace& place = place_of(page);
+  keep_backgrounds_near(current_place().column, place.column); // the pages it slides past keep theirs on the way
   lv_tileview_set_tile_by_index(s_tileview, (uint32_t)place.column, tile_row(place), LV_ANIM_ON);
   update();
 }
@@ -342,7 +377,11 @@ bool showing(const Page& page) {
 
 void set_page_background(const Page& page, const std::string& name) {
   for (size_t i = 0; i < kPageLayout.size() && i < s_tiles.size(); i++)
-    if (kPageLayout[i].page == &page && s_tiles[i].background) set_sprite(s_tiles[i].background, name);
+    if (kPageLayout[i].page == &page && s_tiles[i].background) {
+      s_tiles[i].background_name = name;
+      int column = current_place().column;
+      if (near_column(kPageLayout[i].column, column, column)) set_sprite(s_tiles[i].background, name);
+    }
 }
 
 void go_resting() {

@@ -40,6 +40,19 @@ void Game::set_alarm_days(uint8_t mask) {
   needs_save = true;
 }
 
+bool Game::alarm_near(Time now, Time lead) const {
+  const Alarm& alarm = state.alarm;
+  if (alarm.ringing || alarm.snooze_until != 0) return true;
+  if (!alarm.enabled) return false;
+  int today = calendar_day(now);
+  for (int day = today; day <= today + 1; day++) { // an alarm just after midnight is near late in the evening
+    if (day == alarm.last_fired_day || !bit_is_set(alarm.days_mask, weekday_of_day(day))) continue;
+    Time rings = (Time)day * kDay + (Time)alarm.minute * kMinute;
+    if (now >= rings - lead && now < rings + balance::kAlarmRingMaxMin * kMinute) return true;
+  }
+  return false;
+}
+
 // Once a second: start ringing, come back from a snooze, or give up ringing.
 void Game::tick_alarm(Time now) {
   Alarm& alarm = state.alarm;

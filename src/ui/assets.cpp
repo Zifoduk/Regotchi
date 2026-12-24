@@ -14,8 +14,10 @@
 
 namespace ui::assets {
 
-// Sprites no image shows are kept up to this much PSRAM (the ones images show don't count).
-constexpr size_t kAssetBudgetBytes = 2 * 1024 * 1024;
+// Sprites no image shows are kept up to this much PSRAM (the ones images show don't count). Less than one page
+// background (424 KB): the backgrounds of the pages near the one showing are held (ui.cpp), and the rest are read
+// again when they are needed. Small sprites (cats, icons, items) fit many times over.
+constexpr size_t kAssetBudgetBytes = 256 * 1024;
 
 namespace {
 
@@ -60,6 +62,7 @@ lv_color_format_t color_format(hal::PackPixels pixels) {
 Loaded& start_loading(const hal::PackEntry& entry) {
   Loaded& item = s_loaded[entry.name];
   item.entry = entry;
+  item.last_used = lv_tick_get();
   s_loads++;
   const hal::CardFolder* card = s_card;
   hw().run_storage_job([&item, card] {
@@ -73,12 +76,18 @@ Loaded& start_loading(const hal::PackEntry& entry) {
   return item;
 }
 
-size_t idle_bytes() {
+size_t idle_bytes() { // sprites only: clips are kept or dropped by want_clip() and drop_clip()
   size_t bytes = 0;
   for (auto& [name, item] : s_loaded)
-    if (item.users == 0 && item.state.load(std::memory_order_acquire) == LoadState::Ready) bytes += item.entry.size;
+    if (item.users == 0 && item.entry.kind == hal::PackKind::Sprite &&
+        item.state.load(std::memory_order_acquire) == LoadState::Ready)
+      bytes += item.entry.size;
   return bytes;
 }
+
+// A sprite found this recently isn't dropped: the image that asked for it may not hold it yet (widgets.cpp polls
+// for loaded sprites every 50 ms).
+constexpr uint32_t kJustFoundMs = 1000;
 
 // Drops the least recently used sprites no image shows, until those left fit the budget.
 void trim() {
@@ -88,10 +97,23 @@ void trim() {
       Loaded& item = it->second;
       if (item.users == 0 && item.entry.kind == hal::PackKind::Sprite &&
           item.state.load(std::memory_order_acquire) == LoadState::Ready &&
+          lv_tick_elaps(item.last_used) >= kJustFoundMs &&
           (oldest == s_loaded.end() || item.last_used < oldest->second.last_used))
         oldest = it;
     }
-    if (oldest == s_loaded.end()) return;
+    if (oldest == s_loaded.end()) { // over the budget, but only with sprites just found: try again once they aren't
+      static lv_timer_t* s_retry = nullptr;
+      if (!s_retry) {
+        s_retry = lv_timer_create(
+            [](lv_timer_t*) {
+              lv_timer_delete(s_retry);
+              s_retry = nullptr;
+              trim();
+            },
+            kJustFoundMs, nullptr);
+      }
+      return;
+    }
     if (oldest->second.described) {
       if (s_drop_listener) s_drop_listener(&oldest->second.dsc);
       lv_image_cache_drop(&oldest->second.dsc);
@@ -121,8 +143,6 @@ void init() {
   }
   s_card = card;
   std::printf("[assets] %s: %zu assets, build %08x\n", hal::kPackPath, s_pack.entries.size(), (unsigned)s_pack.build);
-  for (const hal::PackEntry& entry : s_pack.entries)
-    if (entry.kind == hal::PackKind::Clip && !clip_get(entry.name.c_str())) start_loading(entry);
 }
 
 Sprite find_sprite(const std::string& name) {
@@ -199,6 +219,21 @@ bool find_clip(const char* name, const int16_t*& samples, uint32_t& count) {
   samples = (const int16_t*)it->second.data.get();
   count = it->second.entry.size / 2;
   return true;
+}
+
+void want_clip(const char* name) {
+  if (!s_card || clip_get(name) || s_loaded.count(name)) return;
+  const hal::PackEntry* entry = s_pack.find(name);
+  if (entry && entry->kind == hal::PackKind::Clip) start_loading(*entry);
+}
+
+void drop_clip(const char* name) {
+  auto it = s_loaded.find(name);
+  // Never while it loads: the storage task is writing into it.
+  if (it == s_loaded.end() || it->second.entry.kind != hal::PackKind::Clip ||
+      it->second.state.load(std::memory_order_acquire) == LoadState::Loading)
+    return;
+  s_loaded.erase(it);
 }
 
 std::string report() {

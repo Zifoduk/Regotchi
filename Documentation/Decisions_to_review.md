@@ -1189,3 +1189,37 @@ You asked me to do what the plans still had, without your input. These were miss
   PSRAM lowest **395 KB** during a swipe, against a budget of 3 MB (phase 1: 0.75 MB): phase 7 has 17 sprites in
   memory, 4 MB. Both are still open against the budgets (speed plan, section 2).
 
+### D69. Free PSRAM: art that isn't needed soon is let go
+
+You asked me to look into freeing PSRAM on phase 7 (D68: 395 KB left at a swipe's lowest, against a budget of 3 MB).
+
+- **What held it:** the art, 4 MB of the 6.5 MB heap. Six page backgrounds of 424 KB each were held all the time
+  (every page is built at start-up), the alarm's recording (1 MB) was loaded at start-up and kept, and up to 2 MB of
+  art no image showed was kept for reuse. A swipe needs about 870 KB more for its two snapshots.
+- **Choices:** (a) as D59 recommended, only lower the budget for art not shown; (b) also let go of what isn't needed
+  soon: far pages' backgrounds and the alarm's recording; (c) bigger changes from the speed plan, section 10: the
+  code from flash (+1.6 MB, maybe slower drawing) or backgrounds drawn from flash (a new partition table, by cable).
+- **Picked: (b).** (a) alone frees up to about 1 MB. (b) frees 2.7 MB and changes nothing you see in normal use:
+  - **Backgrounds near the page:** only the pages in the current column and the columns either side hold their
+    backgrounds (three at most). Moving to a page starts loading the background of the page beyond it, about 140 ms
+    from the card, well before a swipe can get there. A jump across the row (`go_to`) loads the backgrounds near
+    both ends first. Swiping twice within about a tenth of a second could show a page's background a moment late.
+  - **The alarm's recording** is in memory from 5 minutes before the alarm until it stops ringing or snoozing
+    (`Game::alarm_near()`, with a unit test), and while Settings shows, for its volume preview. If the device starts
+    while the alarm rings, it beeps for the half second the recording takes to load.
+  - **Art no image shows:** kept up to 256 KB (was 2 MB, of which the alarm took 1 MB): less than one background,
+    many small sprites.
+- **A bug the smaller budget found:** an image let go of its old picture before holding the new one, and letting go
+  could free the new one first. With 2 MB that almost never happened; the smoke test caught it at 256 KB. Now an
+  image holds the new picture first, and a sprite found in the last second is never dropped.
+- **Checked on the board** with the look-only build (phase 7), the board rolled back after each run:
+  - PSRAM free **1.14 MB → 4.0 MB**; lowest during swipes **248 KB → 2.96 to 3.1 MB**. Art in memory 4.1 MB → 1.3 MB.
+  - No reloading round and round: one background read per page change (19 loads in the whole session).
+  - Drawing unchanged: with the angle held (`turn 0`, `turn 90`), both builds swipe at 37 ms (0°) and 54 to 59 ms
+    (90°) a frame, and Home's frames are the same. Opening a page: the opening call within 2 to 7 ms of before.
+  - Runs that looked slower at first were the screen turning: the board is standing at about 39°, so the picture is
+    turned unless the angle is held. Measure with `turn 0` from now on.
+- **Simulator:** every page shows its background, after swipes and after jumps (Alarm, Weight plan); the alarm's
+  recording loads 5 minutes before the alarm and is freed after it, and after leaving Settings. The `assets` script
+  command is new (what art is in memory).
+

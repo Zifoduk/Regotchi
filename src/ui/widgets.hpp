@@ -58,9 +58,11 @@ lv_obj_t* button(lv_obj_t* parent, const char* text, lv_color_t color, int width
 lv_obj_t* button_label(lv_obj_t* button); // the text inside a button(), to change it
 void button_fill(lv_obj_t* button, lv_color_t fill, lv_color_t text_color);
 // A picture from assets/sprites/ by file name without ".png", e.g. "icon_heart".
-// scale 2 draws every pixel as 2x2.
+// scale 2 draws every pixel as 2x2. An empty name makes an image with no picture yet.
 lv_obj_t* sprite(lv_obj_t* parent, const std::string& name, int scale);
 void set_sprite(lv_obj_t* sprite, const std::string& name);
+// The image shows nothing, and lets its picture go (it may be freed). set_sprite() shows one again.
+void clear_sprite(lv_obj_t* sprite);
 // What the cat wears (features/catalog.cpp): its fur colour, and its head, neck and face things drawn on a cat
 // sprite (one made with cat_sprite()). Call it when the cat is refreshed; it only changes what changed.
 void dress_cat(lv_obj_t* cat, const pet::Game& game);

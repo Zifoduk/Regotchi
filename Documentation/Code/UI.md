@@ -284,6 +284,9 @@ celebration starts (see "Celebrations" above).
 
 Sound effects are short tunes of beeps in [sound.cpp](../../src/ui/sound.cpp). To use a real
 recording instead, put a WAV file named after the sound in `src/audio/` (e.g. `src/audio/fanfare.wav`).
+A recording from the memory card is loaded the first time its sound plays (beeps until then). The alarm's (1 MB) is
+only in memory from 5 minutes before the alarm until it stops ringing or snoozing, and while Settings shows
+(its volume preview): `keep_alarm_clip()` in `sound.cpp`, with `Game::alarm_near()`.
 
 Reminders (water, vitamins, weigh-in, activity, tasks) all use the `notify` chime, which has its own volume
 (Settings > Reminders). To give it a real sound, add `src/audio/notify.wav`. During quiet hours (22:00 - 09:00)
@@ -326,7 +329,10 @@ right one. Draw cat art at 128 or 256 px; `png2c.py` makes both sizes with neare
 pack on the memory card (Platform.md, "The build"). `sprite()` and `set_sprite()` ask `assets::find_sprite()`.
 A sprite from the pack is read on the storage task, never while LVGL draws; until it arrives the image already has
 its size (the pack knows it) and `set_sprite()` keeps the old picture, then a timer gives it the new one. The pack's
-sprites stay in PSRAM while an image shows them; others are dropped, oldest first, past 2 MB. Without a card only
+sprites stay in PSRAM while an image shows them; others are dropped, oldest first, past 256 KB (never one found
+in the last second: the image that asked may not hold it yet). An image holds its new picture before letting the old
+one go. Only the pages near the one showing hold their backgrounds, 424 KB each (`ui.cpp`, "Backgrounds near the
+page"): its column and the columns either side. The others are read again when their page comes near. Without a card only
 the built-in set exists: backgrounds are black and a cat shows its idle pose for every mood. A sprite name the
 art doesn't have at all still logs a warning (and fails the smoke test).
 

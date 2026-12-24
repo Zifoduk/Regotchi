@@ -171,7 +171,7 @@ fixes (section 1.2); the baseline before them is in section 1.1.
 
 | Budget | Target | Today |
 | :--- | :--- | :--- |
-| PSRAM free after start-up | **3 MB or more** | 1.63 MB on the board now, 0.75 MB during a swipe (5.76 MB after step 4; 224 KB before it): the art holds 3.6 MB (D59). Economy phase 7: 1.29 MB, **395 KB** during a swipe (D68) |
+| PSRAM free after start-up | **3 MB or more** | 1.63 MB on the board now, 0.75 MB during a swipe (5.76 MB after step 4; 224 KB before it): the art holds 3.6 MB (D59). Economy phase 7: 1.29 MB, **395 KB** during a swipe (D68); since D69 **4.0 MB**, 2.96 MB during a swipe |
 | Internal RAM: largest DMA-capable block, with Wi-Fi on | 64 KB or more | 51 KB (the turned picture's bands hold 30 KB since 1.3) |
 | Internal RAM: lowest since start-up | 32 KB or more | 36 KB, while start-up builds the pages; 40 KB while Wi-Fi joins, 44 KB during HTTPS (D58) |
 | Firmware file | under 3 MB, so two app slots fit for OTA | 2.47 MB (phase 1); 2.60 MB (phase 7). Met |
@@ -442,15 +442,16 @@ Windows won't offer FAT32 for cards over 32 GB in its own format window; use a t
 
 ## 10. Still open
 
-- PSRAM: 1.63 MB free on the board, 0.75 MB during a swipe, under the 3 MB budget of section 2. What holds it is
-  measured (D59): mostly the art, 3.6 MB, of which 2.6 MB is on screen. Nothing needs more yet. PSRAM is a chip of
+- PSRAM: on phase 7, 4.0 MB free and 2.96 MB at a swipe's lowest since D69, at the 3 MB budget of section 2 (phase 1
+  on the board: 1.63 MB, 0.75 MB during a swipe). What holds it is measured (D59, D69). Ways to get more back: PSRAM is a chip of
   8 MB (the 16 MB is the flash), so no setting makes it bigger. Ways to get some back, cheapest first:
   1. **Run the code from flash** (`CONFIG_SPIRAM_FETCH_INSTRUCTIONS` off): about +1.6 MB, the copy of the code that
      start-up puts in PSRAM ("Adding pool of 6528K"). One setting, and it can go to the board over Wi-Fi. The cost
      may be slower drawing, as code that isn't in the cache comes from flash, which is slower than PSRAM: measure
      the frame times with `perf` before and after.
   2. **Keep less art that isn't on screen** (the 2 MB budget in `assets.cpp`): up to +1 MB, more card reads when
-     coming back to a page. Nothing on screen changes.
+     coming back to a page. Nothing on screen changes. **Done** (D69), with the backgrounds of far pages and the
+     alarm's recording let go too: +2.7 MB on phase 7.
   3. **Draw the backgrounds from flash:** about +2.6 to 3.6 MB. With the art on the card the firmware is 2.5 MB, so
      the two 7.5 MB app slots could shrink to 4 MB each, leaving about 7 MB of flash for the art. It would be copied
      there from the card when it is installed, and drawn from flash as the built-in art was (it drew no slower:
