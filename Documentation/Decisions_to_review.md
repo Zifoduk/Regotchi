@@ -1262,3 +1262,20 @@ builds and signs", (a), as the everyday way; releasing from this computer still 
 - **The change-over:** devices on `v1.0.0` trust only the master key, so `v1.0.1`, which brings the new key, is
   released from this computer. A device must install `v1.0.1` (or a later release signed here) before one signed by
   GitHub.
+
+### D73. Voice tasks on the board: your own Whisper server, and a keyboard
+
+You asked for voice tasks to work on a device you give to someone, through Speaches on your ZimaOS machine and a
+Tailscale funnel, and for a keyboard as another way in.
+
+- **Where the address and key live. Choices:** (a) in the firmware; (b) in the board's flash, set over USB.
+- **Picked: (b).** The firmware is public on GitHub, so (a) would publish the key. Updates leave the settings alone.
+  The key is not encrypted there: someone who has the board could read it out, so give each device a key you can change.
+- **Which model. Choices:** (a) `small.en`; (b) `base.en`.
+- **Picked: (b).** On your server a short phrase took 22 s with (a) and about 5.5 s with (b). (b) makes more mistakes:
+  it heard a computer voice's "five" as "IVE", which (a) got right. `voice model NAME` changes it.
+- **How long to record. Choices:** (a) as long as the button is held; (b) at most 10 s.
+- **Picked: (b).** A task is one sentence, and 10 s takes 312 KB of PSRAM until it is sent.
+- **When it fails** the message says why (no Wi-Fi, no server, a wrong key), and **Type** is always on the same screen.
+- **Privacy:** the recording goes to your server. The board logs its length and loudness, never the words, except for
+  `voice test`. Tell the person you give it to.

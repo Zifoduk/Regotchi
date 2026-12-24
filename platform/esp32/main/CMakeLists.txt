@@ -28,6 +28,7 @@ idf_component_register(
     board_card.cpp
     board_imu.cpp
     board_power.cpp
+    board_voice.cpp
     board_wifi.cpp
     board_lvgl_memory.cpp
     ${SHARED_SOURCES}

@@ -65,6 +65,20 @@ struct CardSpace {
   uint64_t free_bytes = 0;
 };
 
+// Speech to text: where the recording begun last has got to.
+enum class SpeechState {
+  Idle,
+  Recording,
+  Working, // recorded; waiting for its words
+  Heard,   // text is what was said
+  Failed,  // text says why, to show
+};
+
+struct SpeechStatus {
+  SpeechState state = SpeechState::Idle;
+  std::string text;
+};
+
 // A Wi-Fi password is 8 to 63 characters; an open network has none.
 inline bool wifi_password_ok(const std::string& password) {
   return password.empty() || (password.size() >= 8 && password.size() <= 63);
@@ -93,14 +107,15 @@ class Platform {
   virtual void play_clip(const int16_t* samples, size_t count, bool loop, int volume) = 0;
   virtual void stop_clip() = 0;
 
-  // Speech to text for adding tasks by voice (placeholder backend for now).
-  // speech_begin() starts recording; speech_end() stops and returns the transcript.
-  // On the device this will become asynchronous (recording goes to a Whisper server).
+  // Speech to text, for adding tasks by voice. speech_begin() starts recording and speech_end() stops; turning it
+  // into words takes seconds (the board sends it to a speech server), so ask speech_status() until it is Heard or
+  // Failed. speech_cancel() forgets the recording, whatever it is doing. None of them wait.
+  // speech_problem() says why it can't listen now (no Wi-Fi, say), or "" when it can.
+  virtual std::string speech_problem() { return "This device can't listen"; }
   virtual void speech_begin() {}
-  virtual bool speech_end(std::string& text) {
-    (void)text;
-    return false;
-  }
+  virtual void speech_end() {}
+  virtual void speech_cancel() {}
+  virtual SpeechStatus speech_status() { return {}; }
 
   // Motion sensor calibration. Call with the device lying flat, screen up, and still for the
   // last second: it records which way the screen faces, so FaceDown and PickUp work however

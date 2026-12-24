@@ -20,7 +20,7 @@ cmake --build build -j
 
 | Input | Does |
 | :--- | :--- |
-| Mouse | Touch: click, drag left/right to change page, stroke the cat to pet it, hold the mic button on New task |
+| Mouse | Touch: click, drag left/right to change page, stroke the cat to pet it, hold the mic button on New task (or tap **Type** there) |
 | **S** | Shake the device |
 | **F** / **U** | Lay face down (screen off) / pick it up |
 | **G** / **H** / **D** / **W** | Skip ahead 10 minutes / 1 hour / 1 day / 1 week |
@@ -35,7 +35,7 @@ cmake --build build -j
 | **X** | Save a screenshot (BMP) |
 | **Esc** | Quit |
 
-There is no microphone in the simulator yet: each voice recording on the New task screen "hears" the next of a few canned phrases.
+The simulator has no microphone: each voice recording on the New task screen "hears" the next of a few canned phrases.
 
 The game is saved to `sim_save.txt` in the folder you run it from. Useful options:
 
@@ -59,7 +59,7 @@ Headless mode is for automated checks and screenshots:
   --script "wait 1000; tap 64 250; drag 100 233 400 233 300; shot tasks.bmp; print"
 ```
 
-Script commands, separated by `;`: `wait MS`, `tap X Y`, `hold X Y MS`, `drag X1 Y1 X2 Y2 MS`, `key C`, `advance MINUTES`, `say TEXT` (what the next voice recording hears), `shot FILE`, `print`, `assets` (what art is loaded from the card), `screen NAME` (go to a page or open an overlay by its name, e.g. `screen Weight plan`), `tour DIR` (a screenshot of every page and overlay, saved in `DIR`).
+Script commands, separated by `;`: `wait MS`, `tap X Y`, `hold X Y MS`, `drag X1 Y1 X2 Y2 MS`, `key C`, `advance MINUTES`, `say TEXT` (what the next voice recording hears; `say -` makes it fail), `shot FILE`, `print`, `assets` (what art is loaded from the card), `screen NAME` (go to a page or open an overlay by its name, e.g. `screen Weight plan`), `tour DIR` (a screenshot of every page and overlay, saved in `DIR`).
 
 ## Tests
 
@@ -119,4 +119,15 @@ In the serial monitor (Ctrl+] quits) you can type commands: `shake`, `tap`, `fac
 
 If face down or pick up misbehave, calibrate the motion sensor: lay the device flat, screen up, and tap **Settings > Calibrate motion** (or send `calibrate`). It is measured 2 s after the tap and kept in flash.
 
-The clock is kept by the board's RTC in local time. Add your Wi-Fi once in **Settings > Wi-Fi**: pick a network and type its password (up to 5 networks are remembered, newest tried first; open one again to forget it). The board then connects by itself after every restart and sets the clock from the internet about once an hour, including daylight saving (UK time; change `kTimezone` in [board_wifi.cpp](platform/esp32/main/board_wifi.cpp) for elsewhere). Without Wi-Fi, run `tools/esp32.sh time` after the clocks change. Voice tasks don't work on the board yet (there is no speech-to-text backend).
+The clock is kept by the board's RTC in local time. Add your Wi-Fi once in **Settings > Wi-Fi**: pick a network and type its password (up to 5 networks are remembered, newest tried first; open one again to forget it). The board then connects by itself after every restart and sets the clock from the internet about once an hour, including daylight saving (UK time; change `kTimezone` in [board_wifi.cpp](platform/esp32/main/board_wifi.cpp) for elsewhere). Without Wi-Fi, run `tools/esp32.sh time` after the clocks change.
+
+**Voice tasks** need a speech server: the board records up to 10 seconds and sends them over Wi-Fi to a server that speaks OpenAI's transcription API, such as [Speaches](https://github.com/speaches-ai/speaches) (Whisper) on a computer at home. Set it once on the board's console; it is kept in flash, never in the firmware:
+
+```
+voice server https://your-server.example     (the address without /v1/...)
+voice key YOUR_KEY                           (the server's API key)
+voice model Systran/faster-whisper-base.en   (this is the default; the server must have it downloaded)
+voice test                                   (records 4 seconds and prints what it heard)
+```
+
+`voice` alone shows the settings (never the key), and `none` clears one. Use `https://` if the server is on the internet: the key goes with every request. The key is not encrypted on the board, so someone who has the board could read it out. Without a server or Wi-Fi, tap **Type** on New task and use the keyboard.

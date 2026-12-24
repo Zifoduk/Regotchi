@@ -3,7 +3,7 @@
 // flashing: 15 minutes past their time) and To do. A "more" chip at the bottom shows when the list
 // goes on below, and a small up arrow at the top when it goes on above; tap either to scroll.
 // The list starts at the bottom each time you come to the page, and jumps there when a task is added.
-// "+ New task" opens the New task overlay, where you say the task out loud.
+// "+ New task" opens the New task overlay, where you say or type the task.
 #include "ui/page.hpp"
 
 namespace ui {
@@ -132,7 +132,8 @@ static void create(lv_obj_t* tile) {
   lv_obj_align(s_up, LV_ALIGN_TOP_MID, 0, kListTop - 20); // in the gap above the list
   on_click(s_up, [] { lv_obj_scroll_by_bounded(s_list, 0, kListHeight - 60, LV_ANIM_ON); });
 
-  s_empty = label(tile, &lv_font_montserrat_16, colors::dim, "No tasks for today.\nTap  + New task  and say it.");
+  s_empty =
+      label(tile, &lv_font_montserrat_16, colors::dim, "No tasks for today.\nTap  + New task  to say or type one.");
   lv_obj_align(s_empty, LV_ALIGN_CENTER, 0, -40);
 
   lv_obj_t* add = button(tile, LV_SYMBOL_PLUS " New task", colors::tasks, 200, 48);

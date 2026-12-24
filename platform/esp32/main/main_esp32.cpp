@@ -18,6 +18,9 @@
 //   upright                           hold it the way that should count as straight, then send (also in Settings)
 //   upright DEG                       turn what counts as straight DEG degrees clockwise (e.g. upright 90)
 //   vol 0..100                        speaker volume
+//   voice                             speech to text: which server and model, and whether a key is set
+//   voice server URL | key KEY | model NAME      set them (kept in flash; none clears one)
+//   voice test                        record 4 seconds, send them and print what was heard
 //   mem                               free internal RAM and PSRAM, and their largest blocks
 //   perf                              print drawing speed once a second (send again to stop)
 //   save                              time a save (writes a copy of it, then deletes the copy)
@@ -50,6 +53,7 @@
 #include "board_display_turn.hpp"
 #include "board_imu.hpp"
 #include "board_power.hpp"
+#include "board_voice.hpp"
 #include "board_wifi.hpp"
 #include "bsp/esp-bsp.h"
 #include "driver/usb_serial_jtag.h"
@@ -116,7 +120,11 @@ class BoardPlatform : public hal::Platform {
   }
   void stop_clip() override { board::audio_clip_stop(); }
 
-  // Speech to text has no backend on the device yet: the New task screen says it didn't catch that.
+  std::string speech_problem() override { return board::voice_problem(); }
+  void speech_begin() override { board::voice_begin(); }
+  void speech_end() override { board::voice_end(); }
+  void speech_cancel() override { board::voice_cancel(); }
+  hal::SpeechStatus speech_status() override { return board::voice_status(); }
 
   const hal::CardFolder* card() override { return board::card(); }
   hal::CardSpace card_space() override { return board::card_space(); }
@@ -426,7 +434,7 @@ void swipe(int dx, int dy) {
 // ------------------------------------------------------------------ USB console
 
 struct Command {
-  char text[128]; // `update get URL` needs room for the address
+  char text[192]; // `update get URL` and `voice key KEY` need the room
 };
 QueueHandle_t g_command_queue;
 
@@ -501,7 +509,8 @@ void update_copy_test() {
 void print_help() {
   std::printf(
       "commands: time YYYY-MM-DD HH:MM[:SS] | shake | facedown | pickup | task | print | reset | restore | imu | "
-      "calibrate | upright [DEG] | turn [on|off|DEG] | battery | batterylog [clear] | vol N | mem | perf | save [cut] "
+      "calibrate | upright [DEG] | turn [on|off|DEG] | battery | batterylog [clear] | vol N | "
+      "voice [server URL|key KEY|model NAME|test] | mem | perf | save [cut] "
       "| sd | "
       "update [get URL|install|server URL|check|copy] | "
       "show NAME | open NAME | room on|off | wake | "
@@ -556,6 +565,8 @@ void run_command(const char* s) { // main loop, LVGL locked
     board::imu_set_debug(!board::imu_debug());
   } else if (std::sscanf(s, "vol %d", &v) == 1) {
     board::audio_set_volume(v);
+  } else if (!std::strcmp(s, "voice") || !std::strncmp(s, "voice ", 6)) {
+    board::voice_command(s[5] ? s + 6 : "");
   } else if (!std::strcmp(s, "perf")) {
     bool was_on = g_perf.on;
     perf_reset();
@@ -625,7 +636,8 @@ void handle_commands() {
   if (!g_command_queue) return;
   Command cmd;
   while (xQueueReceive(g_command_queue, &cmd, 0) == pdTRUE) {
-    std::printf("> %s\n", cmd.text);
+    bool secret = !std::strncmp(cmd.text, "voice key ", 10);
+    std::printf("> %s\n", secret ? "voice key ..." : cmd.text);
     run_command(cmd.text);
   }
 }
@@ -710,6 +722,7 @@ extern "C" void app_main(void) {
   ram_mark("draw-buffers");
   board::audio_init();
   ram_mark("audio");
+  board::voice_init();
   board::wifi_start(); // after the display, so the panel gets its internal RAM first
   ram_mark("wifi");
   board::card_mount(); // before the game starts, and outside the display lock: mounting takes a moment

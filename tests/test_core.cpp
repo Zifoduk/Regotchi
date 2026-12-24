@@ -19,6 +19,7 @@
 #include "hal/sha512.hpp"
 #include "hal/update_download.hpp"
 #include "hal/update_package.hpp"
+#include "hal/voice_request.hpp"
 #include "save_store.hpp"
 
 using namespace pet;
@@ -3917,6 +3918,47 @@ int main() {
 }
 
 // ------------------------------------------------------------------ settings
+
+TEST(speech_request) {
+  // A second at the speaker's rate becomes a second at the speech rate, however it is cut into pieces.
+  std::vector<int16_t> in(22050), whole(20000), pieces(20000);
+  for (size_t i = 0; i < in.size(); i++) in[i] = (int16_t)(8000 * std::sin(i * 2 * 3.14159265 * 440 / 22050));
+  hal::Downsampler once(22050, hal::kSpeechRate), bit_by_bit(22050, hal::kSpeechRate);
+  size_t count = once.run(in.data(), in.size(), whole.data(), whole.size());
+  CHECK(count >= 15999 && count <= 16001);
+  size_t done = 0;
+  for (size_t at = 0; at < in.size(); at += 256)
+    done += bit_by_bit.run(&in[at], std::min<size_t>(256, in.size() - at), &pieces[done], pieces.size() - done);
+  CHECK_EQ(done, count);
+  CHECK(whole == pieces);
+  bool same_tone = true;
+  for (size_t i = 1; i < count; i++) // one input sample late
+    same_tone =
+        same_tone && std::abs(whole[i] - 8000 * std::sin((i / 16000.0 - 1 / 22050.0) * 2 * 3.14159265 * 440)) < 80;
+  CHECK(same_tone);
+  hal::Downsampler full(22050, hal::kSpeechRate);
+  CHECK_EQ(full.run(in.data(), in.size(), pieces.data(), 100), (size_t)100); // never past the room given
+
+  std::string header = hal::wav_header(16000);
+  CHECK_EQ(header.size(), (size_t)44);
+  CHECK(header.substr(40) == std::string("\x00\x7D\x00\x00", 4)); // 32000 bytes
+}
+
+TEST(speech_answer) {
+  std::string text;
+  CHECK(hal::speech_text("{\"text\":\" Call Mum tomorrow at 5. \"}", text));
+  CHECK(text == std::string("Call Mum tomorrow at 5."));
+  ParsedTask task = parse_task(text);
+  CHECK(task.title == std::string("Call Mum"));
+  CHECK_EQ(task.day_offset, 1);
+  CHECK_EQ(task.minute, 17 * 60);
+  CHECK(hal::speech_text("{\"text\": \"Say \\\"hi\\\"\\nto Tom\\u2019s cat\"}", text));
+  CHECK(text == std::string("Say \"hi\" to Tom's cat"));
+  CHECK(hal::speech_text("{\"text\":\"\"}", text) && text.empty());
+  CHECK(!hal::speech_text("{\"detail\":\"Not authenticated\"}", text));
+  CHECK(!hal::speech_text("{\"text\":\"cut sho", text));
+  CHECK(!hal::speech_text("", text));
+}
 
 TEST(volume_settings) {
   Game g = fresh();

@@ -41,6 +41,14 @@ RUNS = [
     ("nine_days", SAVE, "2026-12-20 13:30",
      "wait 500; tour {dir}; screen Home; tap 175 405; wait 500; shot {dir}/home_after_water.bmp;"
      f" advance 480; {WAKE}; shot {{dir}}/report_card_on_wake.bmp; print"),
+    # New task: said, a voice server that fails, then typed ("we" and OK), with Retry going back to the words.
+    ("new_task", None, "2026-12-14 10:30",
+     "wait 500; screen New task; shot {dir}/new_task_listen.bmp; say Call mum tomorrow at five.; hold 233 223 600;"
+     " wait 200; shot {dir}/new_task_working.bmp; wait 1500; shot {dir}/new_task_heard.bmp; tap 309 329; wait 500;"
+     " screen New task; say -; hold 233 223 600; wait 1500; shot {dir}/new_task_failed.bmp; tap 265 394; wait 300;"
+     " tap 115 173; tap 150 173; wait 300; shot {dir}/new_task_typing.bmp; tap 415 321; wait 300;"
+     " shot {dir}/new_task_typed.bmp; tap 157 329; wait 300; shot {dir}/new_task_retry.bmp; tap 415 321; wait 300;"
+     " tap 309 329; wait 500; screen Tasks; shot {dir}/tasks_added.bmp; tour {dir}; print"),
     ("no_card", None, "2026-12-14 10:30", "wait 500; tour {dir}; print"),
 ]
 PACK = None  # the asset pack, if given: every run but "no_card" has a card folder holding it

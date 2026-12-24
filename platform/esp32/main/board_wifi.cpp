@@ -330,6 +330,59 @@ bool wifi_http_get(const std::string& url, uint64_t from, const std::function<bo
   return ok;
 }
 
+int wifi_http_post(const HttpPost& post, std::string& reply, std::string& why) {
+  reply.clear();
+  if (!s_started || !has_bits(kConnected)) {
+    why = "not connected to Wi-Fi";
+    return 0;
+  }
+  esp_http_client_config_t config = {};
+  config.url = post.url.c_str();
+  config.method = HTTP_METHOD_POST;
+  config.timeout_ms = post.timeout_ms;
+  config.buffer_size_tx = kHttpRequestBytes;
+  config.crt_bundle_attach = esp_crt_bundle_attach; // https://: checked as in wifi_http_get()
+  esp_http_client_handle_t client = esp_http_client_init(&config);
+  if (!client) {
+    why = "out of memory";
+    return 0;
+  }
+  esp_http_client_set_header(client, "Content-Type", post.content_type.c_str());
+  if (!post.bearer.empty()) esp_http_client_set_header(client, "Authorization", ("Bearer " + post.bearer).c_str());
+  size_t total = 0;
+  for (const HttpPost::Part& part : post.body) total += part.size;
+
+  esp_wifi_set_ps(WIFI_PS_NONE); // as in wifi_http_get()
+  int status = 0;
+  bool sent = esp_http_client_open(client, (int)total) == ESP_OK;
+  if (!sent) why = "can't reach the server";
+  for (const HttpPost::Part& part : post.body) {
+    for (size_t at = 0; sent && at < part.size;) {
+      int wrote =
+          esp_http_client_write(client, (const char*)part.data + at, (int)std::min(kHttpPieceBytes, part.size - at));
+      sent = wrote > 0;
+      if (sent) at += (size_t)wrote;
+      if (!sent) why = "the connection broke";
+    }
+  }
+  if (sent) {
+    if (esp_http_client_fetch_headers(client) >= 0) status = esp_http_client_get_status_code(client);
+    if (status <= 0) {
+      status = 0;
+      why = "no answer";
+    }
+  }
+  if (status > 0) {
+    reply.resize(post.reply_max);
+    int got = esp_http_client_read_response(client, reply.data(), (int)reply.size());
+    reply.resize(got > 0 ? (size_t)got : 0);
+  }
+  esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+  esp_http_client_close(client);
+  esp_http_client_cleanup(client);
+  return status;
+}
+
 void wifi_start() {
   setenv("TZ", kTimezone, 1);
   tzset();

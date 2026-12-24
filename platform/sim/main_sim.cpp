@@ -8,7 +8,7 @@
 // Script commands (separated by ';'):
 //   wait MS | tap X Y | hold X Y MS | drag X1 Y1 X2 Y2 MS | key C | advance MINUTES | shot FILE | print
 //   press X Y | release   (keep a finger down across other commands, e.g. a shot while a button is held)
-//   say TEXT   (the next voice recording hears TEXT instead of a canned phrase)
+//   say TEXT   (the next voice recording hears TEXT instead of a canned phrase; `say -` makes it fail)
 //   battery PERCENT [plugged] | battery none   (the pretend battery)
 //   screen NAME (go to that page or open that overlay, e.g. "screen Weight plan")
 //   wifi NAME  (the pretend Wi-Fi joins that network, as if chosen on the Wi-Fi screen)
@@ -74,8 +74,11 @@ struct Pointer {
   bool pressed = false;
 } g_ptr;
 
-// Placeholder speech to text: there is no microphone backend yet, so a recording
-// "hears" the next canned phrase (or the text a script gave with `say`).
+// Pretend speech to text: a recording "hears" the next canned phrase (or the text a script gave with `say`), after
+// a moment, as the board's speech server takes. `say -` makes it fail.
+constexpr uint32_t kSimSpeechMs = 800;
+hal::SpeechStatus g_speech;
+uint32_t g_speech_ready_at = 0;
 std::string g_next_speech;
 int g_speech_index = 0;
 const char* const kCannedSpeech[] = {
@@ -337,18 +340,28 @@ class SimPlatform : public hal::Platform {
     if (g_wifi_ssid == ssid) g_wifi_ssid.clear();
   }
 
-  void speech_begin() override { std::printf("[sim] listening...\n"); }
-
-  bool speech_end(std::string& text) override {
-    if (!g_next_speech.empty()) {
-      text = g_next_speech;
-      g_next_speech.clear();
-    } else {
+  std::string speech_problem() override { return ""; }
+  void speech_begin() override {
+    g_speech = {hal::SpeechState::Recording, ""};
+    std::printf("[sim] listening...\n");
+  }
+  void speech_end() override {
+    if (g_speech.state != hal::SpeechState::Recording) return;
+    g_speech.state = hal::SpeechState::Working;
+    g_speech_ready_at = lv_tick_get() + kSimSpeechMs;
+  }
+  void speech_cancel() override { g_speech = {}; }
+  hal::SpeechStatus speech_status() override {
+    if (g_speech.state != hal::SpeechState::Working || lv_tick_get() < g_speech_ready_at) return g_speech;
+    std::string text = g_next_speech;
+    g_next_speech.clear();
+    if (text == "-") return g_speech = {hal::SpeechState::Failed, "Can't reach the voice server"};
+    if (text.empty()) {
       int n = (int)(sizeof kCannedSpeech / sizeof kCannedSpeech[0]);
       text = kCannedSpeech[g_speech_index++ % n];
     }
     std::printf("[sim] heard \"%s\"\n", text.c_str());
-    return true;
+    return g_speech = {hal::SpeechState::Heard, text};
   }
 
   // Updates: the simulator takes the firmware and throws it away; "restarting" only says so.

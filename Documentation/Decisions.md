@@ -125,8 +125,8 @@ tick, a heart and a hop).
 | Vitamins | One: "Multivitamin" at 09:00; the time is set in Settings (15-minute steps). Several doses are supported by the rules, and the Home button takes them in order. A dose untaken an hour after its reminder makes the cat unwell | Default |
 | Activity reminder | Daily at a time set in Settings (default 18:00), if the activity goal isn't met. It waits while a timer runs. An hour later, with the goal still unmet and no timer running, the cat is restless | Default |
 | Tasks | A scrolling list (up to 20) above a **+ New task** button, in three groups under coloured headings: **Done** (green, kept at the top), **Late** (red) and **To do**; each in time order. A **▼ N more** chip shows while tasks are hidden below, and a small **▲** (no words) while there are more above; tap either to scroll. The list opens scrolled to the bottom each time you come to the page, and jumps to the bottom when a task is added. Tap a task to complete it (with Undo); tap a completed task to reopen it. Tasks without a date show until done; overdue tasks carry over. A task still open 15 minutes after its time flashes red (so does one carried over from an earlier day) | Default |
-| Adding tasks | By voice: **+ New task**, hold the mic button and speak. The transcript is turned into a title, day and time; chips fix the day (Today / Tomorrow / No date) and clear the time; **Save** or **Retry** | Default |
-| Speech to text | Placeholder: the simulator "hears" a canned phrase (or the text given with the script command `say`). The device backend is still to choose (an on-device model is too big for the ESP32-S3; most likely the recording is sent to a Whisper server over Wi-Fi) | Provisional |
+| Adding tasks | By voice: **+ New task**, hold the mic button and speak; or tap **Type** there and write it on a keyboard (up to 80 characters). The words are turned into a title, day and time; chips fix the day (Today / Tomorrow / No date) and clear the time; **Save** or **Retry** | Default |
+| Speech to text | The board records at most 10 s and sends it over Wi-Fi to a speech server you run (Whisper, through OpenAI's transcription API), `faster-whisper-base.en` unless set otherwise (Decisions_to_review.md, D73). The simulator "hears" a canned phrase (or the text given with the script command `say`) | An on-device model is too big for the ESP32-S3 | Default |
 | Understanding a spoken task | Rule-based ([src/game/features/task_parse.cpp](../src/game/features/task_parse.cpp)): today/tonight/tomorrow, "at five", "5:30", "5pm", noon, midnight, morning/afternoon/evening. A bare hour from 1 to 6 means afternoon; "tonight" makes any hour pm. Leading "remind me to", "I need to", "add" are removed | Default |
 | Alarm | One alarm, default 07:00 on weekdays, **off** until switched on. Repeat cycles Every day → Weekdays → Weekends. Stroke the cat to stop it; snooze is 9 min; it stops by itself after 10 min | Default |
 
@@ -243,7 +243,6 @@ These are in [Idea.md](Idea.md) but not in this first version:
 - **Hats and idle animations as level unlocks:** levels unlock room items and wallpapers so far.
 - **The "best shape" plaque** as a room item.
 - **Mini-games, cat dreams, photo album, seasonal events.**
-- **Speech-to-text backend** for voice tasks (the simulator uses canned phrases).
 - **Companion web page:** naming several vitamins, longer history charts, editing tasks.
 - **Weather and social features.** (Wi-Fi and NTP time sync are built; see the Technology table.)
 - **Tuning on the real board:** the ESP32 drivers (display, touch, speaker, IMU, RTC, Wi-Fi) are written, but the IMU

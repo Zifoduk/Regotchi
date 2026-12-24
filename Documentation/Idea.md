@@ -64,7 +64,7 @@ Weight tracking is a core part of the product and cannot be turned off.
 
 ## 3. Tasks
 
-- Tasks are added **by voice**: press + New task, hold the mic and say "call mum tomorrow at five". The device works out the title, day and time, and you confirm. The speech-to-text backend is still to be chosen (likely a Whisper server over Wi-Fi); the simulator uses canned phrases for now.
+- Tasks are added **by voice** (or typed on a keyboard): press + New task, hold the mic and say "call mum tomorrow at five". The device works out the title, day and time, and you confirm. The recording goes to a Whisper server over Wi-Fi; the simulator uses canned phrases.
 - Longer editing can still happen on the web config page.
 - The device shows a short daily list (up to 4 items). Tap a task to complete it, and the cat celebrates.
 - Tasks can have an optional due time, and the cat reminds you when one is due.
@@ -435,8 +435,7 @@ what is left, in the order to do it. Earlier steps make the later ones safer or 
    yet: hats, backgrounds and idle animations as unlocks, and the "best shape" plaque.
 6. **Gamification v3, item 3 (built):** the boss in the corner of Home, more battered as its HP drops, with
    "-5" damage numbers flying into it; the knock-out celebration was already there.
-7. **Voice tasks.** Choose the speech-to-text backend (most likely a Whisper server over Wi-Fi), then build the
-   recording and upload on the board. Until then the board cannot add tasks.
+7. **Voice tasks (built).** The board records and sends to a Whisper server over Wi-Fi, and tasks can be typed too.
 8. **Web config page.** Task editing, naming several vitamins, history charts and CSV export. It builds on the
    Wi-Fi code and benefits from the saved data being settled.
 9. **First-run and final polish.**
