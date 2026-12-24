@@ -124,6 +124,9 @@ void on_click_and_repeat(lv_obj_t* widget, Action action);
 void on_hold(lv_obj_t* widget, const char* hint, Action action);
 // A stroke: runs the action each time a finger moves `distance` pixels across the widget.
 void on_stroke(lv_obj_t* widget, int distance, Action action);
+// Dragging on a widget: runs the action as a finger touches down on it (`moved` false), then each time the finger
+// moves (`moved` true). `x` and `y` are the finger's place, measured from the widget's centre.
+void on_drag(lv_obj_t* widget, std::function<void(int x, int y, bool moved)> action);
 // A switch was flipped. `on` is its new position.
 void on_toggle(lv_obj_t* sw, std::function<void(bool on)> action);
 // Any other LVGL event, e.g. LV_EVENT_PRESSED or LV_EVENT_RELEASED.

@@ -9,6 +9,10 @@ release since the one it had (the What's new screen), and GitHub's release page 
 
 `tools/changelog.py` reads this file and builds it into the firmware.
 
+## v1.2.0
+
+- Set a new task's time on a clock face, like on Android: tap or drag to the hour, then the minute
+
 ## v1.1.0
 
 - Say a new task out loud, or type it on the new keyboard

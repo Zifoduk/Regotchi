@@ -781,6 +781,33 @@ void on_stroke(lv_obj_t* widget, int distance, Action action) {
   lv_obj_add_event_cb(widget, stroke_event, LV_EVENT_DELETE, stroke);
 }
 
+using DragAction = std::function<void(int x, int y, bool moved)>;
+
+static void drag_event(lv_event_t* e) {
+  DragAction* action = (DragAction*)lv_event_get_user_data(e);
+  lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_DELETE) {
+    delete action;
+    return;
+  }
+  bool moved = code == LV_EVENT_PRESSING;
+  lv_point_t step, finger;
+  lv_indev_get_vect(lv_indev_active(), &step);
+  if (moved && step.x == 0 && step.y == 0) return; // PRESSING comes many times a second, even from a still finger
+  lv_indev_get_point(lv_indev_active(), &finger);
+  lv_area_t area;
+  lv_obj_get_coords((lv_obj_t*)lv_event_get_current_target(e), &area);
+  (*action)(finger.x - (area.x1 + area.x2) / 2, finger.y - (area.y1 + area.y2) / 2, moved);
+  update();
+}
+
+void on_drag(lv_obj_t* widget, DragAction action) {
+  DragAction* kept = new DragAction(std::move(action));
+  lv_obj_add_event_cb(widget, drag_event, LV_EVENT_PRESSED, kept);
+  lv_obj_add_event_cb(widget, drag_event, LV_EVENT_PRESSING, kept);
+  lv_obj_add_event_cb(widget, drag_event, LV_EVENT_DELETE, kept);
+}
+
 // ============================================================ Text
 
 std::string format(const char* fmt, ...) {
