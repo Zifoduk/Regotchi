@@ -1,0 +1,55 @@
+version 2
+adopted 1779964200
+last_day 20801
+goals 8 30
+reminders 540 1080
+progress 0 25 3000 500
+stars 120
+founder 0
+streaks 0 0 0 0 0 0 0 0 -1 0 -1 -1
+pantry 1
+away -1 -1 0 -1
+body 0.00 0.00 0.00 0 -1 0
+vitamin 540 Multivitamin
+next_task 1
+alarm 0 420 31 0 0 -1 0
+pomodoro_settings 25 5 15 4 4
+pomodoro 0 0 0 0 0 0 0
+focus 0 0 0 0
+trip_exercise 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0
+trip_focus 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0
+trip_unread 0
+focus_type 0 0
+season 12161 0 0
+best_minutes 0 0 0 0 0 0 0 0
+souvenirs 0 0 0 0 0 0 0 0
+plan 0 0.50 -1 -1 0.00
+activity 0 0 0 0 0 0
+settings 0 3 25 1
+volume 80 50 100 100
+boss 2972 300 300 0 1 0 -1 -1 -1
+challenge 2972 -1 0 -1
+featured 2972 moon_poster rug_star clock
+lifetime 0 0 0 0 0 0 0 0
+room 0 -1 -1 -1 -1
+gifts 0 0
+own food_kibble 7
+own moon_poster 1
+own bunting 1
+own aquarium 1
+own rug_star 1
+own wall_stars 1
+own wear_beret 1
+own wear_bell 1
+own wear_glasses 1
+own fur_ginger 1
+place 0 moon_poster
+place 1 bunting
+place 2 aquarium
+place 3 rug_star
+wallpaper wall_stars
+wear 0 wear_beret
+wear 1 wear_bell
+wear 2 wear_glasses
+fur fur_ginger
+day 20801 0 0 -1 0 1 0 0 1 0 0 1 1 0 - -1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 -1 -1 0 0

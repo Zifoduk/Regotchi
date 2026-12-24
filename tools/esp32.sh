@@ -8,6 +8,14 @@
 #   tools/esp32.sh batterylog save the board's battery log to battery_log.csv here and summarise it
 #                             (add --clear to wipe it on the board afterwards, --out FILE for another file)
 #   tools/esp32.sh erase      wipe the whole flash, including the saved game
+#   tools/esp32.sh package    build the firmware and the asset pack and make an update package in build/card/UPDATE
+#                             (copy that folder to the memory card; the device offers it at the next start)
+#   tools/esp32.sh look SAVE  the look-only build: a firmware that runs the game in SAVE (built in) and never saves
+#                             or passes its trial, to time the screens on a device without touching its game; its
+#                             update package (with the asset pack) is in build/look/UPDATE. Restart the device to
+#                             go back to the firmware before it
+#   tools/esp32.sh serve      serve build/card/UPDATE over Wi-Fi (tools/serve_update.py); on the board's console,
+#                             `update get <the address it prints>` downloads it onto the card and offers it
 #
 # Extra arguments go to idf.py, e.g. tools/esp32.sh flash -p /dev/ttyACM1
 # ESP-IDF is expected in ~/esp/esp-idf (or set IDF_PATH).
@@ -46,6 +54,7 @@ check_port() {
 
 cmd="${1:-build}"
 shift || true
+CALLER="$PWD"
 cd "$PROJ"
 case "$cmd" in
   build)   idf.py build "$@" ;;
@@ -60,5 +69,18 @@ case "$cmd" in
   time)    check_port; python "$ROOT/tools/set_time.py" ;;
   batterylog) check_port; cd - >/dev/null; python "$ROOT/tools/battery_log.py" "$@" ;; # the CSV goes where you are
   erase)   check_port; idf.py erase-flash "$@" ;;
-  *)       sed -n '2,14p' "$0"; exit 1 ;;
+  package) idf.py build "$@"
+           python "$ROOT/tools/make_pack.py" --out "$ROOT/build/card/ASSETS.PAK"
+           python "$ROOT/tools/make_update.py" "$PROJ/build/tamagotchi.bin" --pack "$ROOT/build/card/ASSETS.PAK" \
+             --out "$ROOT/build/card" ;;
+  look)    save="$(cd "$CALLER" && realpath "${1:?the save to build in, e.g. tools/look_only/sample_save.txt}")"
+           shift
+           # A version of its own, look-MMDDhhmm: never a real one, and a new one each build (a look-only firmware fails
+           # its trial, and the device won't take a version that failed again)
+           idf.py -B build_look -DPET_LOOK_ONLY="$save" -DPROJECT_VER="look-$(date +%m%d%H%M)" build "$@"
+           python "$ROOT/tools/make_pack.py" --out "$ROOT/build/card/ASSETS.PAK"
+           python "$ROOT/tools/make_update.py" "$PROJ/build_look/tamagotchi.bin" --pack "$ROOT/build/card/ASSETS.PAK" \
+             --out "$ROOT/build/look" ;;
+  serve)   python "$ROOT/tools/serve_update.py" "$@" ;;
+  *)       sed -n '2,18p' "$0"; exit 1 ;;
 esac

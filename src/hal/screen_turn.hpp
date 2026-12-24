@@ -111,18 +111,47 @@ inline void turn_band(const uint16_t* picture, float angle_deg, int x1, int y1, 
   float centre = kTurnScreen / 2.0f;
   const float one = 65536.0f;
   int32_t step_x = (int32_t)std::lround(c * one), step_y = (int32_t)std::lround(-s * one);
-  for (int y = y1; y <= y2; y++) {
+  // Upright or upside down (one of the case's steps), each panel row is one picture row, forwards or backwards:
+  // copy it straight, with no sums per pixel. The pixels are the ones the sums below would pick.
+  bool row_to_row = step_y == 0 && (step_x == 65536 || step_x == -65536);
+  int width = x2 - x1 + 1;
+  // Where the picture pixel for panel pixel x1 of row y is, 16 bits after the point.
+  auto row_start = [&](int y, int32_t& sx, int32_t& sy) {
     float dx = x1 + 0.5f - centre, dy = y + 0.5f - centre;
-    int32_t sx = (int32_t)std::lround((centre + c * dx + s * dy) * one);
-    int32_t sy = (int32_t)std::lround((centre - s * dx + c * dy) * one);
+    sx = (int32_t)std::lround((centre + c * dx + s * dy) * one);
+    sy = (int32_t)std::lround((centre - s * dx + c * dy) * one);
+  };
+  // Row y of the band, stepping through the picture from the row's start.
+  auto draw_row = [&](int y, uint16_t* row) {
+    int32_t sx, sy;
+    row_start(y, sx, sy);
     for (int x = x1; x <= x2; x++) {
       int32_t px = sx >> 16, py = sy >> 16; // floor, also for negative values
       bool inside = (uint32_t)px < (uint32_t)kTurnScreen && (uint32_t)py < (uint32_t)kTurnScreen;
-      *out++ = inside ? picture[py * kTurnScreen + px] : 0;
+      *row++ = inside ? picture[py * kTurnScreen + px] : 0;
       sx += step_x;
       sy += step_y;
     }
+  };
+
+  if (row_to_row) {
+    for (int y = y1; y <= y2; y++, out += width) {
+      int32_t sx, sy;
+      row_start(y, sx, sy);
+      int py = sy >> 16, first = sx >> 16, last = first + (step_x > 0 ? width - 1 : 1 - width);
+      if ((uint32_t)py >= (uint32_t)kTurnScreen || std::min(first, last) < 0 || std::max(first, last) >= kTurnScreen) {
+        draw_row(y, out);
+        continue;
+      }
+      const uint16_t* from = picture + py * kTurnScreen + first;
+      if (step_x > 0)
+        std::copy(from, from + width, out);
+      else
+        for (int i = 0; i < width; i++) out[i] = from[-i];
+    }
+    return;
   }
+  for (int y = y1; y <= y2; y++, out += width) draw_row(y, out);
 }
 
 // Grows an area to even edges: the panel only takes areas that start on an even pixel and are an even

@@ -95,7 +95,7 @@ static int health_stat(const Game& game, Time now) {
   return health_for(missed);
 }
 
-// Mood: how much of today's task list is done, plus a little affection.
+// Mood: how much of today's task list is done, plus a little affection and today's treats, less hunger.
 static int mood_stat(const Game& game, Time now) {
   int today = day_of(now);
   std::vector<const Task*> tasks = game.tasks_today(now);
@@ -104,7 +104,9 @@ static int mood_stat(const Game& game, Time now) {
     if (task->done_day == today) done++;
   int base = tasks.empty() ? 70 : 40 + 60 * done / (int)tasks.size();
   int affection = std::min(balance::kMoodMaxAffection, game.day(today).pets * balance::kMoodPerPet);
-  return std::clamp(base + affection, 0, 100);
+  int treats = game.day(today).mood_bonus; // meals and treats (features/pantry.cpp)
+  int hunger = game.hungry(now) ? balance::kHungryMoodPenalty : 0;
+  return std::clamp(base + affection + treats - hunger, 0, 100);
 }
 
 Stats Game::stats(Time now) const {
@@ -140,6 +142,7 @@ Mood Game::mood(Time now) const {
   if (left.vitamin) return Mood::Unwell;
   if (left.weigh_in) return Mood::Heavy;
   if (left.activity) return Mood::Restless;
+  if (hungry(now)) return Mood::Hungry;
   Stats s = stats(now);
   int lowest = std::min({s.hydration, s.energy, s.health, s.mood});
   if (s.health < balance::kSickHealth) return Mood::Sick;
@@ -191,11 +194,18 @@ CatReport Game::cat_report(Time now) const {
     if (task->done_day == today) report.tasks_done++;
   report.pets = day(today).pets;
   report.pets_wanted = balance::kMoodMaxAffection / balance::kMoodPerPet;
+  report.hungry = hungry(now);
+  report.meals_left = meals_left();
+  report.treats = day(today).mood_bonus;
   return report;
 }
 
 LifeStage Game::life_stage(Time now) const {
-  int days_old = day_of(now) - day_of(state.adopted_at);
+  return life_stage_on(day_of(now));
+}
+
+LifeStage Game::life_stage_on(int day) const {
+  int days_old = day - day_of(state.adopted_at);
   if (days_old < balance::kKittenDays) return LifeStage::Kitten;
   if (days_old < balance::kYoungDays) return LifeStage::Young;
   if (days_old < balance::kAdultDays) return LifeStage::Adult;

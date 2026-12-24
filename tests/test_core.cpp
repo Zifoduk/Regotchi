@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -12,7 +13,13 @@
 #include "game/features/task_parse.hpp"
 #include "game/game.hpp"
 #include "hal/audio_mixer.hpp"
+#include "hal/card_folder.hpp"
+#include "hal/ed25519.hpp"
 #include "hal/screen_turn.hpp"
+#include "hal/sha512.hpp"
+#include "hal/update_download.hpp"
+#include "hal/update_package.hpp"
+#include "save_store.hpp"
 
 using namespace pet;
 
@@ -54,7 +61,16 @@ static bool has_event(const std::vector<Event>& ev, EventType t) {
   return false;
 }
 
+// A new game. Its trophies are already won (on day 0), so the tests that count a reward exactly see only that
+// reward; trophy tests use fresh_with_trophies().
 static Game fresh(Time now = at(0, 9)) {
+  Game g;
+  g.new_game(now);
+  for (int i = 0; i < kTrophyCount; i++) g.state.trophy_day[i] = 0;
+  return g;
+}
+
+static Game fresh_with_trophies(Time now = at(0, 9)) {
   Game g;
   g.new_game(now);
   return g;
@@ -66,11 +82,21 @@ static int move(Game& g, int d, int hour, int minutes, int type = 0) {
   return g.activity_finish(at(d, hour) + minutes * kMinute);
 }
 
-// Do every daily goal on a given day.
+// Do every daily goal on a given day (the tasks goal needs a task done).
 static void perfect_day(Game& g, int d) {
   for (int i = 0; i < g.state.water_goal; i++) g.drink(at(d, 10 + i % 8));
   g.take_vitamin(0, at(d, 9, 30));
+  g.complete_task(g.add_task("Tidy the desk", day_of(at(d, 12)), -1), at(d, 17));
   move(g, d, 18, 30);
+}
+
+// For tests that count one source's pay exactly: today's quests become ones these tests never do, and an open task
+// keeps the list from being cleared.
+int quest_kind_named(const char* text);
+static void only_tasks_pay(Game& g, int d) {
+  const char* kNever[] = {"Log your weight", "Take vitamins before 10:00", "Move for 60 minutes"};
+  for (int slot = 0; slot < 3; slot++) g.state.days[d].quest_swap[slot] = quest_kind_named(kNever[slot]);
+  g.add_task("Not today", d, -1);
 }
 
 // ------------------------------------------------------------------ time
@@ -171,11 +197,11 @@ TEST(cat_report_counts_what_is_left_today) {
 TEST(drinking_rewards_and_undo) {
   Game g = fresh();
   g.drink(at(0, 10));
-  CHECK_EQ(g.state.xp, balance::kRewardGlass.xp);
-  CHECK_EQ(g.state.coins, balance::kRewardGlass.coins);
+  CHECK_EQ(g.xp_in_level(), balance::kRewardGlass.xp);
+  CHECK_EQ(g.state.wallet.coins, balance::kRewardGlass.coins);
   CHECK(g.undo_drink(at(0, 10)));
-  CHECK_EQ(g.state.xp, 0);
-  CHECK_EQ(g.state.coins, 0);
+  CHECK_EQ(g.xp_in_level(), 0);
+  CHECK_EQ(g.state.wallet.coins, 0);
   CHECK(!g.undo_drink(at(0, 10)));
   for (int i = 0; i < 20; i++) g.drink(at(0, 11)); // rewards stop after goal + 4
   CHECK_EQ(g.day(day_of(at(0, 11))).glasses(), 20);
@@ -187,8 +213,8 @@ TEST(level_up) {
   for (int i = 0; i < 10; i++) g.drink(at(0, 12));
   g.take_vitamin(0, at(0, 12));
   move(g, 0, 13, 90);
-  CHECK(g.state.level >= 2);
-  CHECK(g.state.xp < g.xp_for_next_level());
+  CHECK(g.level() >= 2);
+  CHECK(g.xp_in_level() < g.xp_for_next_level());
 }
 
 TEST(perfect_day_doubles_coins) {
@@ -215,9 +241,10 @@ TEST(quests_are_stable_and_complete) {
   for (int i = 0; i < 3; i++) g.pet(at(0, 19));
   g.drink(at(0, 9));
   g.drink(at(0, 9));
-  // Every quest except "finish 2 tasks" and "before noon" ones is now done
+  // Every easy and medium quest except "finish 2 tasks" and "before noon" is now done
   for (auto& q : g.quests(at(0, 20)))
-    if (q.kind != 5 && q.kind != 0) CHECK(q.done);
+    if (q.kind != 5 && q.kind != 0 && q.tier < 2) CHECK(q.done);
+  for (int slot = 0; slot < 3; slot++) CHECK_EQ(g.quests(at(0, 20))[slot].tier, slot); // easy, medium, hard
 }
 
 // ------------------------------------------------------------------ streaks
@@ -242,7 +269,8 @@ TEST(three_of_four_goals_keep_streak) {
   Game g = fresh(at(0, 8));
   for (int i = 0; i < g.state.water_goal; i++) g.drink(at(0, 12));
   g.take_vitamin(0, at(0, 9));
-  // no activity; no tasks counts as met
+  g.complete_task(g.add_task("Call the bank", day_of(at(0, 9)), -1), at(0, 10));
+  // no activity
   g.tick(at(1, 8));
   CHECK_EQ(g.state.streaks.overall, 1);
   CHECK_EQ(g.state.streaks.activity, 0);
@@ -276,12 +304,13 @@ TEST(day_summary_counts_goals_quests_and_coins) {
   Game g = fresh(at(0, 8));
   int d = day_of(at(0, 12));
   DaySummary empty = g.day_summary(d);
-  CHECK_EQ(empty.goals_met, 1); // no tasks counts as met
-  CHECK(empty.tasks && !empty.water && !empty.streak_day);
+  CHECK_EQ(empty.goals_met, 0); // an empty task list doesn't meet the tasks goal
+  CHECK(!empty.tasks && !empty.water && !empty.streak_day);
   CHECK_EQ(empty.quests, 3);
 
   for (int i = 0; i < g.state.water_goal; i++) g.drink(at(0, 10 + i % 8));
   g.take_vitamin(0, at(0, 9, 30));
+  g.complete_task(g.add_task("Call the bank", d, -1), at(0, 11));
   DaySummary three = g.day_summary(d);
   CHECK_EQ(three.goals_met, 3);
   CHECK(three.water && three.vitamins && !three.activity);
@@ -301,16 +330,16 @@ TEST(day_summary_counts_goals_quests_and_coins) {
 }
 
 TEST(week_report_grades_the_week) {
-  // Adopted on Monday: four perfect days, then three days with nothing done (no tasks still counts as met).
+  // Adopted on Monday: four perfect days, then three days with nothing done (an empty task list isn't a goal met).
   Game g = fresh(at(3, 8));
   for (int d = 3; d < 7; d++) perfect_day(g, d);
   g.tick(at(9, 20));
   WeekReport report = g.week_report(day_of(at(9, 20)));
   CHECK_EQ(report.days, 7);
   CHECK_EQ(report.goals_possible, 28);
-  CHECK_EQ(report.goals_met, 4 * 4 + 3);
+  CHECK_EQ(report.goals_met, 4 * 4);
   CHECK_EQ(report.perfect_days, 4);
-  CHECK_EQ(report.grade, 'C'); // 19 of 28 is 67 %
+  CHECK_EQ(report.grade, 'C'); // 16 of 28 is 57 %
   CHECK(report.coins > 0);
   CHECK(std::string(report.boss) == boss_name(week_of_day(day_of(at(9, 20)))));
   CHECK_EQ(report.boss_hp, g.state.boss.hp);
@@ -705,6 +734,7 @@ TEST(pomodoro_expedition_bonuses) {
   g.set_pomodoro_long_break(0);
   g.set_pomodoro_rounds(3);
   int d = day_of(at(0, 10));
+  only_tasks_pay(g, d);
   int a = g.add_task("Write report", d, -1);
   int b = g.add_task("Email Sam", d, -1);
   int other = g.add_task("Not in the session", d, -1);
@@ -731,10 +761,10 @@ TEST(pomodoro_expedition_bonuses) {
   g.pomodoro_check_in_task(b, at(0, 10, 27)); // the check-in counts it for round 1
   CHECK_EQ(report.tasks, 2);
 
-  int coins = g.state.coins;
+  int coins = g.state.wallet.coins;
   g.undo_task(a, at(0, 10, 28)); // undoing takes the bonus back exactly
   CHECK_EQ(report.tasks, 1);
-  CHECK_EQ(g.state.coins, coins - balance::kRewardTask.coins - balance::kRewardPomodoroTask.coins);
+  CHECK_EQ(g.state.wallet.coins, coins - balance::kRewardTask.coins - balance::kRewardPomodoroTask.coins);
 
   g.tick(at(0, 10, 30)); // round 2
   CHECK(g.pomodoro_busy());
@@ -747,10 +777,10 @@ TEST(pomodoro_expedition_bonuses) {
   CHECK_EQ(report.lost_xp, balance::kPomodoroSkipPenalty.xp);
   CHECK_EQ(report.lost_coins, balance::kPomodoroSkipPenalty.coins);
   CHECK(g.state.pomodoro.bonus_task_ids.empty());
-  g.state.coins = 500; // coins never go below 0: give it some, so the next check sees the whole change
-  coins = g.state.coins;
+  g.state.wallet.coins = 500; // coins never go below 0: give it some, so the next check sees the whole change
+  coins = g.state.wallet.coins;
   g.undo_task(b, at(0, 10, 41)); // its bonus was already taken back
-  CHECK_EQ(g.state.coins, coins - balance::kRewardTask.coins);
+  CHECK_EQ(g.state.wallet.coins, coins - balance::kRewardTask.coins);
 
   g.pomodoro_skip(at(0, 10, 42)); // skipping a break costs nothing
   CHECK_EQ(report.skips, 1);
@@ -845,17 +875,17 @@ TEST(expedition_themes_bests_and_souvenirs) {
   CHECK_EQ(g.souvenirs_found(weights), 1);
 
   // Discarding takes back everything the trip earned, its souvenir too.
-  g.state.coins = 500;
-  int xp = g.state.xp, level = g.state.level;
+  g.state.wallet.coins = 500;
+  int xp = g.xp_in_level(), level = g.level();
   int earned_coins = g.state.focus.report.coins, earned_xp = g.state.focus.report.xp;
   g.activity_pause(at(0, 10, 26));
   g.activity_discard(at(0, 10, 27));
-  CHECK_EQ(g.state.coins, 500 - earned_coins);
-  if (g.state.level == level) CHECK_EQ(g.state.xp, xp - earned_xp);
+  CHECK_EQ(g.state.wallet.coins, 500 - earned_coins);
+  if (g.level() == level) CHECK_EQ(g.xp_in_level(), xp - earned_xp);
   CHECK_EQ(g.souvenirs_found(weights), 0);
   CHECK_EQ(g.state.best_minutes[weights], 12); // a discarded session sets no record
 
-  // With every souvenir of the theme found, the treasure brings coins instead.
+  // With every souvenir of the theme found, the treasure brings none, and no coins instead.
   const int dance = 2;
   g.state.souvenirs[dance] = (1u << balance::kSouvenirsPerTheme) - 1;
   g.set_focus_minutes(10);
@@ -863,9 +893,8 @@ TEST(expedition_themes_bests_and_souvenirs) {
   g.take_events();
   g.tick(at(0, 12, 10));
   const std::vector<Event> treasure = g.take_events();
-  const Event* souvenir = last_event(treasure, EventType::SouvenirFound);
-  CHECK(souvenir != nullptr);
-  if (souvenir) CHECK_EQ(souvenir->value, -1);
+  CHECK(last_event(treasure, EventType::SouvenirFound) == nullptr);
+  CHECK(has_event(treasure, EventType::FocusDone));
   CHECK_EQ(g.state.focus.report.souvenir, -1);
 
   Game loaded = fresh(); // the records survive a restart
@@ -884,8 +913,14 @@ TEST(weekly_boss) {
   for (int h = 10; h < 20; h++) move(g, 0, h, 59);
   CHECK_EQ(g.state.boss.hp, 0);
   CHECK_EQ(g.state.boss.defeated, 1);
-  g.tick(at(3, 8)); // Monday: a new boss
-  CHECK_EQ(g.state.boss.hp, balance::kBossHp);
+  int damage = g.state.boss.damage; // all the week's damage, also after the K.O.
+  CHECK(damage > hp0);
+  g.tick(at(3, 8)); // Monday: a new boss, one tier up, from the damage done last week
+  CHECK_EQ(g.state.boss.tier, 2);
+  CHECK_EQ(g.state.boss.past_damage[0], damage);
+  int hp = std::max(balance::kBossMinHp, damage * balance::kBossHpPercent / 100);
+  CHECK_EQ(g.state.boss.max_hp, hp * (100 + balance::kBossTierPercent) / 100);
+  CHECK_EQ(g.state.boss.hp, g.state.boss.max_hp);
 }
 
 static const Event* find_event(const std::vector<Event>& events, EventType type) {
@@ -910,8 +945,8 @@ TEST(boss_hits_and_loot) {
   CHECK(loot != nullptr);
   if (loot) {
     CHECK(g.owns_item(loot->value));
-    CHECK(kRoomItems[loot->value].rarity != Rarity::Common);
-    CHECK_EQ(g.placed_item(kRoomItems[loot->value].spot), loot->value); // its spot was empty
+    CHECK(kCatalog[loot->value].rarity != Rarity::Common);
+    CHECK(g.item_in_use(loot->value)); // its place was empty
   }
   // Undoing a habit after the K.O. heals nobody and takes no loot back.
   g.undo_drink(at(0, 21));
@@ -928,20 +963,20 @@ TEST(shop_buy_place_and_undo) {
   CHECK_EQ(g.next_unlock(), plant);
   CHECK(!g.buy_item(rug, at(0, 9))); // no coins yet
 
-  g.state.coins = 1000;
+  g.state.wallet.coins = 1000;
   CHECK(g.buy_item(rug, at(0, 9)));
-  CHECK_EQ(g.state.coins, 1000 - balance::kItemPrices[rug].coins);
+  CHECK_EQ(g.state.wallet.coins, 1000 - balance::kCatalogRules[rug].price.coins);
   CHECK(g.owns_item(rug));
   CHECK_EQ(g.placed_item(RoomSpot::Rug), rug); // an empty spot is filled straight away
   CHECK(!g.buy_item(rug, at(0, 9)));           // only one of each
 
   g.undo_buy(rug, at(0, 9));
-  CHECK_EQ(g.state.coins, 1000);
+  CHECK_EQ(g.state.wallet.coins, 1000);
   CHECK(!g.owns_item(rug));
   CHECK_EQ(g.placed_item(RoomSpot::Rug), -1);
 
   CHECK(!g.buy_item(plant, at(0, 9))); // still locked
-  g.state.level = 6;
+  g.state.wallet.xp_total = xp_to_reach(6);
   CHECK(g.buy_item(rug, at(0, 9)));
   CHECK(g.buy_item(star_rug, at(0, 9)));
   CHECK_EQ(g.placed_item(RoomSpot::Rug), rug); // a full spot keeps what it has
@@ -952,17 +987,68 @@ TEST(shop_buy_place_and_undo) {
   g.place_item(plant); // not owned
   CHECK_EQ(g.placed_item(RoomSpot::Floor), -1);
 
-  g.state.level = 99;
+  g.state.wallet.xp_total = xp_to_reach(99);
   CHECK(!g.item_unlocked(golden_fish)); // legendary items are never sold
   CHECK(!g.buy_item(golden_fish, at(0, 9)));
   CHECK(!g.buy_item(-1, at(0, 9)));
-  CHECK(!g.buy_item(kRoomItemCount, at(0, 9)));
-  CHECK_EQ(g.next_unlock(), -1);
+  CHECK(!g.buy_item(kCatalogCount, at(0, 9)));
+  int next = g.next_unlock(); // what is left waits for something other than a level
+  CHECK(next >= 0);
+  if (next >= 0) CHECK(g.item_missing(next).gate != Gate::Level);
+}
+
+TEST(the_featured_stock_can_be_bought_before_its_gate) {
+  Game g = fresh(at(0, 8));
+  g.tick(at(0, 8)); // the first tick picks it
+  int week = week_of_day(g.state.last_day);
+  CHECK_EQ(g.state.featured.week, week);
+  // The entries still locked that it may pick from: the kFeaturedFrom nearest by level.
+  std::vector<int> locked;
+  for (int item = 0; item < kCatalogCount; item++)
+    if (g.item_price(item).sold() && !is_consumable(kCatalog[item].kind) && !g.item_unlocked(item) &&
+        upgrade_base(item) < 0 && g.season_of_item(item) < 0)
+      locked.push_back(item);
+  std::stable_sort(locked.begin(), locked.end(), [&](int a, int b) { return g.item_level(a) < g.item_level(b); });
+  int nearest = g.item_level(locked[balance::kFeaturedFrom - 1]);
+  std::vector<int> picks(std::begin(g.state.featured.items), std::end(g.state.featured.items));
+  for (int item : picks) {
+    CHECK(item >= 0);
+    CHECK(g.item_featured(item));
+    CHECK(!g.item_unlocked(item));
+    CHECK(g.item_level(item) <= nearest);
+  }
+  CHECK(picks[0] != picks[1] && picks[1] != picks[2] && picks[0] != picks[2]);
+  int other = -1; // a locked entry that isn't featured stays locked
+  for (int item : locked)
+    if (!g.item_featured(item)) other = item;
+  CHECK(other >= 0);
+
+  g.state.wallet.coins = 100000, g.state.wallet.stars = 1000;
+  CHECK(!g.buy_item(other, at(0, 9)));
+  int first = picks[0];
+  CHECK(g.buy_item(first, at(0, 9)));
+  CHECK(g.owns_item(first));
+  CHECK(!g.item_featured(first)); // bought: there is nothing left to feature
+  g.undo_buy(first, at(0, 9));
+  CHECK(!g.owns_item(first));
+  CHECK(g.item_featured(first));
+
+  // The same picks all week, even once more is unlocked, and after a save and a load.
+  g.state.wallet.xp_total = xp_to_reach(8);
+  g.tick(at(2, 9));
+  CHECK(std::equal(picks.begin(), picks.end(), g.state.featured.items));
+  Game h;
+  CHECK(h.deserialize(g.serialize()));
+  CHECK_EQ(h.state.featured.week, week);
+  CHECK(std::equal(picks.begin(), picks.end(), h.state.featured.items));
+  // A new week picks again.
+  g.tick(at(7, 9));
+  CHECK_EQ(g.state.featured.week, week_of_day(day_of(at(7, 9))));
 }
 
 TEST(level_up_unlocks_shop_items) {
   Game g = fresh(at(0, 8));
-  g.state.xp = g.xp_for_next_level() - 1;
+  g.state.wallet.xp_total = xp_to_reach(g.level() + 1) - 1;
   g.take_events();
   g.drink(at(0, 9));
   const std::vector<Event> events = g.take_events();
@@ -976,10 +1062,11 @@ TEST(mystery_gifts) {
   Game g = fresh(at(0, 8));
   g.add_task("Stretch", day_of(at(0, 8)), -1);
   g.complete_task(1, at(0, 8));
-  perfect_day(g, 0); // a Perfect Day always brings a present
-  CHECK_EQ(g.day(day_of(at(0, 9))).gifts_found, 1);
-  CHECK_EQ(g.state.room.gifts_waiting, 1);
+  perfect_day(g, 0);                            // a Perfect Day always brings a present ...
   for (int i = 0; i < 6; i++) g.pet(at(0, 21)); // more quests may be done, but one gift a day is the limit
+  CHECK_EQ(g.state.room.gifts_waiting, 0);      // ... in the morning, when nothing can undo the day any more
+  g.tick(at(1, 7));
+  CHECK_EQ(g.day(day_of(at(0, 9))).gifts_found, 1);
   CHECK_EQ(g.state.room.gifts_waiting, 1);
 
   g.take_events();
@@ -992,12 +1079,12 @@ TEST(mystery_gifts) {
   g.open_gift(at(0, 21)); // nothing left to open
   CHECK_EQ(g.state.room.gifts_opened, 1);
 
-  // Once every item is owned, a present holds coins.
-  g.state.room.owned = (1u << kRoomItemCount) - 1;
+  // Once every item is owned, a present found earlier holds a toy, not coins, and no more are found.
+  for (int i = 0; i < kCatalogCount; i++) g.state.room.owned[i] = (uint8_t)kCatalog[i].stack;
   g.state.room.gifts_waiting = 1;
-  int coins = g.state.coins;
+  int coins = g.state.wallet.coins;
   g.open_gift(at(0, 21));
-  CHECK_EQ(g.state.coins, coins + balance::kGiftCoins);
+  CHECK_EQ(g.state.wallet.coins, coins);
   const std::vector<Event> second = g.take_events();
   opened = find_event(second, EventType::GiftOpened);
   CHECK(opened != nullptr);
@@ -1006,10 +1093,13 @@ TEST(mystery_gifts) {
 
 TEST(room_saves_and_loads) {
   Game g = fresh(at(0, 8));
-  g.state.coins = 500;
+  g.state.wallet.coins = 500;
   g.buy_item(0, at(0, 9));
   g.state.room.gifts_waiting = 2;
   std::string text = g.serialize();
+  CHECK(text.find("own rug_round 1\n") != std::string::npos); // saved by key ...
+  CHECK(text.find("place 3 rug_round\n") != std::string::npos);
+  CHECK(text.find("room 1 -1 -1 -1 0\n") != std::string::npos); // ... and by number, for older firmware
   Game h;
   CHECK(h.deserialize(text));
   CHECK(h.serialize() == text);
@@ -1017,11 +1107,812 @@ TEST(room_saves_and_loads) {
   CHECK_EQ(h.placed_item(RoomSpot::Rug), 0);
   CHECK_EQ(h.state.room.gifts_waiting, 2);
 
-  // A spot holding an item that is not owned, doesn't exist or belongs elsewhere is emptied on loading.
-  std::string broken = text;
+  // A save from before the keys has only the "room" line. A spot holding an item that is not owned, doesn't exist
+  // or belongs elsewhere is emptied on loading.
+  std::string old; // the save without its "own" and "place" lines
+  std::istringstream lines(text);
+  for (std::string line; std::getline(lines, line);)
+    if (line.rfind("own ", 0) != 0 && line.rfind("place ", 0) != 0) old += line + "\n";
+  CHECK(h.deserialize(old));
+  CHECK(h.owns_item(0));
+  CHECK_EQ(h.placed_item(RoomSpot::Rug), 0);
+  std::string broken = old;
   broken.replace(broken.find("room 1 -1 -1 -1 0"), 17, "room 1 0 77 -1 -1");
   CHECK(h.deserialize(broken));
   for (int spot = 0; spot < kRoomSpots; spot++) CHECK_EQ(h.state.room.placed[spot], -1);
+}
+
+TEST(the_catalogue_is_saved_by_key) {
+  Game g = fresh(at(0, 8));
+  int night = find_catalog_entry("wall_night"), cushion = find_catalog_entry("cushion");
+  CHECK(night >= 0 && cushion >= 0);
+  Room& room = g.state.room;
+  room.owned[night] = room.owned[cushion] = 1;
+  room.wallpaper = night;
+  room.placed[(int)RoomSpot::Floor] = cushion;
+  std::string text = g.serialize();
+  CHECK(text.find("wallpaper wall_night\n") != std::string::npos);
+  // The "room" line only has room for the first 32 entries: these are past them, or not, and load by key either way.
+  text += "own something_from_a_newer_firmware 3\nplace 1 something_else\n";
+  Game h;
+  CHECK(h.deserialize(text));
+  CHECK(h.owns_item(night));
+  CHECK(h.owns_item(cushion));
+  CHECK_EQ(h.wallpaper(), night);
+  CHECK_EQ(h.placed_item(RoomSpot::Floor), cushion);
+  CHECK_EQ(h.placed_item(RoomSpot::WallRight), -1); // an unknown key leaves the spot empty
+
+  // A wallpaper that isn't owned, or isn't a wallpaper, is taken down.
+  std::string broken = g.serialize();
+  broken.replace(broken.find("wallpaper wall_night"), 20, "wallpaper cushion");
+  CHECK(h.deserialize(broken));
+  CHECK_EQ(h.wallpaper(), -1);
+}
+
+TEST(the_catalogue_is_whole) {
+  CHECK(kCatalogCount <= kCatalogSlots);
+  // The first version's room items keep their numbers: older firmware reads them so.
+  const char* const kFirst[] = {"rug_round",    "plant",       "fish_picture", "clock",
+                                "scratch_post", "rug_star",    "moon_poster",  "fish_bowl",
+                                "bunting",      "golden_fish", "rug_royal",    "rainbow_lamp"};
+  for (int i = 0; i < 12; i++) CHECK(std::string(kCatalog[i].key) == kFirst[i]);
+  for (int i = 0; i < kCatalogCount; i++) {
+    CHECK_EQ(find_catalog_entry(kCatalog[i].key), i); // every key is used once
+    const balance::CatalogRule& rule = balance::kCatalogRules[i];
+    if (kCatalog[i].rarity == Rarity::Legendary || kCatalog[i].kind == Kind::Founder) CHECK(!rule.price.sold());
+    if (rule.price.sold()) CHECK(rule.need.level >= 1);
+  }
+  // Every level up to kLevelsThatUnlock puts something new in the shop.
+  for (int level = 2; level <= balance::kLevelsThatUnlock; level++) {
+    bool something = false;
+    for (int i = 0; i < kCatalogCount; i++)
+      something |= balance::kCatalogRules[i].price.sold() && balance::kCatalogRules[i].need.level == level;
+    if (!something) std::printf("  level %d unlocks nothing\n", level);
+    CHECK(something);
+  }
+}
+
+TEST(gates_say_what_is_missing) {
+  Game g = fresh(at(0, 8));
+  Requirement need{.level = 3, .bond_level = 2, .best_streak = 10, .bosses = 2, .stage = LifeStage::Adult};
+  CHECK(g.check(need).gate == Gate::Level);
+  CHECK_EQ(g.check(need).need, 3);
+  g.state.wallet.xp_total = xp_to_reach(3);
+  CHECK(g.check(need).gate == Gate::Bond);
+  g.state.bond = balance::kBondPerLevel;
+  CHECK(g.check(need).gate == Gate::Streak);
+  g.state.streaks.best_overall = 10;
+  CHECK(g.check(need).gate == Gate::Bosses);
+  g.state.boss.defeated = 2;
+  CHECK(g.check(need).gate == Gate::Stage);
+  CHECK_EQ(g.check(need).need, (int)LifeStage::Adult);
+  g.tick(at(balance::kYoungDays, 8)); // grown up
+  CHECK(g.check(need).met());
+
+  // The shop's gates use the same check: the aquarium needs bond 5 as well as its level.
+  int aquarium = find_catalog_entry("aquarium");
+  g.state.wallet.xp_total = xp_to_reach(balance::kCatalogRules[aquarium].need.level);
+  g.state.bond = 0;
+  CHECK(g.item_missing(aquarium).gate == Gate::Bond);
+  CHECK(!g.item_unlocked(aquarium));
+}
+
+TEST(stars_buy_things_and_an_undo_gives_them_back) {
+  Game g = fresh(at(0, 8));
+  int night = find_catalog_entry("wall_night");
+  const balance::CatalogRule& rule = balance::kCatalogRules[night];
+  CHECK(rule.price.stars > 0);
+  g.state.wallet.xp_total = xp_to_reach(rule.need.level);
+  g.state.streaks.best_overall = rule.need.best_streak;
+  CHECK(g.item_unlocked(night));
+  g.state.wallet.stars = rule.price.stars - 1;
+  CHECK(!g.buy_item(night, at(0, 9))); // one star short
+  g.state.wallet.stars = rule.price.stars;
+  CHECK(g.buy_item(night, at(0, 9)));
+  CHECK_EQ(g.state.wallet.stars, 0);
+  CHECK_EQ(g.wallpaper(), night); // the wall was bare: it goes straight up
+  g.place_item(night);
+  CHECK_EQ(g.wallpaper(), -1); // taken down again
+  g.place_item(night);
+  g.undo_buy(night, at(0, 9));
+  CHECK_EQ(g.state.wallet.stars, rule.price.stars);
+  CHECK(!g.owns_item(night));
+  CHECK_EQ(g.wallpaper(), -1);
+}
+
+TEST(a_founders_cat_has_the_founder_items) {
+  Game g;
+  g.state.founder = true;
+  g.begin(at(0, 8));
+  int plaque = find_catalog_entry("founder_plaque");
+  CHECK(g.owns_item(plaque));
+  CHECK(g.item_in_use(plaque));
+  CHECK(!g.item_price(plaque).sold());
+  Game h = fresh(at(0, 8));
+  CHECK(!h.owns_item(plaque));
+  // Gifts never hold founder items: with everything else owned, a present is a toy.
+  for (int i = 0; i < kCatalogCount; i++)
+    if (i != plaque) h.state.room.owned[i] = (uint8_t)kCatalog[i].stack;
+  h.state.room.gifts_waiting = 1;
+  h.take_events();
+  h.open_gift(at(0, 9));
+  CHECK(!h.owns_item(plaque));
+  const std::vector<Event> events = h.take_events();
+  const Event* opened = find_event(events, EventType::GiftOpened);
+  CHECK(opened != nullptr);
+  if (opened) CHECK_EQ(opened->value, -1);
+}
+
+// Owning something, as a gift would give it (but not put on).
+static void own(Game& g, int item) {
+  g.state.room.owned[item] = 1;
+}
+
+TEST(the_cat_wears_one_thing_per_slot_and_one_coat) {
+  Game g = fresh(at(0, 8));
+  int collar = find_catalog_entry("wear_collar"), bell = find_catalog_entry("wear_bell");
+  int bow = find_catalog_entry("wear_bow");
+  int ginger = find_catalog_entry("fur_ginger"), grey = find_catalog_entry("fur_grey");
+  CHECK(kCatalog[collar].kind == Kind::Wearable && kCatalog[collar].wear == WearSlot::Neck);
+  CHECK(kCatalog[ginger].kind == Kind::Fur);
+  CHECK_EQ(g.worn(WearSlot::Neck), -1);
+  CHECK_EQ(g.fur(), -1);
+  own(g, collar);
+  own(g, bell);
+  g.place_item(collar);
+  CHECK_EQ(g.worn(WearSlot::Neck), collar);
+  g.place_item(bell);
+  CHECK_EQ(g.worn(WearSlot::Neck), bell); // swapped
+  CHECK(!g.item_in_use(collar));
+  own(g, bow);
+  g.place_item(bow);
+  CHECK_EQ(g.worn(WearSlot::Head), bow); // another slot: both are worn
+  CHECK_EQ(g.worn(WearSlot::Neck), bell);
+  g.place_item(bell);
+  CHECK_EQ(g.worn(WearSlot::Neck), -1); // taken off
+  own(g, ginger);
+  own(g, grey);
+  g.place_item(ginger);
+  CHECK_EQ(g.fur(), ginger);
+  g.place_item(grey);
+  CHECK_EQ(g.fur(), grey);
+  g.place_item(grey);
+  CHECK_EQ(g.fur(), -1); // back to its own coat
+
+  // What it wears is saved.
+  g.place_item(bell);
+  g.place_item(ginger);
+  Game h;
+  CHECK(h.deserialize(g.serialize()));
+  CHECK(h.serialize() == g.serialize());
+  CHECK_EQ(h.worn(WearSlot::Neck), bell);
+  CHECK_EQ(h.worn(WearSlot::Head), bow);
+  CHECK_EQ(h.worn(WearSlot::Face), -1);
+  CHECK_EQ(h.fur(), ginger);
+  // A save that says it wears something it doesn't own, or in the wrong slot, wears nothing there.
+  std::string text = g.serialize();
+  text.replace(text.find("wear 1 wear_bell"), 16, "wear 2 wear_bell");
+  text.replace(text.find("own fur_ginger 1"), 16, "own fur_cream 1 ");
+  Game k;
+  CHECK(k.deserialize(text));
+  CHECK_EQ(k.worn(WearSlot::Face), -1);
+  CHECK_EQ(k.fur(), -1);
+}
+
+TEST(buying_a_wearable_puts_it_on_and_an_undo_takes_it_off) {
+  Game g = fresh(at(0, 8));
+  int collar = find_catalog_entry("wear_collar");
+  const balance::CatalogRule& rule = balance::kCatalogRules[collar];
+  g.state.wallet.xp_total = xp_to_reach(rule.need.level);
+  g.state.bond = (rule.need.bond_level - 1) * balance::kBondPerLevel;
+  g.state.wallet.coins = rule.price.coins;
+  CHECK(g.item_missing(collar).gate == Gate::Stage); // a kitten can't wear it yet
+  g.state.adopted_at -= (Time)balance::kKittenDays * 24 * 3600;
+  CHECK(g.item_unlocked(collar));
+  CHECK(g.buy_item(collar, at(0, 9)));
+  CHECK_EQ(g.worn(WearSlot::Neck), collar);
+  g.undo_buy(collar, at(0, 9));
+  CHECK(!g.owns_item(collar));
+  CHECK_EQ(g.worn(WearSlot::Neck), -1);
+  CHECK_EQ(g.state.wallet.coins, rule.price.coins);
+}
+
+TEST(the_elder_portrait_is_for_an_elder_cat_and_goes_on_the_wall) {
+  Game g = fresh(at(0, 8));
+  int portrait = find_catalog_entry("elder_portrait");
+  CHECK(portrait >= 0);
+  CHECK(kCatalog[portrait].kind == Kind::RoomItem);
+  const balance::CatalogRule& rule = balance::kCatalogRules[portrait];
+  CHECK(rule.need.stage == LifeStage::Elder);
+  g.state.wallet.xp_total = xp_to_reach(rule.need.level);
+  g.state.wallet.coins = rule.price.coins, g.state.wallet.stars = rule.price.stars;
+  g.state.adopted_at -= (Time)(balance::kAdultDays - 1) * 24 * 3600; // an adult, a day short
+  CHECK(g.item_missing(portrait).gate == Gate::Stage);
+  CHECK(!g.buy_item(portrait, at(0, 9)));
+  g.state.adopted_at -= (Time)24 * 3600;
+  CHECK(g.item_unlocked(portrait));
+  CHECK(g.buy_item(portrait, at(0, 9)));
+  CHECK_EQ(g.placed_item(RoomSpot::WallLeft), portrait);
+  CHECK_EQ(g.state.wallet.coins, 0);
+  CHECK_EQ(g.state.wallet.stars, 0);
+  g.undo_buy(portrait, at(0, 9));
+  CHECK(!g.owns_item(portrait));
+  CHECK_EQ(g.placed_item(RoomSpot::WallLeft), -1);
+}
+
+TEST(fur_colours_are_bought_with_stars_and_never_in_gifts) {
+  for (int i = 0; i < kCatalogCount; i++) {
+    if (kCatalog[i].kind != Kind::Fur) continue;
+    CHECK(balance::kCatalogRules[i].price.stars > 0);
+    CHECK_EQ(balance::kCatalogRules[i].price.coins, 0);
+  }
+  // With everything but the coats owned, a present is a toy.
+  Game g = fresh(at(0, 8));
+  for (int i = 0; i < kCatalogCount; i++)
+    if (kCatalog[i].kind != Kind::Fur) g.state.room.owned[i] = (uint8_t)kCatalog[i].stack;
+  g.state.room.gifts_waiting = 1;
+  g.take_events();
+  g.open_gift(at(0, 9));
+  const std::vector<Event> events = g.take_events();
+  const Event* opened = find_event(events, EventType::GiftOpened);
+  CHECK(opened != nullptr);
+  if (opened) CHECK_EQ(opened->value, -1);
+  CHECK_EQ(g.fur(), -1);
+}
+
+TEST(a_founders_cat_wears_the_founders_scarf) {
+  Game g;
+  g.state.founder = true;
+  g.begin(at(0, 8));
+  int scarf = find_catalog_entry("founder_scarf");
+  CHECK(g.owns_item(scarf));
+  CHECK_EQ(g.worn(WearSlot::Neck), scarf);
+  CHECK(founders_only(scarf));
+  Game h = fresh(at(0, 8));
+  CHECK(!h.owns_item(scarf));
+}
+
+TEST(a_close_cat_brings_a_present_on_sunday_night) {
+  // Day 0 is a Friday: day 2 is a Sunday. Two cats live the same weekend; only the closer one brings a present.
+  Game close = fresh(at(0, 8)), distant = fresh(at(0, 8));
+  close.state.bond = (balance::kBondPresentLevel - 1) * balance::kBondPerLevel;
+  distant.state.bond = (balance::kBondPresentLevel - 2) * balance::kBondPerLevel;
+  close.tick(at(2, 8));
+  distant.tick(at(2, 8));
+  int close_before = close.state.room.gifts_waiting, distant_before = distant.state.room.gifts_waiting;
+  CHECK_EQ(close_before, distant_before); // Friday and Saturday brought none
+  close.tick(at(3, 8));
+  distant.tick(at(3, 8));
+  CHECK_EQ(close.state.room.gifts_waiting - close_before, distant.state.room.gifts_waiting - distant_before + 1);
+}
+
+TEST(an_upgrade_needs_its_base_and_takes_its_place) {
+  Game g = fresh(at(0, 8));
+  int plant = find_catalog_entry("plant"), leafy = find_catalog_entry("plant_leafy");
+  int flowering = find_catalog_entry("plant_flowering");
+  CHECK_EQ(upgrade_base(leafy), plant);
+  CHECK_EQ(upgrade_base(flowering), leafy);
+  CHECK_EQ(upgrade_base(plant), -1);
+  const balance::CatalogRule& rule = balance::kCatalogRules[leafy];
+  CHECK(rule.price.coins >= 2 * balance::kCatalogRules[plant].price.coins); // about twice its base
+  g.state.wallet.xp_total = xp_to_reach(rule.need.level);
+  g.state.wallet.coins = rule.price.coins;
+  CHECK(g.item_missing(leafy).gate == Gate::Base);
+  CHECK_EQ(g.item_missing(leafy).need, plant);
+  CHECK(!g.buy_item(leafy, at(0, 9)));
+  own(g, plant);
+  g.place_item(plant);
+  CHECK(g.item_unlocked(leafy));
+  CHECK(g.buy_item(leafy, at(0, 9)));
+  CHECK_EQ(g.placed_item(RoomSpot::Floor), leafy); // it took the plant's place
+  CHECK(g.owns_item(plant));                       // the plant is still owned
+  g.undo_buy(leafy, at(0, 9));
+  CHECK_EQ(g.placed_item(RoomSpot::Floor), plant); // the plant is back
+  CHECK_EQ(g.state.wallet.coins, rule.price.coins);
+  // Gifts never jump the base: while the plant isn't owned, no gift holds the leafy plant.
+  Game h = fresh(at(0, 8));
+  h.state.wallet.xp_total = xp_to_reach(rule.need.level);
+  for (int i = 0; i < 40; i++) {
+    bool had_plant = h.owns_item(plant);
+    h.state.room.gifts_waiting = 1;
+    h.open_gift(at(0, 9));
+    if (!had_plant) CHECK(!h.owns_item(leafy));
+  }
+}
+
+TEST(a_scene_is_a_whole_room_for_home) {
+  Game g = fresh(at(0, 8));
+  int garden = find_catalog_entry("scene_garden"), attic = find_catalog_entry("scene_attic");
+  int stripes = find_catalog_entry("wall_stripes");
+  const balance::CatalogRule& rule = balance::kCatalogRules[garden];
+  CHECK_EQ(rule.price.coins, 0);
+  CHECK(rule.price.stars >= 40);
+  g.state.wallet.xp_total = xp_to_reach(rule.need.level);
+  g.state.wallet.stars = rule.price.stars;
+  own(g, stripes);
+  g.place_item(stripes);
+  CHECK(g.buy_item(garden, at(0, 9)));
+  CHECK_EQ(g.scene(), garden);
+  CHECK_EQ(g.wallpaper(), stripes); // kept for the first room
+  own(g, attic);
+  g.place_item(attic);
+  CHECK_EQ(g.scene(), attic); // one at a time
+  g.place_item(attic);
+  CHECK_EQ(g.scene(), -1); // back to the first room
+  g.place_item(garden);
+  Game h;
+  CHECK(h.deserialize(g.serialize()));
+  CHECK(h.serialize() == g.serialize());
+  CHECK_EQ(h.scene(), garden);
+  // Gifts never hold scenes: with everything else owned, a present is a toy.
+  Game k = fresh(at(0, 8));
+  k.state.wallet.xp_total = xp_to_reach(rule.need.level);
+  for (int i = 0; i < kCatalogCount; i++)
+    if (kCatalog[i].kind != Kind::Scene) k.state.room.owned[i] = (uint8_t)kCatalog[i].stack;
+  k.state.room.gifts_waiting = 1;
+  k.take_events();
+  k.open_gift(at(0, 9));
+  const std::vector<Event> events = k.take_events();
+  const Event* opened = find_event(events, EventType::GiftOpened);
+  CHECK(opened != nullptr);
+  if (opened) CHECK_EQ(opened->value, -1);
+}
+
+TEST(a_route_is_another_expedition_with_its_own_souvenirs) {
+  Game g = fresh(at(0, 8));
+  const int weights = 1;
+  int tower = find_catalog_entry("route_tower");
+  CHECK_EQ(route_type(tower), weights);
+  const balance::CatalogRule& rule = balance::kCatalogRules[tower];
+  g.state.wallet.xp_total = xp_to_reach(rule.need.level);
+  g.state.wallet.coins = rule.price.coins;
+  g.state.wallet.stars = rule.price.stars;
+  CHECK(g.item_missing(tower).gate == Gate::Treasures);
+  g.state.focus.completed = rule.need.treasures;
+  CHECK_EQ(g.souvenirs_possible(weights), balance::kSouvenirsPerTheme);
+  CHECK(g.buy_item(tower, at(0, 9)));
+  CHECK_EQ(g.route_chosen(weights), tower); // bought: chosen straight away
+  CHECK_EQ(g.souvenirs_possible(weights), 2 * balance::kSouvenirsPerTheme);
+
+  // A weights trip now goes up the tower: its checkpoints, its treasure and its first souvenir (bit 6).
+  g.activity_start(weights, at(0, 10));
+  CHECK(std::string(g.trip_theme().journey) == "Titan's tower");
+  g.take_events();
+  g.tick(at(0, 10, 10));
+  const std::vector<Event> events = g.take_events();
+  const Event* checkpoint = last_event(events, EventType::Checkpoint);
+  CHECK(checkpoint != nullptr);
+  if (checkpoint) CHECK(checkpoint->text == "Stone guard beaten");
+  g.tick(at(0, 10, 26));
+  CHECK(g.state.focus.report.treasure);
+  CHECK_EQ(g.state.focus.report.souvenir, balance::kSouvenirsPerTheme);
+  CHECK_EQ(g.state.souvenirs[weights], 1u << balance::kSouvenirsPerTheme);
+  CHECK(souvenir_name(weights, balance::kSouvenirsPerTheme) == "Iron ring");
+  CHECK(souvenir_name(weights, 0) == "Sweatband");
+
+  // Saved: the route chosen, and which expedition the trip was on.
+  Game h;
+  CHECK(h.deserialize(g.serialize()));
+  CHECK(h.serialize() == g.serialize());
+  CHECK_EQ(h.route_chosen(weights), tower);
+  CHECK_EQ(h.state.focus.route, 1);
+
+  // Not chosen any more: trips go back to the first expedition.
+  g.activity_finish(at(0, 10, 27));
+  g.place_item(tower);
+  CHECK_EQ(g.route_chosen(weights), -1);
+  g.activity_start(weights, at(0, 12));
+  CHECK(std::string(g.trip_theme().journey) == "Iron dungeon");
+}
+
+TEST(traits_come_from_the_last_month) {
+  Game g = fresh(at(0, 8));
+  CHECK(g.main_trait() == Trait::None);
+  int sweatband = find_catalog_entry("wear_sweatband");
+  const balance::CatalogRule& rule = balance::kCatalogRules[sweatband];
+  g.state.wallet.xp_total = xp_to_reach(rule.need.level);
+  g.state.adopted_at -= (Time)balance::kKittenDays * 24 * 3600;
+  CHECK(g.item_missing(sweatband).gate == Gate::Trait);
+  // The activity goal met on enough of the last 30 days: an athletic cat.
+  int today = g.state.last_day;
+  for (int i = 0; i < balance::kTraitDaysNeeded - 1; i++)
+    g.state.days[today - i].active_minutes = g.state.activity_goal;
+  CHECK_EQ(g.trait_days(Trait::Athletic), balance::kTraitDaysNeeded - 1);
+  CHECK(!g.has_trait(Trait::Athletic));
+  g.state.days[today - balance::kTraitWindowDays].active_minutes = g.state.activity_goal; // outside the window
+  CHECK(!g.has_trait(Trait::Athletic));
+  g.state.days[today - balance::kTraitDaysNeeded + 1].active_minutes = g.state.activity_goal;
+  CHECK(g.has_trait(Trait::Athletic));
+  CHECK(g.main_trait() == Trait::Athletic);
+  CHECK(g.item_unlocked(sweatband));
+  // Splashier still: the water goal on more days makes it the main trait.
+  for (int i = 0; i < balance::kTraitDaysNeeded + 2; i++)
+    g.state.days[today - i].glass_minutes.assign((size_t)g.state.water_goal, 600);
+  CHECK(g.main_trait() == Trait::Splashy);
+  CHECK(g.has_trait(Trait::Athletic)); // it can have both
+}
+
+TEST(a_comeback_is_rested_and_welcomed) {
+  Game g = fresh(at(0, 8));
+  g.pet(at(0, 9)); // day 0: checked in
+  CHECK_EQ(g.rested_days(day_of(at(1, 9))), 0);
+  // Days 1 to 3 untouched: on day 4 the cat is rested for 3 days, and the easy quest says hello.
+  int d = day_of(at(4, 9));
+  CHECK_EQ(g.rested_days(d), 3);
+  CHECK(g.welcome_back(d));
+  CHECK_EQ(g.rested_xp_left(d), 3 * balance::kRestedXpPerDay);
+  g.tick(at(4, 9));
+  std::vector<Quest> quests = g.quests(at(4, 9));
+  CHECK(quests[0].text == std::string("Welcome back! Pet the cat"));
+
+  // A glass pays + kRestedXpPercent XP, and an undo takes exactly that back.
+  int xp = g.state.wallet.xp_total;
+  g.drink(at(4, 9, 1));
+  int glass_xp = g.state.wallet.xp_total - xp;
+  CHECK_EQ(glass_xp, balance::kRewardGlass.xp + balance::kRewardGlass.xp * balance::kRestedXpPercent / 100);
+  g.undo_drink(at(4, 9, 2));
+  CHECK_EQ(g.state.wallet.xp_total, xp);
+  CHECK_EQ(g.rested_xp_left(d), 3 * balance::kRestedXpPerDay);
+
+  // Once the rested XP is used up, habits pay as usual.
+  g.state.water_goal = 99; // so every glass pays
+  for (int i = 0; i < 40 && g.rested_xp_left(d) > 0; i++) g.drink(at(4, 10, i));
+  CHECK_EQ(g.rested_xp_left(d), 0);
+  int before = g.state.wallet.xp_total;
+  g.drink(at(4, 11));
+  CHECK_EQ(g.state.wallet.xp_total - before, balance::kRewardGlass.xp);
+
+  // Petting the cat does the welcome-back quest. The next day it is not rested any more.
+  g.pet(at(4, 12));
+  CHECK(g.quests(at(4, 12))[0].done);
+  CHECK_EQ(g.rested_days(d + 1), 0);
+  CHECK(!g.welcome_back(d + 1));
+
+  // One day off is rested, but not a welcome back.
+  CHECK_EQ(g.rested_days(d + 2), 1);
+  CHECK(!g.welcome_back(d + 2));
+}
+
+// ------------------------------------------------------------------ seasons
+
+static int entry(const char* key) {
+  return find_catalog_entry(key);
+}
+
+// Day 0 is Friday 11 December 2026: the Starlight season, which ends on 31 December (day 20).
+TEST(the_season_track_pays_tiers_and_an_undo_takes_them_back) {
+  Game g = fresh(at(0, 8));
+  g.tick(at(0, 9));
+  int d = day_of(at(0, 9));
+  CHECK_EQ(season_of_day(d), 5);
+  CHECK(std::string(season_name(5)) == "Starlight");
+  CHECK_EQ(g.state.season.id, season_id(d));
+  CHECK_EQ(g.season_tier(), 0);
+  g.take_events();
+
+  // Every 3rd tier pays a star; an undo that takes the XP back takes the star back too.
+  g.state.water_goal = 99; // so every glass pays
+  const int tier_xp = balance::kSeasonTierXp;
+  g.state.season.xp = 3 * tier_xp - 1;
+  int stars = g.state.wallet.stars;
+  g.drink(at(0, 10));
+  CHECK_EQ(g.season_tier(), 3);
+  CHECK_EQ(g.state.wallet.stars, stars + balance::kSeasonTierStar.stars);
+  std::vector<Event> events = g.take_events();
+  const Event* tier = find_event(events, EventType::SeasonTier);
+  CHECK(tier && tier->value == 3);
+  g.undo_drink(at(0, 10, 1));
+  CHECK_EQ(g.season_tier(), 2);
+  CHECK_EQ(g.state.wallet.stars, stars);
+
+  // Tier 10 gives the season's first item; an undo takes it away again.
+  int lantern = entry("star_lantern");
+  CHECK_EQ(season_item(5, 0), lantern);
+  CHECK_EQ(g.season_of_item(lantern), 5);
+  CHECK(!g.owns_item(lantern));
+  g.state.season.xp = 10 * tier_xp - 1;
+  g.drink(at(0, 11));
+  CHECK_EQ(g.season_tier(), 10);
+  CHECK(g.owns_item(lantern));
+  CHECK(g.state.season.items & (1u << 10));
+  g.undo_drink(at(0, 11, 1));
+  CHECK(!g.owns_item(lantern));
+  CHECK_EQ(g.state.season.items, 0u);
+
+  // An item already owned pays stars instead.
+  g.state.room.owned[lantern] = 1;
+  stars = g.state.wallet.stars;
+  g.drink(at(0, 12));
+  CHECK_EQ(g.state.wallet.stars, stars + balance::kSeasonItemOwned.stars);
+  CHECK_EQ(g.state.season.items, 0u);
+  CHECK_EQ(g.state.room.owned[lantern], 1);
+
+  // The track is kept in the save.
+  Game h;
+  CHECK(h.deserialize(g.serialize()));
+  CHECK_EQ(h.state.season.id, g.state.season.id);
+  CHECK_EQ(h.state.season.xp, g.state.season.xp);
+  CHECK_EQ(h.season_tier(), 10);
+
+  // The track never goes past its last tier.
+  g.state.season.xp = 99 * tier_xp;
+  CHECK_EQ(g.season_tier(), balance::kSeasonTiers);
+  CHECK_EQ(g.season_xp_in_tier(), 0);
+}
+
+TEST(a_new_season_brings_a_new_track_stock_and_boss) {
+  Game g = fresh(at(0, 8));
+  g.tick(at(0, 9));
+  g.state.wallet.xp_total = 1000000; // past every level gate
+  int snow_rug = entry("rug_snow"), star_rug = entry("rug_starlight");
+  CHECK(g.item_missing(star_rug).met());
+  CHECK(g.item_missing(snow_rug).gate == Gate::Season);
+  CHECK_EQ(g.item_missing(snow_rug).need, 0);
+
+  // The season's last week has its own boss: Monday 28 December (day 17), as 4 January is in Snowfall.
+  CHECK(season_boss_name(week_of_day(10)) == nullptr);
+  CHECK(std::string(boss_name(week_of_day(day_of(at(17, 9))))) == "Tinsel Troll");
+  CHECK(season_boss_name(week_of_day(day_of(at(10, 9)))) == nullptr);
+
+  // 1 January 2027: Snowfall starts with a new track. The rugs swap over.
+  g.state.season.xp = 5 * balance::kSeasonTierXp;
+  g.take_events();
+  g.tick(at(21, 9));
+  std::vector<Event> events = g.take_events();
+  const Event* started = find_event(events, EventType::SeasonStarted);
+  CHECK(started && started->value == 0 && started->text == "Snowfall");
+  CHECK_EQ(g.state.season.id, season_id(day_of(at(21, 9))));
+  CHECK_EQ(g.season_tier(), 0);
+  CHECK(g.item_missing(snow_rug).met());
+  CHECK(g.item_missing(star_rug).gate == Gate::Season);
+
+  // A season's items are in gifts and boxes from two seasons later: Starlight's from March (Blossom is next).
+  int lantern = entry("star_lantern"), globe = entry("snow_globe");
+  CHECK(!g.season_item_free(lantern));
+  CHECK(!g.season_item_free(globe));
+  CHECK(g.season_item_free(entry("plant")));
+  g.tick(at(21 + 59, 9)); // 1 March 2027
+  CHECK_EQ(season_of_day(day_of(at(80, 9))), 1);
+  CHECK(g.season_item_free(lantern));
+  CHECK(!g.season_item_free(globe));
+}
+
+// ------------------------------------------------------------------ the pantry and the shop's extras
+
+static std::vector<int> quest_kinds(const Game& g, Time t) {
+  std::vector<int> kinds;
+  for (const Quest& q : g.quests(t)) kinds.push_back(q.kind);
+  return kinds;
+}
+
+TEST(the_cat_eats_from_the_pantry) {
+  Game g = fresh(at(0, 8));
+  CHECK_EQ(g.meals_left(), balance::kStartKibble);
+  g.tick(at(3, 9)); // a kitten needs no food
+  CHECK_EQ(g.meals_left(), balance::kStartKibble);
+  g.tick(at(7, 6)); // grown up, but before mealtime
+  CHECK_EQ(g.meals_left(), balance::kStartKibble);
+  g.take_events();
+  g.tick(at(7, 8));
+  CHECK_EQ(g.meals_left(), balance::kStartKibble - 1);
+  CHECK(g.fed_today(at(7, 8)));
+  CHECK(has_event(g.take_events(), EventType::Ate));
+  g.tick(at(7, 20)); // once a day
+  CHECK_EQ(g.meals_left(), balance::kStartKibble - 1);
+
+  // The last meals: a reminder, then an empty pantry and a hungry cat.
+  g.state.room.owned[entry("food_kibble")] = 1;
+  g.tick(at(8, 8));
+  CHECK(has_event(g.take_events(), EventType::PantryLow));
+  g.tick(at(9, 8));
+  CHECK(g.hungry(at(9, 8)));
+  CHECK(has_event(g.take_events(), EventType::Hungry));
+  CHECK(g.mood(at(9, 8)) == Mood::Hungry);
+  int mood_hungry = g.stats(at(9, 8)).mood;
+  // Kibble bought: it eats at the next tick, and its mood comes back.
+  g.state.wallet.coins = 100;
+  CHECK(g.buy_item(entry("food_kibble"), at(9, 8)));
+  g.tick(at(9, 8));
+  CHECK(!g.hungry(at(9, 8)));
+  CHECK_EQ(g.meals_left(), 0);
+  CHECK(g.mood(at(9, 8)) != Mood::Hungry);
+  CHECK(g.stats(at(9, 8)).mood > mood_hungry); // (an overdue weigh-in scales every stat down)
+}
+
+TEST(special_meals_and_treats) {
+  Game g = fresh(at(0, 8));
+  int fish = entry("food_fish"), feast = entry("food_feast"), catnip = entry("treat_catnip");
+  Room& room = g.state.room;
+  room.owned[fish] = 2;
+  room.owned[feast] = 1;
+  room.owned[catnip] = 1;
+  CHECK(g.use_item(fish, at(8, 6))); // before the day's kibble: instead of it
+  CHECK_EQ(g.day(day_of(at(8, 6))).mood_bonus, balance::kSpecialMealMood);
+  CHECK(!g.use_item(feast, at(8, 7))); // one special meal a day
+  CHECK(!g.why_not_use(feast, at(8, 7)).empty());
+  g.tick(at(8, 8));
+  CHECK_EQ(g.meals_left(), balance::kStartKibble); // the fish dinner was the day's meal
+  g.undo_use(fish, at(8, 9));
+  CHECK_EQ((int)room.owned[fish], 2);
+  CHECK_EQ(g.day(day_of(at(8, 9))).mood_bonus, 0);
+  g.tick(at(8, 10));
+  CHECK_EQ(g.meals_left(), balance::kStartKibble - 1); // so it eats its kibble after all
+
+  // A feast can't be undone (it boosts the boss damage of the day).
+  CHECK(g.use_item(feast, at(9, 12)));
+  g.undo_use(feast, at(9, 12));
+  CHECK_EQ((int)room.owned[feast], 0);
+
+  int bond = g.state.bond;
+  CHECK(g.use_item(catnip, at(9, 13)));
+  CHECK_EQ(g.state.bond, bond + balance::kCatnipBond);
+  CHECK(!g.use_item(catnip, at(9, 13))); // none left
+  g.undo_use(catnip, at(9, 13));
+  CHECK_EQ(g.state.bond, bond);
+  CHECK_EQ((int)room.owned[catnip], 1);
+}
+
+TEST(a_boost_lasts_the_day) {
+  Game g = fresh(at(0, 8));
+  int bait = entry("boost_bait"), tea = entry("boost_tea");
+  g.state.room.owned[bait] = 1;
+  g.state.room.owned[tea] = 1;
+  CHECK(g.use_item(bait, at(0, 9)));
+  CHECK(!g.use_item(tea, at(0, 9))); // one boost a day
+  g.undo_use(bait, at(0, 9));        // and it can't be taken back
+  CHECK(g.boost_today(at(0, 9)) == Effect::BossBait);
+  g.take_events();
+  int hp = g.state.boss.hp;
+  g.drink(at(0, 10));
+  const std::vector<Event> events = g.take_events();
+  const Event* hit = find_event(events, EventType::BossHit);
+  int boosted = balance::kRewardGlass.damage * (100 + balance::kBossBaitDamagePercent) / 100;
+  CHECK(hit != nullptr);
+  if (hit) CHECK_EQ(hit->value, boosted);
+  g.undo_drink(at(0, 10));
+  CHECK_EQ(g.state.boss.hp, hp);    // the undo heals exactly what the boosted glass did
+  CHECK(g.use_item(tea, at(1, 9))); // a new day, a new boost
+}
+
+TEST(streak_freezes_for_sale) {
+  Game g = fresh(at(0, 8));
+  CHECK_EQ(g.freeze_price(at(0, 9)), 0); // from level 5
+  g.state.wallet.xp_total = xp_to_reach(balance::kFreezeLevel);
+  g.state.wallet.coins = 2000;
+  CHECK_EQ(g.freeze_price(at(0, 9)), balance::kFreezePrices[0]);
+  CHECK(g.buy_freeze(at(0, 9)));
+  CHECK_EQ(g.freeze_price(at(0, 9)), balance::kFreezePrices[1]);
+  CHECK(g.buy_freeze(at(0, 9)));
+  CHECK_EQ(g.state.streaks.freezes, balance::kMaxFreezes);
+  CHECK_EQ(g.freeze_price(at(0, 9)), 0); // as many as can be held
+  CHECK(!g.buy_freeze(at(0, 9)));
+  g.undo_buy_freeze(at(0, 9));
+  CHECK_EQ(g.state.wallet.coins, 2000 - balance::kFreezePrices[0]);
+  CHECK_EQ(g.state.streaks.freezes, 1);
+  g.state.streaks.freezes = 0;                                    // used up
+  CHECK_EQ(g.freeze_price(at(0, 9)), balance::kFreezePrices[1]);  // still this month's second
+  CHECK_EQ(g.freeze_price(at(21, 9)), balance::kFreezePrices[0]); // 1 January: the price drops back
+}
+
+TEST(a_quest_can_be_swapped) {
+  Game g = fresh(at(0, 8));
+  g.state.wallet.coins = 500;
+  CHECK_EQ(g.reroll_price(at(0, 9)), 0); // from level 5
+  g.state.wallet.xp_total = xp_to_reach(balance::kRerollLevel);
+  int d = day_of(at(0, 9));
+  std::vector<int> before = quest_kinds(g, at(0, 9));
+  CHECK(g.reroll_quest(0, at(0, 9)));
+  std::vector<int> after = quest_kinds(g, at(0, 9));
+  CHECK(after[0] != before[0]);
+  CHECK(after[1] == before[1] && after[2] == before[2]);
+  CHECK_EQ(g.state.wallet.coins, 500 - balance::kRerollPrices[0]);
+  CHECK_EQ(g.reroll_price(at(0, 9)), balance::kRerollPrices[1]);
+  g.undo_reroll(0, at(0, 9));
+  CHECK(quest_kinds(g, at(0, 9)) == before);
+  CHECK_EQ(g.state.wallet.coins, 500);
+  // A done quest stays.
+  set_bit(g.state.days[d].quests_done, 1);
+  CHECK(!g.reroll_quest(1, at(0, 9)));
+  // Three a day.
+  for (int i = 0; i < 3; i++) CHECK(g.reroll_quest(2, at(0, 9)));
+  CHECK_EQ(g.reroll_price(at(0, 9)), 0);
+  CHECK(!g.reroll_quest(0, at(0, 9)));
+}
+
+TEST(a_lost_streak_can_be_repaired_the_next_day) {
+  Game g = fresh(at(0, 8));
+  for (int d = 0; d < 5; d++) perfect_day(g, d);
+  g.tick(at(5, 9));
+  CHECK_EQ(g.state.streaks.overall, 5);
+  g.tick(at(6, 9)); // day 5 missed: the streak is lost
+  CHECK_EQ(g.state.streaks.overall, 0);
+  int price = balance::kRepairStars + 5 / balance::kRepairStarsPerDays;
+  CHECK_EQ(g.repair_price(at(6, 9)), price);
+  g.state.wallet.stars = price - 1;
+  CHECK(!g.repair_streak(at(6, 9)));
+  g.state.wallet.stars = price;
+  CHECK(g.repair_streak(at(6, 9)));
+  CHECK_EQ(g.state.streaks.overall, 5);
+  CHECK_EQ(g.state.wallet.stars, 0);
+  CHECK_EQ(g.repair_price(at(6, 9)), 0); // once
+  g.undo_repair(at(6, 9));
+  CHECK_EQ(g.state.streaks.overall, 0);
+  CHECK_EQ(g.state.wallet.stars, price);
+  CHECK_EQ(g.repair_price(at(7, 9)), 0); // the day after it was lost only
+}
+
+TEST(a_mystery_box_holds_something_new) {
+  Game g = fresh(at(0, 8));
+  g.state.wallet.coins = 1000;
+  g.state.wallet.stars = 20;
+  CHECK(!g.box_for_sale()); // from level 10
+  g.state.wallet.xp_total = xp_to_reach(balance::kBoxLevel);
+  CHECK(g.box_for_sale());
+  int item = g.buy_box(false, at(0, 9));
+  CHECK(item >= 0);
+  if (item >= 0) {
+    CHECK(g.owns_item(item));
+    CHECK(!is_consumable(kCatalog[item].kind));
+    CHECK(g.item_unlocked(item) || !g.item_price(item).sold()); // nothing past its gate
+  }
+  CHECK_EQ(g.state.wallet.coins, 1000 - balance::kBoxPriceCoins.coins);
+  CHECK(g.buy_box(true, at(0, 9)) >= 0);
+  CHECK_EQ(g.state.wallet.stars, 20 - balance::kBoxPriceStars.stars);
+}
+
+TEST(away_mode_pauses_food_quests_and_streaks) {
+  Game g = fresh(at(0, 8));
+  g.state.room.owned[entry("food_kibble")] = 0;
+  CHECK_EQ(g.away_days_left(at(8, 6)), balance::kAwayDaysPerYear);
+  CHECK(g.start_away(3, at(8, 6)));
+  CHECK(!g.start_away(2, at(8, 6))); // already away
+  CHECK_EQ(g.away_days_left(at(8, 6)), balance::kAwayDaysPerYear - 3);
+  g.tick(at(8, 9));
+  g.state.streaks.overall = 4;
+  CHECK(!g.hungry(at(8, 9)));           // no food needed
+  CHECK(g.quests(at(8, 9)).empty());    // no quests
+  g.tick(at(11, 9));                    // days 8, 9 and 10 missed while away
+  CHECK_EQ(g.state.streaks.overall, 4); // the streak waited
+  CHECK(g.hungry(at(11, 9)));           // back: the cat needs feeding again
+  CHECK(!g.quests(at(11, 9)).empty());
+
+  // Back early: the days not used come back.
+  Game h = fresh(at(0, 8));
+  CHECK(h.start_away(5, at(8, 9)));
+  h.end_away(at(9, 9)); // days 8 and 9 used
+  CHECK(!h.away(day_of(at(9, 9))));
+  CHECK_EQ(h.away_days_left(at(9, 9)), balance::kAwayDaysPerYear - 2);
+  CHECK(!h.start_away(balance::kAwayDaysPerYear, at(10, 9))); // more than is left
+}
+
+TEST(the_pantry_saves_and_loads) {
+  Game g = fresh(at(0, 8));
+  int fish = entry("food_fish"), tea = entry("boost_tea");
+  g.state.room.owned[fish] = 2;
+  g.state.room.owned[tea] = 1;
+  g.use_item(fish, at(8, 6));
+  g.use_item(tea, at(8, 6));
+  g.state.wallet.xp_total = xp_to_reach(balance::kRerollLevel);
+  g.state.wallet.coins = 100;
+  g.reroll_quest(0, at(8, 7));
+  g.start_away(2, at(12, 9));
+  std::string text = g.serialize();
+  Game h;
+  CHECK(h.deserialize(text));
+  CHECK(h.serialize() == text);
+  CHECK(h.boost_today(at(8, 9)) == Effect::FocusTea);
+  CHECK_EQ(h.day(day_of(at(8, 9))).mood_bonus, balance::kSpecialMealMood);
+  CHECK(quest_kinds(h, at(8, 9)) == quest_kinds(g, at(8, 9)));
+  CHECK(h.away(day_of(at(13, 9))));
+
+  // A save from before the pantry: the cat gets its week of kibble.
+  std::string old;
+  std::istringstream lines(text);
+  for (std::string line; std::getline(lines, line);)
+    if (line.rfind("pantry ", 0) != 0 && line.rfind("own food_", 0) != 0) old += line + "\n";
+  Game k;
+  CHECK(k.deserialize(old));
+  CHECK_EQ(k.meals_left(), balance::kStartKibble);
 }
 
 // ------------------------------------------------------------------ activity timer
@@ -1095,10 +1986,10 @@ TEST(next_vitamin_and_undo) {
   CHECK(!g.vitamin_due(at(0, 8, 40)));
   CHECK_EQ(g.take_next_vitamin(at(0, 8, 40)), 0); // early taps count
   CHECK_EQ(g.take_next_vitamin(at(0, 8, 41)), -1);
-  int coins = g.state.coins;
+  int coins = g.state.wallet.coins;
   g.undo_vitamin(0, at(0, 8, 42));
   CHECK_EQ(g.vitamins_taken(at(0, 9)), 1);
-  CHECK(g.state.coins < coins);
+  CHECK(g.state.wallet.coins < coins);
 }
 
 TEST(task_undo_and_next_task) {
@@ -1206,22 +2097,67 @@ TEST(water_reminder_every_hour_until_goal) {
   CHECK(!g.ignored(at(0, 11, 30)).water);
 }
 
+TEST(water_combo_pays_for_reminders_answered_in_a_row) {
+  Game g = fresh(at(0, 8));
+  g.set_water_goal(balance::kWaterGoalMax); // the reminders go on all day
+  int d = day_of(at(0, 9));
+  auto combo_paid = [&] { return g.day(d).earned.times[(int)Source::WaterCombo]; };
+  int last = 9 + balance::kWaterComboLength - 1;
+  for (int hour = 9; hour < last; hour++) {
+    CHECK(has_event(tick_at(g, at(0, hour)), EventType::WaterDue));
+    g.drink(at(0, hour, 5));
+  }
+  CHECK_EQ(g.water_combo(d), balance::kWaterComboLength - 1);
+  CHECK_EQ(combo_paid(), 0);
+  tick_at(g, at(0, last));
+  int coins = g.state.wallet.coins, xp = g.state.wallet.xp_total;
+  g.drink(at(0, last, balance::kWaterIgnoredMin - 1)); // just in time
+  CHECK(has_event(g.take_events(), EventType::WaterCombo));
+  CHECK_EQ(combo_paid(), 1);
+  CHECK_EQ(g.state.wallet.xp_total - xp, balance::kRewardGlass.xp + balance::kRewardWaterCombo.xp);
+  // Undoing the glass that made the run takes the reward back, and drinking again pays again.
+  g.undo_drink(at(0, last, 20));
+  CHECK_EQ(combo_paid(), 0);
+  CHECK_EQ(g.state.wallet.coins, coins);
+  CHECK_EQ(g.state.wallet.xp_total, xp);
+  g.drink(at(0, last, 10));
+  CHECK_EQ(combo_paid(), 1);
+  // Once a day: a longer run pays nothing more.
+  tick_at(g, at(0, last + 1));
+  g.drink(at(0, last + 1, 5));
+  CHECK_EQ(g.water_combo(d), balance::kWaterComboLength + 1);
+  CHECK_EQ(combo_paid(), 1);
+
+  // A reminder answered late ends the run; the next run starts from nothing.
+  Game h = fresh(at(0, 8));
+  h.set_water_goal(balance::kWaterGoalMax);
+  for (int hour = 9; hour <= 9 + balance::kWaterComboLength; hour++) {
+    tick_at(h, at(0, hour));
+    h.drink(at(0, hour, hour == 10 ? balance::kWaterIgnoredMin : 5)); // 10:00 answered too late
+  }
+  CHECK_EQ(h.water_combo(d), balance::kWaterComboLength - 1);
+  CHECK_EQ(h.day(d).earned.times[(int)Source::WaterCombo], 0);
+  tick_at(h, at(0, 10 + balance::kWaterComboLength));
+  h.drink(at(0, 10 + balance::kWaterComboLength, 1));
+  CHECK_EQ(h.day(d).earned.times[(int)Source::WaterCombo], 1);
+}
+
 TEST(bonus_glasses_past_the_goal) {
   Game g = fresh();
   for (int i = 0; i < g.state.water_goal; i++) g.drink(at(0, 10));
-  int xp = g.state.xp, coins = g.state.coins;
+  int xp = g.xp_in_level(), coins = g.state.wallet.coins;
   CHECK(g.is_bonus_glass(g.state.water_goal + 1));
   g.drink(at(0, 11));
-  CHECK_EQ(g.state.xp - xp, balance::kRewardBonusGlass.xp);
-  CHECK_EQ(g.state.coins - coins, balance::kRewardBonusGlass.coins);
+  CHECK_EQ(g.xp_in_level() - xp, balance::kRewardBonusGlass.xp);
+  CHECK_EQ(g.state.wallet.coins - coins, balance::kRewardBonusGlass.coins);
   g.undo_drink(at(0, 11));
-  CHECK_EQ(g.state.xp, xp);
-  CHECK_EQ(g.state.coins, coins);
+  CHECK_EQ(g.xp_in_level(), xp);
+  CHECK_EQ(g.state.wallet.coins, coins);
   for (int i = 0; i < balance::kWaterRewardExtra; i++) g.drink(at(0, 12));
-  xp = g.state.xp;
+  xp = g.xp_in_level();
   g.drink(at(0, 13)); // past the bonus glasses: no reward
   CHECK(!g.is_bonus_glass(g.state.water_goal + balance::kWaterRewardExtra + 1));
-  CHECK_EQ(g.state.xp, xp);
+  CHECK_EQ(g.xp_in_level(), xp);
 }
 
 TEST(daily_weigh_in_reminder_and_heavy_cat) {
@@ -1468,8 +2404,8 @@ TEST(save_round_trip) {
   Game h;
   CHECK(h.deserialize(text));
   CHECK(h.serialize() == text);
-  CHECK_EQ(h.state.tasks.size(), 1u);
-  CHECK(h.state.tasks[0].title == "Water the plants");
+  CHECK_EQ(h.state.tasks.size(), 2u); // perfect_day's task, then this one
+  CHECK(h.state.tasks[1].title == "Water the plants");
   CHECK(h.state.vitamins[0].name == "Multivitamin");
   CHECK_EQ(h.stats(at(0, 20)).hydration, g.stats(at(0, 20)).hydration);
   CHECK(h.state.activity.active);
@@ -1498,30 +2434,57 @@ TEST(old_saves_still_load) {
     if (!loaded) std::printf("  cannot load %s\n", entry.path().filename().c_str());
     CHECK(loaded);
     if (!loaded) continue;
-    CHECK_EQ(g.state.weights.size(), 9u);
-    CHECK_EQ(g.state.tasks.size(), 2u);
-    CHECK(g.state.tasks[0].title == "Call mum");
-    CHECK_EQ(g.state.days.size(), 10u);
-    CHECK_EQ(g.state.level, 6);
     CHECK(g.state.alarm.enabled);
+    if (entry.path().filename().string().rfind("v1_", 0) == 0) {
+      // Before the fresh start: a new founder's game with the old settings, and none of the history.
+      CHECK(g.started_over());
+      CHECK(g.state.founder);
+      CHECK(g.state.weights.empty() && g.state.tasks.empty() && g.state.days.empty());
+      CHECK_EQ(g.level(), 1);
+      CHECK_EQ(g.state.wallet.coins, 0);
+      CHECK_EQ(g.state.vitamins.size(), 1u);
+      CHECK(!g.state.activity.active);
+    } else {
+      CHECK(!g.started_over());
+      CHECK_EQ(g.state.weights.size(), 9u);
+      CHECK(g.state.tasks.size() >= 2u);
+      CHECK(g.state.days.size() >= 9u);
+      CHECK(g.level() > 1);
+      CHECK(g.state.wallet.stars > 0);
+      CHECK(g.state.activity.active);
+    }
+    if (g.started_over()) g.begin(make_time(2026, 12, 20, 9, 0)); // as the app does: the new cat's first day
     Game h;
     CHECK(h.deserialize(g.serialize()));
     CHECK(h.serialize() == g.serialize());
     if (text.str().rfind(current_version + "\n", 0) == 0) has_current = true;
   }
-  CHECK(count >= 2);
+  CHECK(count >= 3);
   CHECK(has_current); // raising kSaveVersion needs a save of the new version in tests/saves/
 
-  // The optional values that early version 1 saves lack get their defaults.
+  // The settings a version 1 save brings to the new game, including the optional ones early saves lack.
+  std::ifstream full_file(std::string(SAVES_DIR) + "/v1_full.txt");
+  std::stringstream full_text;
+  full_text << full_file.rdbuf();
+  CHECK(full_text.str().find("alarm 1 ") != std::string::npos); // the alarm was on, so it still is
+  Game g;
+  CHECK(g.deserialize(full_text.str()));
+  CHECK(g.state.vitamins[0].name == "Multivitamin");
+  CHECK(g.state.water_goal > 0 && g.state.activity_goal > 0);
+  CHECK(g.state.plan.pace > 0);
+  CHECK(g.state.plan.mode == PlanMode::Pace); // the plan starts again
+  CHECK(g.needs_save);
+  g.begin(at(0, 9)); // the app adopts the new cat
+  CHECK_EQ(g.state.adopted_at, at(0, 9));
+  CHECK(!g.started_over());
   std::ifstream file(std::string(SAVES_DIR) + "/v1_early.txt");
   std::stringstream text;
   text << file.rdbuf();
-  Game g;
-  CHECK(g.deserialize(text.str()));
-  CHECK_EQ(g.state.weigh_in_minute, fresh().state.weigh_in_minute);
-  CHECK_EQ(g.state.settings.volume[kSoundReminder], fresh().state.settings.volume[kSoundReminder]);
-  CHECK(g.state.plan.pace > 0);
-  CHECK_EQ(g.state.plan.start_day, g.state.weights.front().day);
+  Game early;
+  CHECK(early.deserialize(text.str()));
+  CHECK_EQ(early.state.weigh_in_minute, fresh().state.weigh_in_minute);
+  CHECK_EQ(early.state.settings.volume[kSoundReminder], fresh().state.settings.volume[kSoundReminder]);
+  CHECK(early.state.plan.pace > 0);
 }
 
 // A save from newer firmware, or with no version, is refused rather than read wrongly.
@@ -1690,6 +2653,27 @@ TEST(screen_turn_picture_and_touch_agree) {
   CHECK(std::equal(band.begin(), band.end(), picture.begin() + 7 * n));
 }
 
+TEST(screen_turn_upside_down_is_the_picture_backwards) {
+  // Turned by half a circle (14 steps of the case, as TurnFollower gets there), each panel pixel shows the picture
+  // pixel opposite it through the centre: exactly, with nothing lost to rounding. A band of several rows, part
+  // way across, checks the rows are packed one after another.
+  const int n = hal::kTurnScreen;
+  std::vector<uint16_t> picture((size_t)n * n);
+  for (size_t i = 0; i < picture.size(); i++) picture[i] = (uint16_t)(i * 7919);
+  float half_turn = hal::turn_wrap(std::round(180.0f / hal::kTurnCaseStepDeg) * hal::kTurnCaseStepDeg);
+  for (float angle : {180.0f, -180.0f, half_turn}) {
+    const int x1 = 40, x2 = 401, y1 = 210, y2 = 213, width = x2 - x1 + 1;
+    std::vector<uint16_t> band((size_t)width * (y2 - y1 + 1));
+    hal::turn_band(picture.data(), angle, x1, y1, x2, y2, band.data());
+    bool all_match = true;
+    for (int y = y1; y <= y2; y++)
+      for (int x = x1; x <= x2; x++)
+        all_match =
+            all_match && band[(size_t)(y - y1) * width + (x - x1)] == picture[(size_t)(n - 1 - y) * n + (n - 1 - x)];
+    CHECK(all_match);
+  }
+}
+
 TEST(screen_turn_changed_area) {
   // A small change in the picture shows up inside the box turned_bounds gives, on even edges.
   hal::TurnArea dirty{200, 50, 219, 59};
@@ -1713,6 +2697,1192 @@ TEST(screen_turn_changed_area) {
   CHECK(x1 > 150 && x2 < 316 && x1 % 2 == 0 && x2 % 2 == 1);
   hal::turn_circle_span(220, 239, x1, x2); // through the middle: the whole width
   CHECK(x1 == 0 && x2 == hal::kTurnScreen - 1);
+}
+
+// ------------------------------------------------------------------ the memory card (hal/card_folder.hpp)
+
+TEST(card_names_are_8_3) {
+  CHECK(hal::CardFolder::valid_path("PET/SAVE.TXT"));
+  CHECK(hal::CardFolder::valid_path("PET/DAYS/202612.TXT"));
+  CHECK(hal::CardFolder::valid_path("ASSETS.PAK"));
+  CHECK(hal::CardFolder::valid_path("UPDATE"));
+  CHECK(!hal::CardFolder::valid_path(""));
+  CHECK(!hal::CardFolder::valid_path("/PET/SAVE.TXT")); // not relative
+  CHECK(!hal::CardFolder::valid_path("PET/../SAVE.TXT"));
+  CHECK(!hal::CardFolder::valid_path("PET/save.txt"));        // capitals only
+  CHECK(!hal::CardFolder::valid_path("PET/TOOLONGNAME.TXT")); // more than 8
+  CHECK(!hal::CardFolder::valid_path("PET/SAVE.TEXT"));       // more than 3
+  CHECK(!hal::CardFolder::valid_path("PET//SAVE.TXT"));
+  CHECK(hal::CardFolder::new_name("PET/SAVE.TXT") == "PET/SAVE~.TXT");
+  CHECK(hal::CardFolder::new_name("PET/SAVE.BAK") == "PET/SAVE~.BAK"); // not the same as SAVE.TXT's
+  CHECK(hal::CardFolder::new_name("PET.D/SAVE") == "PET.D/SAVE~");
+  CHECK(hal::CardFolder::new_name("UPDATE/FIRMWARE") == "UPDATE/FIRMWARE.~");
+  CHECK(hal::CardFolder::new_name("UPDATE/FIRMWARE.BI") == "UPDATE/FIRMWARE.BI~");
+  CHECK(hal::CardFolder::new_name("UPDATE/MANIFEST.TXT") == "UPDATE/MANIFES~.TXT");
+  CHECK(!hal::CardFolder::valid_path(hal::CardFolder::new_name("PET/SAVE.TXT"))); // never one of our files
+}
+
+TEST(card_files_write_read_and_survive_a_cut) {
+  std::filesystem::path root = std::filesystem::temp_directory_path() / "tamagotchi_card_test";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(root);
+  hal::CardFolder card;
+  std::string text;
+  CHECK(!card.read("SAVE.TXT", text)); // no card yet
+  card.set_root(root.string());
+  CHECK(card.make_folder("PET"));
+  CHECK(card.make_folder("PET")); // already there is fine
+  CHECK(card.write("PET/SAVE.TXT", "first"));
+  CHECK(card.write("PET/SAVE.TXT", "second, longer"));
+  CHECK(card.read("PET/SAVE.TXT", text) && text == "second, longer");
+  CHECK_EQ(card.size("PET/SAVE.TXT"), (int64_t)14);
+  CHECK_EQ(card.size("PET/NONE.TXT"), (int64_t)-1);
+  CHECK(!std::filesystem::exists(root / "PET" / "SAVE~.TXT")); // nothing left over
+  char part[6] = {};
+  CHECK(card.read_at("PET/SAVE.TXT", 8, part, 5) && std::string(part) == "longe");
+  CHECK(!card.read_at("PET/SAVE.TXT", 10, part, 5)); // past the end
+  std::vector<std::string> names = card.list("PET");
+  CHECK(names.size() == 1 && names[0] == "SAVE.TXT");
+  // The power went between removing the old save and renaming the new one: the complete new one is used.
+  std::filesystem::rename(root / "PET" / "SAVE.TXT", root / "PET" / "SAVE~.TXT");
+  CHECK(card.read("PET/SAVE.TXT", text) && text == "second, longer");
+  CHECK(std::filesystem::exists(root / "PET" / "SAVE.TXT"));
+  // A temporary file beside a save is a write cut short: the save stays as it was.
+  {
+    std::ofstream(root / "PET" / "SAVE~.TXT") << "half";
+  }
+  CHECK(card.read("PET/SAVE.TXT", text) && text == "second, longer");
+  // Nor is it taken by another file of the same stem. The reset test found this: the old save had become SAVE.BAK
+  // (removed here) and the new one was still in its temporary file when reading SAVE.BAK picked it up.
+  CHECK(card.write("PET/SAVE.BAK", "older"));
+  CHECK(card.remove("PET/SAVE.BAK"));
+  CHECK(!card.read("PET/SAVE.BAK", text));
+  CHECK(std::filesystem::exists(root / "PET" / "SAVE~.TXT"));
+  // Removing a file removes its cut-short write too, so a read can't bring that back in its place.
+  CHECK(card.remove("PET/SAVE.TXT"));
+  CHECK(!std::filesystem::exists(root / "PET" / "SAVE~.TXT"));
+  CHECK(!card.read("PET/SAVE.TXT", text));
+  CHECK(!card.write("pet/save.txt", "x")); // not an 8.3 name in capitals
+  std::filesystem::remove_all(root);
+}
+
+// ------------------------------------------------------------------ where the save is kept (save_store.hpp)
+
+// A device for the save store: the mirror and the backup slot in memory, a card if given a folder.
+struct StoreTestPlatform : hal::Platform {
+  std::string mirror, backup;
+  hal::CardFolder folder;
+  bool with_card = false;
+  pet::Time local_time() override { return 0; }
+  void set_brightness(uint8_t) override {}
+  void tone(int, int, int) override {}
+  void play_clip(const int16_t*, size_t, bool, int) override {}
+  void stop_clip() override {}
+  const hal::CardFolder* card() override { return with_card ? &folder : nullptr; }
+  bool load(std::string& out) override {
+    out = mirror;
+    return !mirror.empty();
+  }
+  bool save(const std::string& data) override {
+    mirror = data;
+    return true;
+  }
+  bool load_backup(std::string& out) override {
+    out = backup;
+    return !backup.empty();
+  }
+  bool save_backup(const std::string& data) override {
+    backup = data;
+    return true;
+  }
+};
+
+TEST(save_store_numbers_its_saves) {
+  CHECK_EQ(app::stored_number("version 1\nadopted 5\n"), (uint32_t)0);
+  std::string text = app::with_stored_number("version 1\nadopted 5\n", 7);
+  CHECK(text == "version 1\nadopted 5\nstored 7\n");
+  CHECK_EQ(app::stored_number(text), (uint32_t)7);
+  CHECK(app::with_stored_number(text, 8) == "version 1\nadopted 5\nstored 8\n"); // replaced, not added
+  // The game reads a stored save and writes its own text without the line.
+  Game g = fresh();
+  Game h;
+  CHECK(h.deserialize(app::with_stored_number(g.serialize(), 3)));
+  CHECK(h.serialize() == g.serialize());
+}
+
+TEST(save_store_keeps_the_newest_save_on_the_card_and_the_mirror) {
+  std::filesystem::path root = std::filesystem::temp_directory_path() / "tamagotchi_store_test";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(root);
+  StoreTestPlatform device;
+  device.mirror = "version 1\nadopted 1\n"; // a save from before the card: no "stored" line
+  device.folder.set_root(root.string());
+  device.with_card = true;
+
+  app::SaveStore store;
+  store.start(device);
+  std::string text;
+  CHECK(store.load(text) && text == device.mirror); // nothing on the card yet: the mirror
+  pet::Time now = make_time(2026, 12, 23, 10, 0);
+  store.save("version 1\nadopted 2\n", now);
+  store.save("version 1\nadopted 3\n", now + 60);
+  std::string on_card, older;
+  CHECK(device.folder.read(app::kSavePath, on_card) && on_card == "version 1\nadopted 3\nstored 2\n");
+  CHECK(device.folder.read(app::kSaveOldPath, older) && older == "version 1\nadopted 2\nstored 1\n");
+  CHECK(device.mirror == on_card);
+  CHECK(device.folder.size("PET/SNAP/1223.TXT") > 0); // today's snapshot
+
+  // The card was out for a while: the mirror went on, and is newer than the card when it comes back.
+  device.with_card = false;
+  store.save("version 1\nadopted 4\n", now + 120);
+  device.with_card = true;
+  app::SaveStore later;
+  later.start(device);
+  CHECK(later.load(text) && text == "version 1\nadopted 4\nstored 3\n");
+  CHECK(std::string(later.loaded_from()) == "the device's mirror");
+  later.save("version 1\nadopted 5\n", now + 180); // counts on from the newest
+  CHECK(device.folder.read(app::kSavePath, on_card) && app::stored_number(on_card) == 4);
+
+  // A save too big for the mirror goes only to the card; loading still finds the newest, on the card.
+  std::string big = "version 1\n" + std::string(app::kMirrorMaxBytes, 'x') + "\n";
+  later.save(big, now + 240);
+  CHECK(app::stored_number(device.mirror) == 4);
+  app::SaveStore again;
+  again.start(device);
+  CHECK(again.load(text) && app::stored_number(text) == 5 && std::string(again.loaded_from()) == "the card");
+
+  // The backup slot: kept on both.
+  CHECK(again.save_backup("version 99\n"));
+  CHECK(device.backup == "version 99\n" && device.folder.size(app::kBackupPath) > 0);
+  device.backup.clear();
+  CHECK(again.load_backup(text) && text == "version 99\n");
+  std::filesystem::remove_all(root);
+}
+
+TEST(save_store_adds_forgotten_days_to_the_archive) {
+  std::filesystem::path root = std::filesystem::temp_directory_path() / "tamagotchi_days_test";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(root);
+  StoreTestPlatform device;
+  device.folder.set_root(root.string());
+  device.with_card = true;
+  app::SaveStore store;
+  store.start(device);
+  pet::Time now = make_time(2026, 12, 24, 10, 0);
+  store.save("version 2\n", now, "day 1 a\n");
+  store.save("version 2\n", now + 60); // nothing forgotten: nothing added
+  store.save("version 2\n", now + 120, "day 2 b\nearned 2 glass 1 1\n");
+  std::string archive;
+  CHECK(device.folder.read(app::kDayArchivePath, archive) && archive == "day 1 a\nday 2 b\nearned 2 glass 1 1\n");
+  std::filesystem::remove_all(root);
+}
+
+TEST(save_store_keeps_30_days_of_snapshots) {
+  std::filesystem::path root = std::filesystem::temp_directory_path() / "tamagotchi_snap_test";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(root);
+  StoreTestPlatform device;
+  device.folder.set_root(root.string());
+  device.with_card = true;
+  app::SaveStore store;
+  store.start(device);
+  pet::Time first = make_time(2026, 11, 20, 12, 0);
+  for (int day = 0; day <= 31; day++) store.save("version 1\n", first + (pet::Time)day * kDay);
+  CHECK(device.folder.size("PET/SNAP/1120.TXT") < 0); // 31 days old: gone
+  CHECK(device.folder.size("PET/SNAP/1121.TXT") < 0); // 30 days old: gone
+  CHECK(device.folder.size("PET/SNAP/1122.TXT") > 0); // 29 days old: kept
+  CHECK(device.folder.size("PET/SNAP/1221.TXT") > 0); // today
+  CHECK(app::SaveStore::snapshot_path(first) == "PET/SNAP/1120.TXT");
+  std::filesystem::remove_all(root);
+}
+
+// ------------------------------------------------------------------ undo is exact (Economy/Overhaul_plan.md, phase 0)
+
+TEST(undo_and_redo_never_earns_anything) {
+  // The old exploit: earn a level, spend the coins, undo everything (the coins stayed at 0 and the level stayed),
+  // then redo it all for a second level-up. Now the undo takes the level back, and the coins below 0 if need be.
+  Game g = fresh(at(0, 8));
+  g.state.wallet.coins = 60;
+  int d = day_of(at(0, 8));
+  std::vector<int> ids;
+  for (int i = 0; i < 7; i++) ids.push_back(g.add_task("Task " + std::to_string(i), d, -1));
+  for (int id : ids) g.complete_task(id, at(0, 10)); // 105 XP: level 2, and 21 coins
+  CHECK_EQ(g.level(), 2);
+  int coins_after = g.state.wallet.coins, xp_after = g.xp_in_level();
+  int item = -1;
+  for (int i = 0; i < kCatalogCount; i++)
+    if (g.item_unlocked(i) && !g.owns_item(i) && g.can_afford(g.item_price(i))) item = i;
+  CHECK(item >= 0);
+  CHECK(g.buy_item(item, at(0, 11)));
+  int price = g.item_price(item).coins;
+  for (int id : ids) g.undo_task(id, at(0, 12));
+  CHECK_EQ(g.level(), 1);
+  CHECK_EQ(g.xp_in_level(), 0);
+  CHECK_EQ(g.state.wallet.coins, 60 - price); // below 0: the spent coins are owed
+  CHECK(g.state.wallet.coins < 0);
+  for (int i = 0; i < 4; i++) CHECK(!g.buy_item(i, at(0, 12))); // the shop waits
+  for (int id : ids) g.complete_task(id, at(0, 13));
+  CHECK_EQ(g.level(), 2);
+  CHECK_EQ(g.xp_in_level(), xp_after);
+  CHECK_EQ(g.state.wallet.coins, coins_after - price); // exactly as before the undo: nothing gained
+}
+
+TEST(task_rewards_stop_at_the_daily_cap) {
+  Game g = fresh(at(0, 8));
+  int d = day_of(at(0, 8));
+  only_tasks_pay(g, d);
+  std::vector<int> ids;
+  for (int i = 0; i < balance::kTaskRewardsPerDay + 2; i++) ids.push_back(g.add_task("Task", d, -1));
+  int coins_before = g.state.wallet.coins;
+  auto total_xp = [&] { // XP across levels (level 2 costs 100, level 3 costs 200)
+    int xp = g.xp_in_level();
+    for (int level = 1; level < g.level(); level++) xp += balance::kXpPerLevelStep * level;
+    return xp;
+  };
+  for (int i = 0; i < balance::kTaskRewardsPerDay; i++) g.complete_task(ids[i], at(0, 10));
+  int xp_at_cap = total_xp(), coins_at_cap = g.state.wallet.coins;
+  CHECK_EQ(xp_at_cap, balance::kTaskRewardsPerDay * balance::kRewardTask.xp);
+  CHECK(coins_at_cap > coins_before);
+  g.complete_task(ids[balance::kTaskRewardsPerDay], at(0, 11)); // past the cap: counts, doesn't pay
+  g.complete_task(ids[balance::kTaskRewardsPerDay + 1], at(0, 11));
+  CHECK_EQ(g.day(d).tasks_done, balance::kTaskRewardsPerDay + 2);
+  CHECK_EQ(total_xp(), xp_at_cap);
+  CHECK_EQ(g.state.wallet.coins, coins_at_cap);
+  g.undo_task(ids[0], at(0, 12)); // any task: the two unpaid ones are given back first
+  g.undo_task(ids[1], at(0, 12));
+  CHECK_EQ(total_xp(), xp_at_cap);
+  g.undo_task(ids[2], at(0, 12)); // now one that was paid
+  CHECK_EQ(total_xp(), xp_at_cap - balance::kRewardTask.xp);
+}
+
+TEST(undo_takes_back_quests_and_perfect_day) {
+  Game g = fresh(at(0, 8));
+  int d = day_of(at(0, 8));
+  perfect_day(g, 0);
+  CHECK(g.day(d).perfect);
+  CHECK(g.day(d).perfect_coins > 0);
+  // Undo everything: every glass, the vitamin, the task (the activity has no undo, so its share stays).
+  int task = g.state.tasks.back().id;
+  while (g.undo_drink(at(0, 20))) {
+  }
+  g.undo_vitamin(0, at(0, 20));
+  g.undo_task(task, at(0, 20));
+  CHECK(!g.day(d).perfect);
+  CHECK_EQ(g.day(d).perfect_coins, 0);
+  for (const Quest& quest : g.quests(at(0, 20)))
+    CHECK(!quest.done || quest.kind == 3 || quest.kind == 4); // only the activity quests can still hold
+  // Do it all again: the same Perfect Day, not a second one on top.
+  int coins_once = g.state.wallet.coins, level_once = g.level(), xp_once = g.xp_in_level();
+  for (int i = 0; i < g.state.water_goal; i++) g.drink(at(0, 21));
+  g.take_vitamin(0, at(0, 21));
+  g.complete_task(task, at(0, 21));
+  CHECK(g.day(d).perfect);
+  for (int i = 0; i < g.state.water_goal; i++) g.undo_drink(at(0, 22));
+  g.undo_vitamin(0, at(0, 22));
+  g.undo_task(task, at(0, 22));
+  CHECK_EQ(g.state.wallet.coins, coins_once);
+  CHECK_EQ(g.level(), level_once);
+  CHECK_EQ(g.xp_in_level(), xp_once);
+}
+
+TEST(an_empty_task_list_is_not_a_goal_met) {
+  Game g = fresh(at(0, 8));
+  int d = day_of(at(0, 8));
+  CHECK(!g.day_summary(d).tasks);
+  int id = g.add_task("Post the letter", d, -1);
+  CHECK(!g.day_summary(d).tasks);
+  g.complete_task(id, at(0, 9));
+  CHECK(g.day_summary(d).tasks);
+  // A task with no day, done today, counts as today's.
+  Game h = fresh(at(0, 8));
+  h.complete_task(h.add_task("Anytime", -1, -1), at(0, 9));
+  CHECK(h.day_summary(d).tasks);
+}
+
+// ------------------------------------------------------------------ the economy (features/economy.cpp)
+
+TEST(sources_table_is_whole) {
+  for (int i = 0; i < kSourceCount; i++) {
+    CHECK((int)balance::kSources[i].source == i);
+    for (int j = 0; j < i; j++) CHECK(std::string(balance::kSources[i].key) != balance::kSources[j].key);
+    CHECK(std::string(balance::kSources[i].key).find(' ') == std::string::npos); // saved as one word
+  }
+}
+
+TEST(levels_come_from_all_the_xp) {
+  CHECK_EQ(xp_to_reach(1), 0);
+  CHECK_EQ(xp_to_reach(2), 100);
+  CHECK_EQ(xp_to_reach(3), 300);
+  CHECK_EQ(level_for_xp(0), 1);
+  CHECK_EQ(level_for_xp(99), 1);
+  CHECK_EQ(level_for_xp(100), 2);
+  CHECK_EQ(level_for_xp(299), 2);
+  CHECK_EQ(level_for_xp(300), 3);
+  Game g = fresh();
+  g.state.wallet.xp_total = 350;
+  CHECK_EQ(g.level(), 3);
+  CHECK_EQ(g.xp_in_level(), 50);
+  CHECK_EQ(g.xp_for_next_level(), 300);
+}
+
+TEST(earning_is_counted_by_source) {
+  Game g = fresh(at(0, 8));
+  int d = day_of(at(0, 8));
+  g.take_events();
+  g.drink(at(0, 9));
+  g.take_vitamin(0, at(0, 9));
+  const DayEarnings& earned = g.day(d).earned;
+  CHECK_EQ(earned.times[(int)Source::Glass], 1);
+  CHECK_EQ(earned.coins[(int)Source::Glass], balance::kRewardGlass.coins);
+  CHECK_EQ(earned.times[(int)Source::Vitamin], 1);
+  int glass_events = 0;
+  for (const Event& e : g.take_events())
+    if (e.type == EventType::Earned && e.value == (int)Source::Glass) {
+      glass_events++;
+      CHECK(e.payout == balance::kRewardGlass);
+    }
+  CHECK_EQ(glass_events, 1);
+  g.undo_drink(at(0, 10));
+  CHECK_EQ(g.day(d).earned.times[(int)Source::Glass], 0);
+  CHECK_EQ(g.day(d).earned.coins[(int)Source::Glass], 0);
+  // The counts are saved by the sources' names, and come back.
+  g.drink(at(0, 11));
+  Game h;
+  CHECK(h.deserialize(g.serialize()));
+  CHECK_EQ(h.day(d).earned.times[(int)Source::Glass], 1);
+  CHECK_EQ(h.day(d).earned.coins[(int)Source::Vitamin], balance::kRewardVitamin.coins);
+  CHECK(h.serialize() == g.serialize());
+  // A name this firmware doesn't know is skipped.
+  std::string text = g.serialize() + "earned " + std::to_string(d) + " moon_dust 3 7 glass 2 2\n";
+  Game k;
+  CHECK(k.deserialize(text));
+  CHECK_EQ(k.day(d).earned.times[(int)Source::Glass], 2);
+}
+
+TEST(a_level_lost_to_an_undo_comes_back_with_its_bonus) {
+  Game g = fresh(at(0, 8));
+  int d = day_of(at(0, 8));
+  g.state.wallet.xp_total = xp_to_reach(2) - 2; // two XP short of level 2
+  int coins = g.state.wallet.coins;
+  g.take_events();
+  g.drink(at(0, 9)); // +5 XP: level 2
+  CHECK_EQ(g.level(), 2);
+  CHECK_EQ(g.state.wallet.coins, coins + balance::kRewardGlass.coins); // levels pay no coins
+  CHECK(has_event(g.take_events(), EventType::LevelUp));
+  CHECK_EQ(g.day(d).earned.times[(int)Source::LevelUp], 1);
+  g.undo_drink(at(0, 9));
+  CHECK_EQ(g.level(), 1);
+  CHECK_EQ(g.state.wallet.coins, coins);
+  CHECK_EQ(g.day(d).earned.times[(int)Source::LevelUp], 0);
+  // Every 5th level pays a star, and an undo takes it back.
+  g.state.wallet.xp_total = xp_to_reach(5) - 2;
+  int stars = g.state.wallet.stars;
+  g.drink(at(0, 10));
+  CHECK_EQ(g.level(), 5);
+  CHECK_EQ(g.state.wallet.stars, stars + 1);
+  g.undo_drink(at(0, 10));
+  CHECK_EQ(g.state.wallet.stars, stars);
+}
+
+TEST(habit_coins_past_the_soft_cap_pay_half) {
+  Game g = fresh(at(0, 8));
+  int d = day_of(at(0, 8));
+  // Tasks pay 3 coins; with 199 coins of habits already today, the next task pays 1 (up to 200) + 1 (half of 2).
+  only_tasks_pay(g, d);
+  g.state.days[d].habit_coins = balance::kSoftCapCoins - 1;
+  int coins = g.state.wallet.coins;
+  int id = g.add_task("One", d, -1);
+  g.complete_task(id, at(0, 9));
+  CHECK_EQ(g.state.wallet.coins, coins + 2);
+  CHECK_EQ(g.day(d).habit_coins, balance::kSoftCapCoins + 2);
+  g.complete_task(g.add_task("Two", d, -1), at(0, 9)); // all past the cap: 3 coins pay 1
+  CHECK_EQ(g.state.wallet.coins, coins + 3);
+  g.undo_task(id, at(0, 9)); // an undo pays back what the same coins pay now, so a redo earns it back exactly
+  CHECK_EQ(g.state.wallet.coins, coins + 2);
+  g.complete_task(id, at(0, 9));
+  CHECK_EQ(g.state.wallet.coins, coins + 3);
+  // Quests and Perfect Day are not habits: they pay in full.
+  for (const Task& task : g.state.tasks)
+    if (task.done_day == -1) g.complete_task(task.id, at(0, 9)); // only_tasks_pay's open task
+  int before = g.state.wallet.coins;
+  perfect_day(g, 0);
+  CHECK(g.day(d).perfect);
+  CHECK(g.state.wallet.coins - before >= balance::kRewardPerfectDay.coins);
+}
+
+TEST(perfect_day_pays_a_star) {
+  Game g = fresh(at(0, 8));
+  int stars = g.state.wallet.stars;
+  perfect_day(g, 0);
+  CHECK_EQ(g.state.wallet.stars, stars + balance::kRewardPerfectDay.stars);
+  CHECK_EQ(g.day(day_of(at(0, 9))).perfect_coins, balance::kRewardPerfectDay.coins);
+}
+
+// ------------------------------------------------------------------ updates from the memory card
+
+TEST(sha256_matches_the_standard) {
+  hal::Sha256 empty;
+  CHECK(empty.hex() == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  hal::Sha256 abc;
+  abc.add("abc", 3);
+  CHECK(abc.hex() == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  // Two blocks, added a piece at a time across the block edge.
+  std::string text = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+  hal::Sha256 pieces;
+  for (char c : text) pieces.add(&c, 1);
+  CHECK(pieces.hex() == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+  hal::Sha256 million; // a million 'a's: many blocks
+  std::string block(1000, 'a');
+  for (int i = 0; i < 1000; i++) million.add(block.data(), block.size());
+  CHECK(million.hex() == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+TEST(sha512_matches_the_standard) {
+  auto hex = [](const uint8_t* bytes) {
+    std::string out;
+    char digits[3];
+    for (int i = 0; i < 64; i++) {
+      std::snprintf(digits, sizeof digits, "%02x", bytes[i]);
+      out += digits;
+    }
+    return out;
+  };
+  uint8_t digest[64];
+  hal::Sha512 abc;
+  abc.add("abc", 3);
+  abc.finish(digest);
+  CHECK(hex(digest) ==
+        "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd"
+        "454d4423643ce80e2a9ac94fa54ca49f");
+  hal::Sha512 empty;
+  empty.finish(digest);
+  CHECK(hex(digest) ==
+        "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f"
+        "63b931bd47417a81a538327af927da3e");
+  hal::Sha512 pieces; // two blocks, a byte at a time
+  std::string text =
+      "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrst"
+      "nopqrstu";
+  for (char c : text) pieces.add(&c, 1);
+  pieces.finish(digest);
+  CHECK(hex(digest) ==
+        "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433a"
+        "c7d329eeb6dd26545e96e55b874be909");
+}
+
+std::vector<uint8_t> from_hex(const std::string& text) {
+  std::vector<uint8_t> bytes;
+  for (size_t i = 0; i + 1 < text.size(); i += 2) bytes.push_back((uint8_t)std::stoi(text.substr(i, 2), nullptr, 16));
+  return bytes;
+}
+
+std::string to_hex(const uint8_t* bytes, size_t size) {
+  std::string out;
+  char digits[3];
+  for (size_t i = 0; i < size; i++) {
+    std::snprintf(digits, sizeof digits, "%02x", bytes[i]);
+    out += digits;
+  }
+  return out;
+}
+
+TEST(ed25519_matches_the_standard) {
+  // RFC 8032, section 7.1, tests 1 and 2.
+  std::vector<uint8_t> seed = from_hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+  uint8_t key[32], signature[64];
+  hal::ed25519::public_key(seed.data(), key);
+  CHECK(to_hex(key, 32) == "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+  hal::ed25519::sign(seed.data(), "", 0, signature);
+  CHECK(to_hex(signature, 64) ==
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e3970"
+        "1cf9b46bd25bf5f0595bbe24655141438e7a100b");
+  CHECK(hal::ed25519::verify(signature, "", 0, key));
+  seed = from_hex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb");
+  std::vector<uint8_t> message = {0x72};
+  hal::ed25519::public_key(seed.data(), key);
+  CHECK(to_hex(key, 32) == "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c");
+  hal::ed25519::sign(seed.data(), message.data(), 1, signature);
+  CHECK(to_hex(signature, 64) ==
+        "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613"
+        "d0f11d8c387b2eaeb4302aeeb00d291612bb0c00");
+  CHECK(hal::ed25519::verify(signature, message.data(), 1, key));
+  // Any change is caught: in the message, the signature or the key.
+  message[0] ^= 1;
+  CHECK(!hal::ed25519::verify(signature, message.data(), 1, key));
+  message[0] ^= 1;
+  signature[10] ^= 4;
+  CHECK(!hal::ed25519::verify(signature, message.data(), 1, key));
+  signature[10] ^= 4;
+  key[3] ^= 1;
+  CHECK(!hal::ed25519::verify(signature, message.data(), 1, key));
+}
+
+// The tests' signing key (tests/update_test_key.txt), which the desktop builds trust.
+std::vector<uint8_t> test_key() {
+  std::ifstream in(TEST_KEY_FILE);
+  std::string text;
+  in >> text;
+  return from_hex(text);
+}
+
+// The manifest as make_update.py writes it: its lines, then their signature (by the tests' key unless given one).
+std::string signed_manifest(const hal::UpdateManifest& m, std::vector<uint8_t> seed = test_key()) {
+  std::string text = m.text();
+  uint8_t signature[64];
+  hal::ed25519::sign(seed.data(), text.data(), text.size(), signature);
+  return text + "signature " + to_hex(signature, 64) + "\n";
+}
+
+TEST(update_manifests_must_be_signed_by_us_and_newer) {
+  hal::UpdateManifest m;
+  CHECK(m.parse("version v2\nfirmware " + std::string(64, 'a') + " 1000\nsave 1\nserial 500\n"));
+  CHECK(!m.signed_ok()); // no signature
+  std::string text = signed_manifest(m);
+  hal::UpdateManifest read;
+  CHECK(read.parse(text) && read.signed_ok() && read.serial == 500);
+  CHECK(read.parse(text + "firmware " + std::string(64, 'b') + " 5\n") && read.signed_ok()); // after it: not read
+  CHECK(read.firmware_sha == std::string(64, 'a'));
+  std::string changed = text;
+  changed.replace(changed.find("1000"), 4, "1001");
+  CHECK(read.parse(changed) && !read.signed_ok()); // a line changed after signing
+  std::vector<uint8_t> stranger(32, 7);
+  CHECK(read.parse(signed_manifest(m, stranger)) && !read.signed_ok()); // signed, but not by a key we trust
+  hal::UpdateManifest unserialed = m;
+  unserialed.serial = 0;
+  CHECK(read.parse(signed_manifest(unserialed)) && !read.signed_ok());
+
+  std::string why;
+  CHECK(read.parse(text));
+  CHECK(hal::update_allowed(read, "v1", 1, 0, why));
+  CHECK(hal::update_allowed(read, "v1", 1, 499, why));
+  CHECK(!hal::update_allowed(read, "v1", 1, 500, why) && why.find("older") != std::string::npos);
+  CHECK(!hal::update_allowed(read, "v2", 1, 0, why) && why.find("running") != std::string::npos);
+  CHECK(!hal::update_allowed(read, "v1", 2, 0, why) && why.find("save") != std::string::npos);
+  CHECK(read.parse(changed) && !hal::update_allowed(read, "v1", 1, 0, why) && why.find("signed") != std::string::npos);
+}
+
+TEST(update_manifest_reads_what_it_writes) {
+  std::string sha(64, 'a');
+  hal::UpdateManifest m;
+  CHECK(m.parse("version 1a2b3c4\nfirmware " + sha + " 1000\nsave 1\nsomething new 5\n"));
+  CHECK(m.version == "1a2b3c4" && m.firmware_bytes == 1000 && m.assets_sha.empty() && m.save_version == 1);
+  m.assets_sha = std::string(64, 'b');
+  m.assets_bytes = 2000;
+  hal::UpdateManifest again;
+  CHECK(again.parse(m.text()));
+  CHECK(again.assets_sha == m.assets_sha && again.assets_bytes == 2000 && again.firmware_sha == sha);
+  hal::UpdateManifest bad;
+  CHECK(!bad.parse("version 1\nsave 1\n"));                                        // no firmware
+  CHECK(!bad.parse("version 1\nfirmware abc 1000\nsave 1\n"));                     // not a SHA-256
+  CHECK(!bad.parse("version 1\nfirmware " + sha + " 0\nsave 1\n"));                // no bytes
+  CHECK(!bad.parse("firmware " + sha + " 10\nsave 1\n"));                          // no version
+  CHECK(!bad.parse("version 1\nfirmware " + sha + " 10\nassets xyz 5\nsave 1\n")); // a broken assets line
+}
+
+TEST(update_is_offered_only_when_it_fits) {
+  std::filesystem::path root = std::filesystem::temp_directory_path() / "tamagotchi_update_test";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(root);
+  hal::CardFolder card;
+  card.set_root(root.string());
+  CHECK(card.make_folder("UPDATE"));
+  std::string firmware(40000, 'f'), pack(5000, 'p');
+  for (size_t i = 0; i < firmware.size(); i++) firmware[i] = (char)(i * 7);
+  hal::Sha256 fsha, psha;
+  fsha.add(firmware.data(), firmware.size());
+  psha.add(pack.data(), pack.size());
+  hal::UpdateManifest m;
+  m.version = "new";
+  m.firmware_sha = fsha.hex();
+  m.firmware_bytes = firmware.size();
+  m.assets_sha = psha.hex();
+  m.assets_bytes = pack.size();
+  m.save_version = 2;
+  m.serial = 1000;
+  hal::UpdateManifest found;
+  CHECK(!hal::find_update(card, "old", 1, found)); // nothing on the card
+  CHECK(card.write(hal::kUpdateManifest, m.text()));
+  std::string why;
+  CHECK(!hal::find_update(card, "old", 1, found, &why) && why.find("signed") != std::string::npos);
+  CHECK(card.write(hal::kUpdateManifest, signed_manifest(m)));
+  CHECK(hal::find_update(card, "old", 1, found) && found.version == "new");
+  CHECK(hal::find_update(card, "old", 2, found));
+  CHECK(!hal::find_update(card, "new", 1, found)); // already running it
+  CHECK(!hal::find_update(card, "old", 3, found)); // it can't read today's save
+  CHECK(card.make_folder("PET") && card.write(hal::kInstalledSerial, "1000\n"));
+  CHECK(!hal::find_update(card, "old", 1, found, &why) && why.find("older") != std::string::npos);
+  CHECK(card.remove(hal::kInstalledSerial));
+  // The files: missing, then right, then one damaged.
+  std::vector<uint8_t> buffer(4096); // smaller than the files: read in pieces
+  CHECK(!hal::check_update_files(card, m, buffer, why) && why.find("FIRMWARE.BIN") != std::string::npos);
+  CHECK(card.write(hal::kUpdateFirmware, firmware));
+  CHECK(card.write(hal::kUpdateAssets, pack));
+  CHECK(hal::check_update_files(card, m, buffer, why));
+  uint64_t last = 0;
+  CHECK(hal::card_file_sha(card, hal::kUpdateFirmware, firmware.size(), buffer, [&](uint64_t at) { last = at; }) ==
+        m.firmware_sha);
+  CHECK_EQ(last, (uint64_t)firmware.size());
+  pack[100] = 'x';
+  CHECK(card.write(hal::kUpdateAssets, pack));
+  CHECK(!hal::check_update_files(card, m, buffer, why) && why.find("damaged") != std::string::npos);
+  m.assets_sha.clear(); // an update without an asset pack doesn't look at it
+  m.assets_bytes = 0;
+  CHECK(hal::check_update_files(card, m, buffer, why));
+  std::filesystem::remove_all(root);
+}
+
+// A pretend server for the download tests: files by name, sent in small pieces from where it is asked to start. Each
+// entry of breaks cuts one fetch off after that many bytes, as a dropped Wi-Fi connection would.
+struct FakeServer {
+  std::map<std::string, std::string> files;
+  std::vector<uint64_t> breaks;
+  std::vector<std::pair<std::string, uint64_t>> asked; // name, from
+
+  hal::DownloadSteps steps() {
+    hal::DownloadSteps steps;
+    steps.fetch = [this](const std::string& name, uint64_t from, const hal::DownloadPiece& piece, std::string& why) {
+      asked.push_back({name, from});
+      auto it = files.find(name);
+      if (it == files.end()) {
+        why = name + ": the server said 404";
+        return false;
+      }
+      uint64_t limit = UINT64_MAX;
+      if (!breaks.empty()) {
+        limit = breaks.front();
+        breaks.erase(breaks.begin());
+      }
+      const std::string& file = it->second;
+      for (uint64_t at = from, sent = 0; at < file.size(); at += 1000) {
+        size_t size = (size_t)std::min<uint64_t>(1000, file.size() - at);
+        if (sent + size > limit) {
+          why = name + ": the connection broke";
+          return false;
+        }
+        if (!piece((const uint8_t*)file.data() + at, size)) return false;
+        sent += size;
+      }
+      return true;
+    };
+    steps.on_card = [](const std::function<void()>& job) { job(); };
+    return steps;
+  }
+};
+
+std::string sha_of(const std::string& data) {
+  hal::Sha256 sha;
+  sha.add(data.data(), data.size());
+  return sha.hex();
+}
+
+TEST(card_files_grow_a_piece_at_a_time) {
+  std::filesystem::path root = std::filesystem::temp_directory_path() / "tamagotchi_append_test";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(root);
+  hal::CardFolder card;
+  card.set_root(root.string());
+  CHECK(card.append("PART.BIN", "abc", 3));
+  CHECK(card.append("PART.BIN", "def", 3));
+  std::string text;
+  CHECK(card.read("PART.BIN", text) && text == "abcdef");
+  CHECK(!card.append("not valid.bin", "x", 1));
+  std::filesystem::remove_all(root);
+}
+
+TEST(an_update_downloads_onto_the_card_and_goes_on_after_a_break) {
+  std::filesystem::path root = std::filesystem::temp_directory_path() / "tamagotchi_download_test";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(root);
+  hal::CardFolder card;
+  card.set_root(root.string());
+  std::string firmware(400000, 'f'), pack(150000, 'p');
+  for (size_t i = 0; i < firmware.size(); i++) firmware[i] = (char)(i * 7 + i / 1000);
+  hal::UpdateManifest m;
+  m.version = "new";
+  m.firmware_sha = sha_of(firmware);
+  m.firmware_bytes = firmware.size();
+  m.assets_sha = sha_of(pack);
+  m.assets_bytes = pack.size();
+  m.save_version = 2;
+  m.serial = 1000;
+  FakeServer server;
+  server.files = {{"MANIFEST.TXT", signed_manifest(m)}, {"FIRMWARE.BIN", firmware}, {"ASSETS.PAK", pack}};
+  std::string why, text;
+
+  // Not fetched: the version running, one that can't read today's save, one not signed by us, one older than the
+  // last update installed. Only the manifest is asked for.
+  CHECK(hal::download_update(card, "new", 1, server.steps(), why) == hal::DownloadResult::NotNeeded);
+  CHECK(hal::download_update(card, "old", 3, server.steps(), why) == hal::DownloadResult::Refused);
+  server.files["MANIFEST.TXT"] = m.text() + "signature " + std::string(128, '0') + "\n";
+  CHECK(hal::download_update(card, "old", 2, server.steps(), why) == hal::DownloadResult::Refused);
+  CHECK(why.find("signed") != std::string::npos);
+  server.files["MANIFEST.TXT"] = signed_manifest(m);
+  CHECK(card.make_folder("PET") && card.write(hal::kInstalledSerial, "1000\n"));
+  CHECK(hal::download_update(card, "old", 2, server.steps(), why) == hal::DownloadResult::Refused);
+  CHECK(card.remove(hal::kInstalledSerial));
+  CHECK_EQ(server.asked.size(), (size_t)4);
+  CHECK(card.size("UPDATE/WANTED.TXT") < 0);
+
+  // Two breaks in the firmware: each try goes on from what is on the card.
+  server.asked.clear();
+  server.breaks = {UINT64_MAX, 150000, 30000};
+  int last_percent = -1;
+  hal::DownloadSteps steps = server.steps();
+  steps.progress = [&](int percent) { last_percent = percent; };
+  CHECK(hal::download_update(card, "old", 2, steps, why) == hal::DownloadResult::Downloaded);
+  CHECK_EQ(last_percent, 100);
+  CHECK(card.read(hal::kUpdateFirmware, text) && text == firmware);
+  CHECK(card.read(hal::kUpdateAssets, text) && text == pack);
+  CHECK(card.read(hal::kUpdateManifest, text) && text == signed_manifest(m)); // exactly as it came
+  CHECK(card.size(hal::kUpdateWanted) < 0);
+  CHECK_EQ(server.asked.size(), (size_t)5); // the manifest, the firmware three times, the pack
+  CHECK(server.asked[2].second == 150000 && server.asked[3].second == 180000);
+  hal::UpdateManifest found;
+  CHECK(hal::find_update(card, "old", 2, found) && found.version == "new");
+  std::vector<uint8_t> buffer(4096);
+  CHECK(hal::check_update_files(card, found, buffer, why));
+  // The same update again: nothing to fetch.
+  CHECK(hal::download_update(card, "old", 2, server.steps(), why) == hal::DownloadResult::AlreadyHere);
+
+  // A newer one, cut off for good part-way: nothing is offered, and the next download goes on where it stopped.
+  m.version = "newer";
+  firmware[5] = 'x';
+  m.firmware_sha = sha_of(firmware);
+  server.files["MANIFEST.TXT"] = signed_manifest(m);
+  server.files["FIRMWARE.BIN"] = firmware;
+  server.breaks = {UINT64_MAX, 20000, 20000, 20000, 20000, 20000};
+  CHECK(hal::download_update(card, "old", 2, server.steps(), why) == hal::DownloadResult::Failed);
+  CHECK(why.find("broke") != std::string::npos);
+  CHECK(!hal::find_update(card, "old", 2, found));                 // the old manifest is gone
+  CHECK_EQ(card.size(hal::kUpdateFirmware), (int64_t)(5 * 20000)); // what arrived is kept
+  server.asked.clear();
+  CHECK(hal::download_update(card, "old", 2, server.steps(), why) == hal::DownloadResult::Downloaded);
+  CHECK(server.asked[1].first == "FIRMWARE.BIN" && server.asked[1].second == 100000);
+  CHECK(card.read(hal::kUpdateFirmware, text) && text == firmware);
+  CHECK(hal::find_update(card, "old", 2, found) && found.version == "newer");
+
+  // Another update throws away the half-fetched files of the last (the pack is fetched again whole).
+  m.version = "newest";
+  server.files["MANIFEST.TXT"] = signed_manifest(m);
+  server.asked.clear();
+  CHECK(hal::download_update(card, "old", 2, server.steps(), why) == hal::DownloadResult::Downloaded);
+  CHECK(server.asked[1].second == 0 && server.asked[2].first == "ASSETS.PAK" && server.asked[2].second == 0);
+
+  // Damaged on the way: not kept, not offered.
+  m.version = "broken";
+  server.files["MANIFEST.TXT"] = signed_manifest(m);
+  server.files["ASSETS.PAK"] = std::string(pack.size(), 'q');
+  CHECK(hal::download_update(card, "old", 2, server.steps(), why) == hal::DownloadResult::Failed);
+  CHECK(why.find("damaged") != std::string::npos);
+  CHECK(card.size(hal::kUpdateAssets) < 0 && !hal::find_update(card, "old", 2, found));
+  // Longer than its manifest says: stopped as soon as it is.
+  server.files["ASSETS.PAK"] = pack + "extra";
+  CHECK(hal::download_update(card, "old", 2, server.steps(), why) == hal::DownloadResult::Failed);
+  CHECK(why.find("size") != std::string::npos);
+  // No manifest, or nonsense in it.
+  server.files["MANIFEST.TXT"] = "hello";
+  CHECK(hal::download_update(card, "old", 2, server.steps(), why) == hal::DownloadResult::Failed);
+  server.files.erase("MANIFEST.TXT");
+  CHECK(hal::download_update(card, "old", 2, server.steps(), why) == hal::DownloadResult::Failed);
+  CHECK(why.find("404") != std::string::npos);
+  std::filesystem::remove_all(root);
+}
+
+// ------------------------------------------------------------------ phase 5: challenge
+
+int quest_kind_named(const char* text) {
+  for (int kind = 0; kind < 32; kind++)
+    if (std::string(quest_text(kind)) == text) return kind;
+  return -1;
+}
+
+TEST(the_boss_adapts_to_the_last_weeks) {
+  Game g = fresh(at(0, 8));                           // a Friday
+  CHECK_EQ(g.state.boss.max_hp, balance::kBossMinHp); // no past weeks yet
+  CHECK_EQ(g.state.boss.tier, 1);
+  // The median of the last three weeks: one unusual week is ignored.
+  Boss& boss = g.state.boss;
+  boss.past_damage[0] = 3000, boss.past_damage[1] = 1000, boss.past_damage[2] = 5000;
+  boss.damage = 2000;
+  boss.hp = 0; // beaten: the tier goes up
+  boss.tier = 2;
+  g.tick(at(3, 8)); // Monday
+  CHECK_EQ(g.state.boss.tier, 3);
+  CHECK_EQ(g.state.boss.past_damage[0], 2000);
+  CHECK_EQ(g.state.boss.past_damage[2], 1000);
+  // The weeks are now 2000, 3000 and 1000 (5000 has dropped out): the median is 2000.
+  CHECK_EQ(g.state.boss.max_hp, 2000 * balance::kBossHpPercent / 100 * (100 + 2 * balance::kBossTierPercent) / 100);
+  // A boss that gets away lowers the tier; a week with no boss counts as no damage.
+  g.tick(at(17, 8)); // two weeks later
+  CHECK_EQ(g.state.boss.tier, 2);
+  CHECK_EQ(g.state.boss.past_damage[0], 0);
+  CHECK_EQ(g.state.boss.past_damage[1], 0);
+  CHECK_EQ(g.state.boss.max_hp, balance::kBossMinHp * (100 + balance::kBossTierPercent) / 100);
+  // Never past the top tier, never below 1.
+  g.state.boss.tier = balance::kBossMaxTier;
+  g.state.boss.hp = 0;
+  g.tick(at(24, 8));
+  CHECK_EQ(g.state.boss.tier, balance::kBossMaxTier);
+  g.tick(at(31, 8));
+  g.tick(at(38, 8));
+  g.tick(at(45, 8));
+  g.tick(at(52, 8));
+  g.tick(at(59, 8));
+  CHECK_EQ(g.state.boss.tier, 1);
+}
+
+TEST(a_poor_day_heals_the_boss) {
+  Game g = fresh(at(3, 8)); // a Monday
+  int max = g.state.boss.max_hp;
+  g.state.boss.hp = max / 2;
+  g.tick(at(4, 8)); // Monday had no goals met
+  CHECK_EQ(g.state.boss.hp, max / 2 + max * balance::kBossHealPercent / 100);
+  // A good day doesn't.
+  int hp = g.state.boss.hp;
+  perfect_day(g, 4);
+  hp = g.state.boss.hp;
+  g.tick(at(5, 8));
+  CHECK_EQ(g.state.boss.hp, hp);
+  // Nor a day away.
+  g.start_away(1, at(5, 9));
+  g.tick(at(6, 8));
+  CHECK_EQ(g.state.boss.hp, hp);
+}
+
+TEST(a_strong_boss_pays_more) {
+  Game g = fresh(at(0, 8));
+  g.state.boss.tier = balance::kBossLegendaryTier;
+  int stars = g.state.wallet.stars;
+  g.take_events();
+  for (int h = 10; h < 20; h++) move(g, 0, h, 59);
+  CHECK_EQ(g.state.boss.hp, 0);
+  int extra = (balance::kBossLegendaryTier - 1) * balance::kBossStarsPerTier;
+  CHECK(g.state.wallet.stars >= stars + balance::kRewardBoss.stars + extra);
+  const std::vector<Event> events = g.take_events();
+  const Event* loot = find_event(events, EventType::BossLoot);
+  CHECK(loot != nullptr);
+  if (loot) CHECK(kCatalog[loot->value].rarity == Rarity::Legendary);
+  // An undo of last week's habit changes nothing on the next boss.
+  g.tick(at(3, 8));
+  int next_hp = g.state.boss.hp, damage = g.state.boss.damage;
+  g.undo_drink(at(3, 9));
+  CHECK_EQ(g.state.boss.hp, next_hp);
+  CHECK_EQ(g.state.boss.damage, damage);
+}
+
+TEST(the_hard_quest_pays_a_star) {
+  Game g = fresh(at(0, 8));
+  int d = day_of(at(0, 9));
+  int clear_four = quest_kind_named("Clear a list of 4 or more tasks");
+  CHECK_EQ(quest_tier(clear_four), 2);
+  g.state.days[d].quest_swap[2] = clear_four;
+  int stars = g.state.wallet.stars;
+  std::vector<int> ids;
+  for (int i = 0; i < 4; i++) ids.push_back(g.add_task("Task", d, -1));
+  for (int id : ids) g.complete_task(id, at(0, 10));
+  CHECK(g.quests(at(0, 10))[2].done);
+  CHECK_EQ(g.state.wallet.stars, stars + balance::kRewardHardQuest.stars);
+  CHECK_EQ(g.day(d).earned.times[(int)Source::HardQuest], 1);
+  g.undo_task(ids[3], at(0, 11));
+  CHECK(!g.quests(at(0, 11))[2].done);
+  CHECK_EQ(g.state.wallet.stars, stars);
+}
+
+TEST(clear_the_list_pays_once) {
+  Game g = fresh(at(0, 8));
+  int d = day_of(at(0, 9));
+  int a = g.add_task("A", d, -1), b = g.add_task("B", d, -1);
+  g.complete_task(a, at(0, 10));
+  CHECK_EQ(g.day(d).earned.times[(int)Source::ClearList], 0); // one still open
+  int coins = g.state.wallet.coins;
+  g.take_events();
+  g.complete_task(b, at(0, 10));
+  CHECK(has_event(g.take_events(), EventType::ListCleared));
+  CHECK_EQ(g.day(d).earned.times[(int)Source::ClearList], 1);
+  int paid = g.state.wallet.coins - coins;
+  g.undo_task(b, at(0, 11));
+  CHECK_EQ(g.day(d).earned.times[(int)Source::ClearList], 0);
+  CHECK_EQ(g.state.wallet.coins, coins);
+  g.complete_task(b, at(0, 12));
+  CHECK_EQ(g.state.wallet.coins - coins, paid); // undo and redo: the same, never more
+  int c = g.add_task("C", d, -1);
+  g.complete_task(c, at(0, 13));
+  CHECK_EQ(g.day(d).earned.times[(int)Source::ClearList], 1); // once a day
+}
+
+TEST(the_weekly_challenge) {
+  Game g = fresh(at(3, 8)); // a Monday
+  int week = week_of_day(day_of(at(3, 9)));
+  WeeklyChallenge c = g.challenge(at(3, 9));
+  CHECK(!c.text.empty());
+  CHECK(c.goal > 0);
+  CHECK(!c.done);
+  // Make it "Finish 15 tasks" and do them over two days.
+  int tasks_kind = -1;
+  for (int kind = 0; kind < 16; kind++)
+    if (format_challenge(kind) == "Finish " + std::to_string(balance::kChallengeTasks) + " tasks") tasks_kind = kind;
+  CHECK(tasks_kind >= 0);
+  g.state.challenge = Challenge{week, tasks_kind, false, -1};
+  int stars = g.state.wallet.stars;
+  std::vector<int> ids;
+  for (int i = 0; i < balance::kChallengeTasks; i++) ids.push_back(g.add_task("T", -1, -1));
+  for (int i = 0; i < 8; i++) g.complete_task(ids[i], at(3, 10));
+  CHECK_EQ(g.challenge(at(3, 11)).progress, 8);
+  g.take_events();
+  for (int i = 8; i < balance::kChallengeTasks; i++) g.complete_task(ids[i], at(4, 10));
+  CHECK(has_event(g.take_events(), EventType::ChallengeDone));
+  CHECK(g.challenge(at(4, 11)).done);
+  CHECK_EQ(g.state.wallet.stars, stars + balance::kRewardChallenge.stars);
+  // An undo that makes it no longer hold takes it back; doing it again pays again.
+  g.undo_task(ids.back(), at(4, 12));
+  CHECK(!g.challenge(at(4, 12)).done);
+  CHECK_EQ(g.state.wallet.stars, stars);
+  g.complete_task(ids.back(), at(4, 13));
+  CHECK_EQ(g.state.wallet.stars, stars + balance::kRewardChallenge.stars);
+  // Next week is another.
+  CHECK(!g.challenge(at(10, 9)).done);
+}
+
+TEST(the_weekly_challenge_can_be_swapped_once) {
+  Game g = fresh(at(3, 8));
+  g.state.wallet.coins = 200;
+  CHECK_EQ(g.challenge_reroll_price(at(3, 9)), 0); // from level 5
+  g.state.wallet.xp_total = xp_to_reach(balance::kRerollLevel);
+  int before = g.challenge(at(3, 9)).kind;
+  CHECK(g.reroll_challenge(at(3, 9)));
+  CHECK(g.challenge(at(3, 9)).kind != before);
+  CHECK_EQ(g.state.wallet.coins, 200 - balance::kChallengeRerollPrice);
+  CHECK_EQ(g.challenge_reroll_price(at(3, 9)), 0); // once a week
+  g.undo_reroll_challenge(at(3, 9));
+  CHECK_EQ(g.challenge(at(3, 9)).kind, before);
+  CHECK_EQ(g.state.wallet.coins, 200);
+}
+
+TEST(on_time_pays_a_bonus) {
+  Game g = fresh(at(0, 7));
+  int d = day_of(at(0, 9));
+  int dose = g.state.vitamins[0].minute;
+  int xp = g.state.wallet.xp_total;
+  g.take_vitamin(0, day_start(d) + (dose - balance::kDayStartHour * 60 + 10) * kMinute); // 10 minutes late
+  int bonus = balance::kRewardVitamin.xp * balance::kOnTimeXpPercent / 100;
+  CHECK(bonus > 0);
+  CHECK_EQ(g.day(d).earned.times[(int)Source::OnTime], 1);
+  int with_bonus = g.state.wallet.xp_total - xp;
+  g.undo_vitamin(0, at(0, 12));
+  CHECK_EQ(g.state.wallet.xp_total, xp);
+  CHECK_EQ(g.day(d).earned.times[(int)Source::OnTime], 0);
+  g.take_vitamin(0, at(0, 20)); // late: no bonus
+  CHECK_EQ(g.state.wallet.xp_total - xp, with_bonus - bonus);
+  // A task done by its time.
+  int task = g.add_task("Call", d, 15 * 60);
+  xp = g.state.wallet.xp_total;
+  g.complete_task(task, at(0, 14));
+  CHECK_EQ(g.day(d).earned.times[(int)Source::OnTime], 1);
+  g.undo_task(task, at(0, 14));
+  CHECK_EQ(g.state.wallet.xp_total, xp);
+  CHECK_EQ(g.day(d).earned.times[(int)Source::OnTime], 0);
+  g.complete_task(task, at(0, 16)); // after its time
+  CHECK_EQ(g.day(d).earned.times[(int)Source::OnTime], 0);
+  // A weigh-in within the hour of its reminder.
+  g.log_weight(80, day_start(d) + (g.state.weigh_in_minute - balance::kDayStartHour * 60) * kMinute);
+  CHECK_EQ(g.day(d).earned.times[(int)Source::OnTime], 1);
+}
+
+TEST(the_streak_chest_and_milestones) {
+  Game g = fresh(at(0, 8));
+  int stars = 0, coins = 0, milestones = 0;
+  int treat = -1;
+  for (int d = 0; d < 7; d++) {
+    perfect_day(g, d);
+    if (d == 6) CHECK_EQ(g.streak_chest_tonight(at(d, 21)), balance::kChestCoins[6]);
+    g.take_events();
+    g.tick(at(d + 1, 5));
+    for (const Event& e : g.take_events()) {
+      if (e.type == EventType::StreakChest) {
+        coins += e.value;
+        if (!e.text.empty()) treat = find_catalog_entry("treat_catnip");
+      }
+      if (e.type == EventType::StreakMilestone) milestones++, stars += std::stoi(e.text);
+    }
+  }
+  CHECK_EQ(g.state.streaks.overall, 7);
+  int week = 0;
+  for (int c : balance::kChestCoins) week += c;
+  CHECK_EQ(coins, week);
+  CHECK_EQ(milestones, 1);
+  CHECK_EQ(stars, balance::kStreakMilestoneStars[0]);
+  CHECK(treat >= 0);
+  int treats = 0;
+  for (int i = 0; i < kCatalogCount; i++)
+    if (kCatalog[i].kind == Kind::Treat) treats += g.owned_count(i);
+  CHECK_EQ(treats, 1);
+  CHECK_EQ(g.day(day_of(at(6, 12))).earned.times[(int)Source::StreakMilestone], 1);
+  // A day that doesn't count: no chest.
+  g.take_events();
+  g.tick(at(8, 5));
+  CHECK(!has_event(g.take_events(), EventType::StreakChest));
+}
+
+TEST(phase_5_saves_and_loads) {
+  Game g = fresh(at(3, 8));
+  int d = day_of(at(3, 9));
+  g.state.boss.tier = 3;
+  g.state.boss.damage = 1234;
+  g.state.boss.past_damage[0] = 900, g.state.boss.past_damage[1] = 800;
+  g.state.wallet.xp_total = xp_to_reach(balance::kRerollLevel);
+  g.state.wallet.coins = 100;
+  g.reroll_challenge(at(3, 9));
+  g.take_vitamin(0, day_start(d) + (g.state.vitamins[0].minute - balance::kDayStartHour * 60) * kMinute);
+  int task = g.add_task("Call", d, 15 * 60);
+  g.complete_task(task, at(3, 14));
+  std::string text = g.serialize();
+  Game h;
+  CHECK(h.deserialize(text));
+  CHECK(h.serialize() == text);
+  CHECK_EQ(h.state.boss.tier, 3);
+  CHECK_EQ(h.state.boss.past_damage[1], 800);
+  CHECK_EQ(h.challenge(at(3, 10)).kind, g.challenge(at(3, 10)).kind);
+  // The undos still pay back exactly what was paid.
+  int xp = h.state.wallet.xp_total;
+  h.undo_task(task, at(3, 15));
+  h.undo_vitamin(0, at(3, 15));
+  int bonus = (balance::kRewardTask.xp + balance::kRewardVitamin.xp) * balance::kOnTimeXpPercent / 100;
+  CHECK(xp - h.state.wallet.xp_total >= bonus + balance::kRewardTask.xp + balance::kRewardVitamin.xp - 1);
+  CHECK_EQ(h.day(d).earned.times[(int)Source::OnTime], 0);
+
+  // A save from before: tier 1 and no past weeks.
+  std::string old;
+  std::istringstream lines(text);
+  for (std::string line; std::getline(lines, line);) {
+    if (line.rfind("boss ", 0) == 0) {
+      std::istringstream in(line);
+      std::string key;
+      int week, hp, max, defeated;
+      in >> key >> week >> hp >> max >> defeated;
+      line = "boss " + std::to_string(week) + " " + std::to_string(hp) + " " + std::to_string(max) + " " +
+             std::to_string(defeated);
+    }
+    if (line.rfind("challenge ", 0) != 0 && line.rfind("task_on_time ", 0) != 0) old += line + "\n";
+  }
+  Game k;
+  CHECK(k.deserialize(old));
+  CHECK_EQ(k.state.boss.tier, 1);
+  CHECK_EQ(k.state.boss.past_damage[0], -1);
+}
+
+// ------------------------------------------------------------------ phase 6: trophies
+
+TEST(trophies_are_whole_and_saved_by_key) {
+  CHECK_EQ(kTrophyCount, 80);
+  int per_tier[4] = {};
+  for (int i = 0; i < kTrophyCount; i++) {
+    TrophyInfo t = trophy_info(i);
+    CHECK(t.need > 0);
+    CHECK(t.shelf >= 0 && t.shelf < kTrophyShelves);
+    CHECK_EQ(find_trophy(t.key), i);
+    per_tier[(int)t.tier]++;
+    for (int j = 0; j < i; j++) CHECK(std::string(trophy_info(j).key) != t.key);
+  }
+  CHECK_EQ(per_tier[(int)TrophyTier::Platinum], 2);
+}
+
+TEST(a_trophy_pays_once_and_an_undo_takes_it_back) {
+  Game g = fresh_with_trophies(at(0, 8));
+  int first_sip = find_trophy("first_sip");
+  int stars = g.state.wallet.stars;
+  g.take_events();
+  g.drink(at(0, 9));
+  CHECK(g.trophy_won(first_sip));
+  CHECK(has_event(g.take_events(), EventType::TrophyWon));
+  CHECK_EQ(g.state.wallet.stars, stars + balance::kTrophyRewards[0].stars);
+  g.undo_drink(at(0, 9));
+  CHECK(!g.trophy_won(first_sip));
+  CHECK_EQ(g.state.wallet.stars, stars);
+  g.drink(at(0, 9));
+  g.drink(at(0, 9));
+  CHECK_EQ(g.state.wallet.stars, stars + balance::kTrophyRewards[0].stars); // once
+  CHECK_EQ(g.trophy_progress(find_trophy("twenty_five_litres"), at(0, 10)), 2);
+}
+
+TEST(forgotten_days_go_to_the_day_archive_as_the_save_wrote_them) {
+  Game g = fresh(at(0, 8));
+  g.drink(at(0, 9));
+  int d0 = day_of(at(0, 9));
+  CHECK(g.take_archived_days().empty()); // nothing forgotten yet
+  g.tick(at(balance::kKeepDays - 1, 9));
+  CHECK(g.take_archived_days().empty()); // day 0 is still kept
+  std::string before = g.serialize();    // with day 0 as it is now: closed
+  size_t at_line = before.find("\nday " + std::to_string(d0) + " ");
+  CHECK(at_line != std::string::npos);
+  std::string day_line = before.substr(at_line + 1, before.find('\n', at_line + 1) - at_line);
+  g.tick(at(balance::kKeepDays + 1, 9));
+  std::string archived = g.take_archived_days();
+  CHECK(archived.find(day_line) == 0); // its line, first: the oldest day
+  CHECK(archived.find("earned " + std::to_string(d0) + " glass 1 ") != std::string::npos);
+  CHECK(g.serialize().find("\nday " + std::to_string(d0) + " ") == std::string::npos);
+  CHECK(g.take_archived_days().empty()); // taken once
+}
+
+// The board puts the days in PSRAM through pet::day_memory; blocks made before it was set are freed all the same.
+static int s_day_blocks = 0;
+TEST(the_days_use_the_platform_s_memory_when_it_gives_one) {
+  Game before = fresh(at(0, 8));
+  before.drink(at(0, 9)); // made with the usual heap
+  day_memory = [](size_t bytes) {
+    s_day_blocks++;
+    return std::malloc(bytes);
+  };
+  Game g = fresh(at(0, 8));
+  g.drink(at(0, 9));
+  g.drink(at(1, 9));
+  CHECK(s_day_blocks >= 2); // a day each, and their glasses
+  before.drink(at(1, 9));   // a game from before: mixed blocks, freed with std::free
+  day_memory = nullptr;
+  int blocks = s_day_blocks;
+  Game h = fresh(at(0, 8));
+  h.drink(at(0, 9));
+  CHECK_EQ(s_day_blocks, blocks);
+}
+
+TEST(lifetime_counts_outlive_the_kept_days) {
+  Game g = fresh_with_trophies(at(0, 8));
+  g.drink(at(0, 9));
+  g.drink(at(0, 9));
+  int glasses = g.totals().glasses;
+  CHECK_EQ(glasses, 2);
+  g.tick(at(balance::kKeepDays + 5, 9)); // day 0 is forgotten
+  CHECK(g.day(day_of(at(0, 9))).glasses() == 0);
+  CHECK_EQ(g.totals().glasses, glasses);
+  std::string text = g.serialize();
+  Game h;
+  CHECK(h.deserialize(text));
+  CHECK(h.serialize() == text);
+  CHECK_EQ(h.totals().glasses, glasses);
+  CHECK(h.trophy_won(find_trophy("first_sip")));
+}
+
+TEST(streak_trophies_come_when_a_day_ends) {
+  Game g = fresh_with_trophies(at(0, 8));
+  int water_week = find_trophy("water_week");
+  for (int d = 0; d < 7; d++) perfect_day(g, d);
+  CHECK(!g.trophy_won(water_week)); // 6 days closed so far
+  g.tick(at(7, 5));
+  CHECK(g.trophy_won(water_week));
+  CHECK(g.trophy_won(find_trophy("perfect_week")));
+  CHECK(g.trophy_won(find_trophy("perfect_day")));
+  CHECK(!g.trophy_won(find_trophy("completionist")));
+  // An undo the next day doesn't take back what a day's end gave.
+  g.drink(at(7, 9));
+  g.undo_drink(at(7, 9));
+  CHECK(g.trophy_won(water_week));
+}
+
+TEST(a_trophy_gate) {
+  Game g = fresh_with_trophies(at(0, 8));
+  Requirement need{.trophies = 3};
+  CHECK(g.check(need).gate == Gate::Trophies);
+  for (int i = 0; i < 3; i++) g.state.trophy_day[i] = 0;
+  CHECK(g.check(need).met());
 }
 
 int main() {

@@ -6,6 +6,9 @@
 // internal RAM, and with Wi-Fi running too there was no room left: the screen stayed black.
 //
 // Turned on by CONFIG_LV_USE_CUSTOM_MALLOC in sdkconfig.defaults. The simulator uses LVGL's own.
+#include <atomic>
+#include <cstddef>
+
 #include "esp_heap_caps.h"
 #include "lvgl.h"
 
@@ -15,7 +18,30 @@ namespace {
 constexpr uint32_t kPsram = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 constexpr uint32_t kAnywhere = MALLOC_CAP_DEFAULT;
 
+// LVGL's memory now, and the most since the last lvgl_memory_peak(): for the `mem` console command.
+std::atomic<size_t> s_bytes{0}, s_peak{0};
+
+void count(void* p, bool add) {
+  if (!p) return;
+  size_t size = heap_caps_get_allocated_size(p);
+  if (!add) {
+    s_bytes -= size;
+    return;
+  }
+  size_t now = s_bytes += size;
+  size_t peak = s_peak.load();
+  while (now > peak && !s_peak.compare_exchange_weak(peak, now)) {
+  }
+}
+
 } // namespace
+
+size_t lvgl_memory_bytes() {
+  return s_bytes;
+}
+size_t lvgl_memory_peak() {
+  return s_peak.exchange(s_bytes);
+}
 
 extern "C" {
 
@@ -32,14 +58,23 @@ void lv_mem_remove_pool(lv_mem_pool_t pool) {
 }
 
 void* lv_malloc_core(size_t size) {
-  return heap_caps_malloc_prefer(size, 2, kPsram, kAnywhere);
+  void* p = heap_caps_malloc_prefer(size, 2, kPsram, kAnywhere);
+  count(p, true);
+  return p;
 }
 
 void* lv_realloc_core(void* p, size_t new_size) {
-  return heap_caps_realloc_prefer(p, new_size, 2, kPsram, kAnywhere);
+  size_t old = p ? heap_caps_get_allocated_size(p) : 0;
+  void* moved = heap_caps_realloc_prefer(p, new_size, 2, kPsram, kAnywhere);
+  if (moved || new_size == 0) {
+    s_bytes -= old;
+    count(moved, true);
+  }
+  return moved;
 }
 
 void lv_free_core(void* p) {
+  count(p, false);
   heap_caps_free(p);
 }
 

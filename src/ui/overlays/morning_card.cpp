@@ -1,5 +1,6 @@
-// Morning card: the first time the screen wakes each morning, the cat presents today's three quests, with the
-// streak to keep going. Tap "Let's go" to accept them and close it. ui.cpp opens it (see present_ceremony).
+// Morning card: the first time the screen wakes each morning, the cat presents today's three quests (an easy, a
+// medium and a hard one), with the streak to keep going, and on Mondays the week's challenge. Tap "Let's go" to accept
+// them and close it. ui.cpp opens it (see present_ceremony).
 #include "ui/page.hpp"
 
 namespace ui {
@@ -7,6 +8,7 @@ namespace ui {
 static const int kPipSize = 12;
 
 // ============================================================ Widgets
+static lv_obj_t* s_subtitle; // "Today's quests...", on Mondays the week's challenge, after days away the rest
 static lv_obj_t* s_cat;
 static lv_obj_t* s_pips[3];
 static lv_obj_t* s_quests[3];
@@ -16,8 +18,8 @@ static lv_obj_t* s_streak;
 static void create(lv_obj_t* layer) {
   lv_obj_t* title = label(layer, &lv_font_montserrat_28, colors::pink, "Good morning!");
   lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 34);
-  lv_obj_t* subtitle = label(layer, &lv_font_montserrat_16, colors::dim, "Today's quests");
-  lv_obj_align(subtitle, LV_ALIGN_TOP_MID, 0, 72);
+  s_subtitle = label(layer, &lv_font_montserrat_14, colors::dim, "");
+  lv_obj_align(s_subtitle, LV_ALIGN_TOP_MID, 0, 74);
 
   s_cat = sprite(layer, "cat_happy_s0", 1);
   lv_obj_align(s_cat, LV_ALIGN_TOP_MID, 0, 94);
@@ -68,6 +70,7 @@ static void create(lv_obj_t* layer) {
 static void refresh() {
   pet::Game& g = game();
   set_sprite(s_cat, cat_sprite("happy", g.state.shown_stage));
+  dress_cat(s_cat, g);
 
   std::vector<pet::Quest> quests = g.quests(now());
   for (int i = 0; i < 3; i++) {
@@ -75,8 +78,22 @@ static void refresh() {
     show(lv_obj_get_parent(s_pips[i]), listed);
     if (!listed) continue;
     set_bg_opa(s_pips[i], quests[i].done ? LV_OPA_COVER : LV_OPA_TRANSP);
+    bool hard = quests[i].tier == 2; // the hard one pays a star
     set_text(s_quests[i], "%s", quests[i].text);
+    set_text_color(s_quests[i], hard ? colors::gold : colors::text);
   }
+  // Back after days away, the cat says how rested it is (features/welcome_back.cpp); on Mondays it also brings the
+  // week's challenge.
+  int today = pet::day_of(now());
+  bool monday = pet::weekday_of_day(today) == 0;
+  int rested = g.rested_xp_left(today);
+  if (rested > 0)
+    set_text(s_subtitle, "Welcome back! Rested: +%d bonus XP today", rested);
+  else if (monday)
+    set_text(s_subtitle, "This week: %s", g.challenge(now()).text.c_str());
+  else
+    set_text(s_subtitle, "Today's quests - the gold one pays a star");
+  set_text_color(s_subtitle, rested > 0 ? colors::vitamins : monday ? colors::pink : colors::dim);
 
   int streak = g.state.streaks.overall;
   std::string flame = flame_sprite(streak);

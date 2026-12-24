@@ -91,6 +91,7 @@ static void refresh() {
   set_text(s_extras, "%d perfect day%s  -  +%d coins", report.perfect_days, report.perfect_days == 1 ? "" : "s",
            report.coins);
 
+  set_sprite(s_boss_picture, boss_sprite(pet::week_of_day(pet::day_of(now())), 1, 1));
   if (report.boss_defeated)
     set_text(s_boss, "You beat the\n%s!", report.boss);
   else

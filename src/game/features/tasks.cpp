@@ -25,8 +25,16 @@ void Game::complete_task(int id, Time now) {
   for (Task& task : state.tasks) {
     if (task.id != id || task.done_day != -1) continue;
     task.done_day = d;
-    edit_day(d).tasks_done++;
-    give_reward(d, balance::kRewardTask);
+    DayLog& today = edit_day(d);
+    today.tasks_done++;
+    // Only the first kTaskRewardsPerDay of a day pay; the rest still count for goals. Done by its time (a task of
+    // today's with a time), one that paid also pays the on-time bonus.
+    bool paid = earn(Source::Task, d).xp > 0;
+    bool for_today = task.day == d || task.day == -1;
+    if (paid && for_today && task.due_minute >= 0 && day_minute(now) <= task.due_minute) {
+      task.on_time = true;
+      earn(Source::OnTime, d, on_time_bonus(Source::Task));
+    }
     emit(EventType::TaskDone, id, task.title);
     pomodoro_task_bonus(id, now, false); // features/pomodoro.cpp: in a focus round, the expedition's bonus
     check_goals(now);
@@ -37,12 +45,18 @@ void Game::complete_task(int id, Time now) {
 void Game::undo_task(int id, Time now) {
   for (Task& task : state.tasks) {
     if (task.id != id || task.done_day == -1) continue;
-    DayLog& done_on = edit_day(task.done_day);
+    int d = task.done_day;
+    DayLog& done_on = edit_day(d);
+    unearn(Source::Task, d); // past the day's cap, nothing was paid, so nothing is paid back
+    if (task.on_time) {
+      task.on_time = false;
+      unearn(Source::OnTime, d, on_time_bonus(Source::Task));
+    }
     done_on.tasks_done = std::max(0, done_on.tasks_done - 1);
-    take_back_reward(day_of(now), balance::kRewardTask);
     pomodoro_undo_task_bonus(id, now); // features/pomodoro.cpp
     task.done_day = -1;
     emit(EventType::TaskUndone, id, task.title);
+    recheck_goals(d); // features/goals.cpp
     return;
   }
 }

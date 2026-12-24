@@ -67,4 +67,10 @@ void date_of(Time t, int& year, int& month, int& day) {
   year = (int)(yoe + era * 400 + (month <= 2));
 }
 
+int month_of_day(int d) {
+  int year = 0, month = 0, date = 0;
+  date_of(day_start(d), year, month, date);
+  return year * 12 + month - 1;
+}
+
 } // namespace pet

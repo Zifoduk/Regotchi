@@ -28,5 +28,6 @@ int wrap_minute(int minute); // any minute -> a time of day 0..1439 (-15 -> 23:4
 Time day_start(int day);     // first second of a game day
 Time make_time(int year, int month, int day, int hour, int minute); // local calendar -> Time
 void date_of(Time t, int& year, int& month, int& day);              // calendar date
+int month_of_day(int day); // year * 12 + month - 1 of a game day: changes on the 1st of each month
 
 } // namespace pet

@@ -5,7 +5,12 @@
 #include <functional>
 #include <string>
 
+#include "game/economy.hpp"
 #include "lvgl.h"
+
+namespace pet {
+class Game;
+}
 
 namespace ui {
 
@@ -56,6 +61,9 @@ void button_fill(lv_obj_t* button, lv_color_t fill, lv_color_t text_color);
 // scale 2 draws every pixel as 2x2.
 lv_obj_t* sprite(lv_obj_t* parent, const std::string& name, int scale);
 void set_sprite(lv_obj_t* sprite, const std::string& name);
+// What the cat wears (features/catalog.cpp): its fur colour, and its head, neck and face things drawn on a cat
+// sprite (one made with cat_sprite()). Call it when the cat is refreshed; it only changes what changed.
+void dress_cat(lv_obj_t* cat, const pet::Game& game);
 // A full-screen picture background behind everything else on parent
 lv_obj_t* background(lv_obj_t* parent, const std::string& name);
 // A circle of colour behind a sprite.
@@ -139,7 +147,9 @@ std::string clock_text(int minute);                       // 1025 -> "17:05" (wr
 std::string date_text(int game_day);                      // "3 Mar"
 std::string cat_sprite(const char* mood, int body_stage); // ("happy", 2) -> "cat_happy_s2"
 std::string flame_sprite(int streak);                     // the streak flame for a streak: "" for none, then 3 sizes
-std::string item_sprite(int item);                        // a room item's picture: 0 -> "item_rug_round"; "" if none
-std::string boss_sprite(int hp, int max_hp);              // the weekly boss, more battered as its HP drops
+std::string item_sprite(int item);                        // a catalogue entry's picture: 0 -> "item_rug_round"
+std::string wallpaper_sprite(int item); // Home's background with a wallpaper or scene (-1: the room's own)
+std::string needs_text(pet::Missing missing, bool short_form); // "Lv 12" / "Unlocks at level 12"; "" when met
+std::string boss_sprite(int week, int hp, int max_hp);         // the weekly boss, more battered as its HP drops
 
 } // namespace ui

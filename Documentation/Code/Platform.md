@@ -19,10 +19,51 @@ class with *virtual* functions (functions each device fills in its own way):
 | `battery()` | a pretend battery (key **C**, or the script command `battery 9 plugged`) | the AXP2101 power chip (`board_power.*`), re-read every 5 s |
 | `battery_history()` | 30 made-up hours of use and a charge, ending at the pretend battery's charge | the battery log in flash (`board_battery_log.*`) |
 | `wifi_...()` (scan, join, forget, status) | made-up networks; any password connects | Wi-Fi (`board_wifi.*`); remembered networks are kept in flash |
+| `run_storage_job(job)` | runs it straight away | on the storage task (`board_card.cpp`, 5 KB stack in internal RAM): one job at a time |
+| `run_network_job(job)`, `http_get(url, from, piece)` | runs it straight away; a plain HTTP/1.0 client over a socket (`http://` only), following redirects | a task started for each job (`board_wifi.cpp`, 8 KB stack in internal RAM, only while a download runs); `esp_http_client` over HTTP or HTTPS (ESP-IDF's common root certificates; mbedTLS's buffers in PSRAM), following redirects, with a `Range` header to go on from byte `from`, and the radio's power saving off while it fetches |
+| `firmware_version()`, `firmware_begin/write/finish/abort()`, `restart()`, `firmware_on_trial()`, `firmware_failed_version()` | version `sim`; takes any firmware and throws it away; `restart()` only prints | `esp_ota_*`: writes the app slot not running and starts it next; `restart()` is `esp_restart()` (see "Updates" below) |
+| `card()`, `card_space()` | the folder `sim_card/` (or `--card DIR`); the headless runs have no card unless given `--card` | the microSD card, FAT32, mounted at `/sdcard` (`board_card.*`); `nullptr` when there is none |
 
 The display and touch screen aren't in this list: each platform connects them to LVGL directly.
 Motion gestures (shake, face down, pick up) come in the other direction: the platform
 calls `app_on_motion(...)`.
+
+The save itself goes through [src/save_store.hpp](../../src/save_store.hpp), not straight to `save()`: it keeps it
+on the memory card (`PET/SAVE.TXT`, the one before as `SAVE.BAK`, a snapshot a day in `PET/SNAP/`, the backup slot
+as `PET/BACKUP.TXT`, and the days the save no longer keeps in `PET/DAYS.TXT`), and uses `load()`/`save()` above as the **mirror**, written with every save under 24 KB and
+always without a card. Each stored save ends with `stored N`, and loading takes the copy with the highest N, so the
+mirror wins if the card was out. Saves are written on the storage task.
+
+`card()` returns a `hal::CardFolder` ([card_folder.hpp](../../src/hal/card_folder.hpp)), the same code on both
+platforms: whole-file reads and writes, reading part of a file, folders, sizes. Paths are relative to the card's
+root with 8.3 names in capitals (`PET/SAVE.TXT`). A write goes to a temporary file first (`SAVE~.TXT` for
+`SAVE.TXT`: each file has its own) and replaces the old file only once it is complete on the card, so a power cut
+never leaves half a file. SD cards can pause for 100 ms or more: never call it while LVGL draws.
+
+### Updates
+
+The flash has two app slots, `ota_0` and `ota_1` (7.5 MB each, [partitions.csv](../../platform/esp32/partitions.csv)).
+An update (an `UPDATE/` folder on the memory card, made by `tools/esp32.sh package`; the package and its checks are
+[update_package.hpp](../../src/hal/update_package.hpp)) is written to the slot not running, and the device restarts
+into it. A new firmware is **on trial**: `main_esp32.cpp` keeps it (`esp_ota_mark_app_valid_cancel_rollback()`)
+once it has run for 10 seconds (`kTrialSeconds`). If it crashes or restarts before then, the bootloader goes back to
+the old slot (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`) and remembers the failed version, which
+`firmware_failed_version()` reports. [src/ui/updates.cpp](../../src/ui/updates.cpp) does the rest: it offers the
+update, applies it on the storage task, and at the next start tidies up or puts the old asset pack back. A firmware
+flashed over USB always goes into `ota_0` and starts there.
+
+An update must be **signed** with your key (`tools/make_update.py` signs it; [update_keys.hpp](../../src/hal/update_keys.hpp)
+holds the public keys the firmware trusts; the desktop builds also trust the tests' key, `tests/update_test_key.txt`,
+through `PET_TRUST_TEST_KEY`, so the smoke test can sign its own) and newer than the last one installed.
+
+An update can also be **downloaded over Wi-Fi**: by itself once a day from the update server (`update server URL`
+on the board's console or in a simulator script, kept on the card as `PET/SERVER.TXT`; Settings > Updates has
+**Check now**), or once with `update get URL` (`update URL` in a simulator script), for example from a computer
+running `tools/esp32.sh serve`. The board fetches `http://` and `https://` and follows redirects; the simulator
+fetches `http://` only (its script command `wifi NAME` joins the pretend Wi-Fi, which the daily check needs). [update_download.hpp](../../src/hal/update_download.hpp)
+fetches the manifest, then each file into `UPDATE/` on the card, 64 KB at a time through the storage task, going on
+where it stopped after a break; it checks each file's SHA-256 and writes the manifest last. It runs as a network job,
+so saves and art keep loading while it downloads. The update is then offered as one found at start-up.
 
 [audio_mixer.hpp](../../src/hal/audio_mixer.hpp) turns queued beeps and sound clips into audio
 samples. Both platforms use it.
@@ -80,19 +121,27 @@ the panel, touch and an LVGL task.
 
 | File | Does |
 | :--- | :--- |
-| `main/main_esp32.cpp` | `app_main`: start-up, the `hal::Platform` for the board, the USB serial console |
+| `main/main_esp32.cpp` | `app_main`: start-up, the `hal::Platform` for the board, the USB serial console. At start-up, before Wi-Fi, it gives LVGL two strip buffers of 24 rows (22 KB each) in internal DMA-capable RAM in place of the board package's PSRAM ones: they draw faster and go to the panel without a copy. The `perf` console command prints the frame rate, each frame's time, the flush time and the drawing time per strip; `mem` the free RAM, the lowest since the last `mem` and the largest blocks, then what holds PSRAM (LVGL's memory and its most since the last `mem`, and the art) (start-up prints internal RAM's lowest in each of its steps); `save` how long a save takes, `save cut` saves again and again for the reset test (D57); `update` the app slot and its state, `update copy` a test of writing a firmware (see "Updates" above); `open NAME` opens a page or overlay and times the opening call and its frames, `wake` wakes the screen as a reminder does, `room on\|off` hides the room's sprites to measure what they cost (D67, D68) |
 | `main/board_clock.*` | the RTC clock |
+| `main/board_card.*` | the microSD card (SDMMC, 1 bit, 20 MHz). Mounted at start-up, after Wi-Fi and before the game; **never formatted** (a card that won't mount, e.g. exFAT, leaves the device running without one). The `sd` console command shows the card, its space and a speed test, or, if it won't mount, reads its first sectors and says which file system it has |
 | `main/board_wifi.*` | Wi-Fi (remembered networks in NVS, tried in turn by a background task, which also runs the scans for the Wi-Fi screen) and internet time (SNTP), which sets the RTC from the main loop |
-| `main/board_lvgl_memory.cpp` | puts LVGL's memory in PSRAM, so internal RAM stays free for the display (it needs a ~46 KB block for every frame) and Wi-Fi. For the same reason LVGL's code runs from flash, not internal RAM (`LV_ATTRIBUTE_FAST_MEM_USE_IRAM` off). Check with the `mem` console command |
+| `main/board_lvgl_memory.cpp` | puts LVGL's memory in PSRAM, so internal RAM stays free for the display (its strip buffers, and the turned picture's two bands) and Wi-Fi. The code runs from PSRAM, but the read-only data (the pictures and sounds) stays in flash, so most of PSRAM is free for the swipe snapshots (see `sdkconfig.defaults`). For the same reason LVGL's code runs from flash, not internal RAM (`LV_ATTRIBUTE_FAST_MEM_USE_IRAM` off). Check with the `mem` console command |
 | `main/board_audio.*` | the speaker, on a background task |
 | `main/board_imu.*` | the motion sensor (QMI8658), turned into the four gestures, and gravity across the screen for turning the picture. Which chip axis is which panel axis is set at the top of the file and was worked out from the board's readings (see the comment there): turned clockwise, the `imu` console command's `turn` should go down. Settings > Set upright (or the `upright` command) records an offset, so that whatever the owner calls straight reads 0, plus a quarter turn clockwise because the device's top is 90° clockwise from the screen's (`kDeviceTopDeg`; the simulator has no such offset); `upright DEG` turns that offset DEG degrees clockwise |
-| `main/board_display_turn.*` | turns the picture to stay upright ([screen_turn.hpp](../../src/hal/screen_turn.hpp)). It hooks the display adapter's `custom_draw_bitmap`: each strip LVGL draws is copied into a full-screen picture in PSRAM (434 KB); upright, the strip goes on unchanged; turned, the frame's changed area is drawn turned from the picture and sent in bands of up to 466 × 50 pixels, trimmed to the circle. It also turns touches back. Pauses while the panel is off. Settings > Turn screen switches it (`app.cpp` passes the setting on through `set_screen_turning`). The `turn` console command shows the angle; `turn off` / `turn on` switch it until the setting next changes or the board restarts |
+| `main/board_display_turn.*` | turns the picture to stay upright ([screen_turn.hpp](../../src/hal/screen_turn.hpp)). It hooks the display adapter's `custom_draw_bitmap`: each strip LVGL draws is copied into a full-screen picture in PSRAM (434 KB); upright, the strip goes on unchanged; turned, the frame's changed area is drawn turned from the picture and sent in bands of up to 466 × 16 pixels, trimmed to the circle. The two band buffers are in internal RAM (15 KB each) and used in turn, so one is turned while the other is sent; at 0° and 180° a row is copied straight. The panel driver then sends them without copying (a PSRAM band would be copied into a borrowed internal block each time). It also turns touches back. Pauses while the panel is off. Settings > Turn screen switches it (`app.cpp` passes the setting on through `set_screen_turning`). The `turn` console command shows the angle; `turn off` / `turn on` switch it until the setting next changes or the board restarts; `turn DEG` holds the picture at an angle for measuring |
 | `main/board_power.*` | the battery: the AXP2101 power chip's fuel gauge (percentage), the battery voltage and USB power, on the shared I2C bus. It turns the gauge and the voltage measurement on at start-up. It also notes what turned the board on (register 0x20: the PWR button, USB power, a battery connected...) and stops a long press of PWR turning the board off (register 0x22 bit 1), since a case may cover the buttons or press on them: the board then turns off only when the battery runs flat, and USB power turns it back on. The gauge's percentage can be far off until it has learned the battery, so the voltage is logged too. Check with the `battery` console command, which also prints what turned the board on |
 | `main/board_battery_log.*` | the battery log: a sample of the charge, battery voltage, USB power and screen brightness every 5 minutes (and at start-up and when USB power comes or goes), the last 2 days kept in flash (NVS namespace `batlog`, one key per hour so each sample rewrites only ~100 bytes). The `batterylog` console command prints it as CSV; `tools/esp32.sh batterylog` saves it and works out the drain per hour ([tools/battery_log.py](../../tools/battery_log.py)). The voltage is kept in the sample's spare byte, in 6 mV steps above 2800 mV, so older samples (0 there, no voltage) still read correctly. With voltages, the tool also estimates the charge from a typical LiPo curve (`LIPO_CURVE`) and the current in mA (`--capacity-mah`, 2000 by default for the LP103454 cell) |
 | `main/CMakeLists.txt` | which files to build; it builds the same `src/` as the simulator |
 
 `tools/esp32.sh flash` builds, flashes, sets the board's clock and opens the serial monitor. The
 console commands are in the main README.
+
+`tools/esp32.sh look SAVE` builds a **look-only** firmware into `platform/esp32/build_look/`: this branch's game
+with the save file `SAVE` built in (`PET_LOOK_ONLY`; [tools/look_only/sample_save.txt](../../tools/look_only/sample_save.txt)
+is a furnished one). It never saves and never marks itself good. It is packaged with the asset pack, each build
+with its own version, into `build/look/UPDATE`: serve it and install it with `update check` and `update install`.
+The next restart rolls the board back to its own firmware and pack, with its game untouched. It is for measuring
+new screens on the board without installing them (D68).
 
 LVGL runs on its own task on the board. `main_esp32.cpp` locks LVGL before calling into the app,
 so the app code never needs to worry about this.
@@ -115,8 +164,19 @@ up at the next build: no CMake edit needed. A new *folder* does need adding to t
 
 Two kinds of file are generated at build time, into `build/generated/`:
 
-- `sprites.c/.h`: every PNG in `assets/sprites/` as C arrays (`tools/png2c.py`), each in the smallest format its colours allow (16 colours or fewer: 4 bits a pixel, with its own palette). Look one up with `sprite_get("name")`.
-- `clips.c/.h`: every WAV in `src/audio/` as 16-bit samples (`tools/wav2c.py`). Look one up with `clip_get("name")`.
+- `sprites.c/.h`: the PNGs in `assets/sprites/` as C arrays (`tools/png2c.py`), each in the smallest format its colours allow (16 colours or fewer: 4 bits a pixel, with its own palette). Look one up with `sprite_get("name")`; `sprite_known("name")` says whether the art has that name at all.
+- `clips.c/.h`: the WAVs in `src/audio/` as 16-bit samples (`tools/wav2c.py`). Look one up with `clip_get("name")`.
+
+**What is built in** is set by `PET_BUILTIN_ART`: `all`, or `fallback`, a small set (icons, items, bosses and the
+idle cat of each life stage, about 210 KB, and no sound clips). The rest then comes from the **asset pack**,
+`build/card/ASSETS.PAK` (`tools/make_pack.py`: every sprite and clip, in the same formats), on the memory card.
+The simulator builds `fallback` and copies the pack into its card folder when it changes, so it uses the pack every
+day. The board builds `fallback` too, now that its card holds the pack (firmware about 2.5 MB instead of 7.3 MB;
+`idf.py -DPET_BUILTIN_ART=all build` for a board without one). A firmware and the pack it was built with go together:
+install both with one update package (`tools/esp32.sh package`, then `serve` and `update get`, or a card reader),
+since a pack from an older build lacks the newer pictures. [src/ui/assets.cpp](../../src/ui/assets.cpp) looks every sprite and clip up: built in
+first, then the pack, which it reads on the storage task (`run_storage_job`) and keeps in PSRAM while an image shows
+it (see [UI.md](UI.md#sprites)). The pack's layout is in [src/hal/asset_pack.hpp](../../src/hal/asset_pack.hpp).
 
 LVGL itself is downloaded on the first `cmake` and configured by [config/lv_conf.h](../../config/lv_conf.h).
 The code uses C++20 on the desktop. ESP-IDF uses a newer C++ standard, so everything that builds in the simulator builds for the board.

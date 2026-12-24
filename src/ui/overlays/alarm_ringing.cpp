@@ -41,6 +41,7 @@ static void create(lv_obj_t* layer) {
 static void refresh() {
   set_text(s_time, "%s", clock_text(pet::minute_of_day(now())).c_str());
   set_sprite(s_cat, cat_sprite("sleep", game().state.shown_stage));
+  dress_cat(s_cat, game());
 }
 
 static bool alarm_is_ringing() {

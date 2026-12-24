@@ -3,7 +3,8 @@
 //
 // At the top, its mood and what caused it (or a warning while a weigh-in is overdue, which cuts every stat).
 // Under it, its four stats as bars, health first. Each says what is behind it, the good with a tick and the bad
-// with a warning, and on the line below what would raise it: "Every dose for 4 days to get well".
+// with a warning, and on the line below what would raise it: "Every dose for 4 days to get well". At the bottom the
+// pantry: the meals left (red when few or none); a tap opens the Shop's pantry.
 // The game works out every number (Game::cat_report); this page only puts it into words.
 #include <algorithm>
 #include <cmath>
@@ -17,9 +18,10 @@ namespace balance = pet::balance;
 static const int kMoodY = 74;    // the mood, under the title
 static const int kReasonY = 100; // what caused it
 static const int kRowTop = 128;  // the first stat row's top
-static const int kRowStep = 70;  // from one stat row to the next
+static const int kRowStep = 66;  // from one stat row to the next
 static const int kTextWidth = 340;
-static const int kBackArrowY = 404; // under the last row: swipe up for Home
+static const int kPantryY = 390;    // the pantry button, under the last row
+static const int kBackArrowY = 426; // under it: swipe up for Home
 
 enum StatRow { kHealthRow, kHydrationRow, kEnergyRow, kMoodRow, kStatRows };
 
@@ -33,6 +35,7 @@ struct RowWidgets {
 static RowWidgets s_rows[kStatRows];
 static lv_obj_t* s_mood;
 static lv_obj_t* s_reason;
+static lv_obj_t* s_pantry; // "Pantry: 6 meals", opens the Shop's pantry
 
 // ============================================================ Words
 // What one stat row says.
@@ -90,7 +93,10 @@ static RowText mood_text(const pet::CatReport& report) {
   std::string tasks = report.tasks == 0 ? std::string("No tasks today")
                                         : format("%d of %d tasks done", report.tasks_done, report.tasks);
   RowText text = {format("%s - petted %d time%s", tasks.c_str(), report.pets, plural(report.pets)), "", false};
-  if (tasks_left > 0 && pets_left > 0)
+  if (report.hungry) {
+    text.cause = format("Hungry: -%d - %s", balance::kHungryMoodPenalty, tasks.c_str());
+    text.fix = "Buy kibble in the Shop's pantry";
+  } else if (tasks_left > 0 && pets_left > 0)
     text.fix = format("Finish %d task%s and pet me %d more", tasks_left, plural(tasks_left), pets_left);
   else if (tasks_left > 0)
     text.fix = format("Finish %d more task%s", tasks_left, plural(tasks_left));
@@ -124,6 +130,8 @@ static std::string mood_headline(pet::Mood mood) {
     return "Feeling unwell";
   case pet::Mood::Restless:
     return "Restless";
+  case pet::Mood::Hungry:
+    return "Hungry";
   default:
     return "Doing fine";
   }
@@ -149,6 +157,8 @@ static std::string mood_reason(const pet::CatReport& report) {
     return "The vitamin reminder was missed";
   case pet::Mood::Restless:
     return "The activity reminder was missed";
+  case pet::Mood::Hungry:
+    return "The pantry was empty at mealtime";
   default:
     return "A little more and it will be happy";
   }
@@ -202,6 +212,9 @@ static void create(lv_obj_t* tile) {
     row.cause = row_line(tile, y + 22);
     row.fix = row_line(tile, y + 40);
   }
+  s_pantry = button(tile, "", colors::activity, 220, 32);
+  lv_obj_align(s_pantry, LV_ALIGN_TOP_MID, 0, kPantryY);
+  on_click(s_pantry, [] { shop_show_pantry(); });
   lv_obj_t* back = label(tile, &lv_font_montserrat_14, colors::dim, LV_SYMBOL_UP);
   lv_obj_align(back, LV_ALIGN_TOP_MID, 0, kBackArrowY);
 }
@@ -224,6 +237,13 @@ static void refresh() {
   show_row(s_rows[kHydrationRow], report.stats.hydration, hydration_text(report));
   show_row(s_rows[kEnergyRow], report.stats.energy, energy_text(report));
   show_row(s_rows[kMoodRow], report.stats.mood, mood_text(report));
+
+  if (report.hungry)
+    set_text(button_label(s_pantry), "Pantry empty - feed me");
+  else
+    set_text(button_label(s_pantry), "Pantry: %d meal%s", report.meals_left, plural(report.meals_left));
+  set_border_color(s_pantry,
+                   report.hungry || report.meals_left <= balance::kPantryLowMeals ? colors::alert : colors::activity);
 }
 
 // ============================================================ The page

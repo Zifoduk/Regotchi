@@ -27,8 +27,8 @@ struct SessionTask {
 };
 
 // Thirsty, Heavy, Unwell and Restless are the sad faces for an ignored reminder (see Ignored).
-enum class Mood { Idle, Happy, Active, Sleep, Sad, Sick, Thirsty, Heavy, Unwell, Restless };
-enum class LifeStage { Kitten, Young, Adult, Elder };
+// Hungry: the pantry was empty at mealtime (features/pantry.cpp).
+enum class Mood { Idle, Happy, Active, Sleep, Sad, Sick, Thirsty, Heavy, Unwell, Restless, Hungry };
 
 // The cat's four stats, each 0..100.
 struct Stats {
@@ -60,6 +60,9 @@ struct CatReport {
   int tasks_done = 0, tasks = 0;
   int pets = 0;        // strokes today
   int pets_wanted = 0; // strokes in a day that give the whole affection bonus
+  bool hungry = false; // the pantry was empty at mealtime (features/pantry.cpp)
+  int meals_left = 0;  // kibble in the pantry
+  int treats = 0;      // + mood today from meals and treats
 };
 
 // Reminders the user has let slide: each is true from a while after its reminder until it is done.
@@ -76,6 +79,31 @@ struct Quest {
   int kind;
   const char* text;
   bool done;
+  int tier = 0; // 0 easy, 1 medium, 2 hard (it pays a star)
+};
+
+// Trophies (features/trophies.cpp): 80, on 8 shelves.
+enum class TrophyTier : uint8_t { Bronze, Silver, Gold, Platinum };
+struct TrophyInfo {
+  const char* key = "";
+  const char* name = "";
+  const char* how = ""; // how to win it
+  TrophyTier tier = TrophyTier::Bronze;
+  int shelf = 0;
+  int need = 0; // what trophy_progress() counts up to
+};
+extern const int kTrophyCount;
+extern const int kTrophyShelves;
+TrophyInfo trophy_info(int trophy);
+const char* trophy_shelf_name(int shelf); // "Water"
+int find_trophy(const std::string& key);  // -1 if this firmware doesn't know it
+
+// This week's challenge (features/challenge.cpp).
+struct WeeklyChallenge {
+  int kind = 0;
+  std::string text;
+  int progress = 0, goal = 0;
+  bool done = false;
 };
 
 // The ceremony the cat presents the first time the screen wakes in a part of the day (see ceremony()).
@@ -143,33 +171,69 @@ struct PlanInfo {
   float required_kg = 0;     // where that line is today
 };
 
-// ============================================================ The cat's room
+// ============================================================ The catalogue
+// Everything that can be owned (Overhaul_plan.md, section 5.3). The price and the gate of each entry are in
+// balance::kCatalogRules, at the same index. Owned entries are saved by key, so entries can be added anywhere;
+// but keep the first 32 in place: older firmware reads them by number (the save's "room" line).
 enum class Rarity { Common, Rare, Legendary };
-
-// One thing that can go in the cat's room. The price and the level that unlocks it are in
-// balance::kItemPrices, at the same index.
-struct RoomItem {
-  const char* key;  // a short id for the UI's picture ("rug_round" -> sprite "item_rug_round")
-  const char* name; // shown in the shop
-  RoomSpot spot;
-  Rarity rarity;
+enum class Kind {
+  RoomItem,  // goes in a spot of the room
+  Wallpaper, // the room's wall (Home's background)
+  Founder,   // a room item only founders get (the game started again from an old save)
+  Food,      // the pantry: eaten (Effect says what it does)
+  Treat,     // used up for a small treat
+  Boost,     // used up for a bonus all day; one a day
+  Wearable,  // worn by the cat, in its WearSlot (drawn over the cat)
+  Fur,       // the cat's coat colour (one at a time)
+  Scene,     // a whole other room for Home (its background), one at a time; the room items come along
+  Route,     // a second expedition for one activity type (features/focus.cpp), chosen instead of the first
 };
-extern const RoomItem kRoomItems[]; // features/room.cpp; the order is saved, so add new items at the end
-extern const int kRoomItemCount;
+
+// Where a wearable goes on the cat. Saved as a number: add new ones at the end.
+enum class WearSlot { Head, Neck, Face };
+bool is_consumable(Kind kind); // food, treats and boosts: bought again and again, used up
+
+struct CatalogEntry {
+  const char* key;  // saved by it, and its picture's name: "rug_round" -> sprite "item_rug_round"
+  const char* name; // shown in the shop
+  Kind kind;
+  RoomSpot spot; // where a room item goes (only room items)
+  Rarity rarity;
+  int stack = 1;                  // how many can be held: 1 for things, more for consumables
+  Effect effect = Effect::None;   // what using a consumable does (features/pantry.cpp)
+  WearSlot wear = WearSlot::Head; // where a wearable goes
+};
+extern const CatalogEntry kCatalog[]; // features/catalog.cpp
+extern const int kCatalogCount;
+int find_catalog_entry(const std::string& key); // -1 if there is none
+bool founders_only(int item);                   // never sold: only a founder's cat has it
+int upgrade_base(int item); // the entry an upgrade needs owned first (Leafy plant -> Potted plant), -1 for none
 const char* rarity_name(Rarity rarity);
 
 // Names shown in the UI.
 extern const char* const kActivityTypes[]; // "Walk", "Weights", ...
 // Each activity type's expedition: what its checkpoints are and what it brings home (features/focus.cpp).
 struct ExpeditionTheme {
-  const char* journey;                                  // "Nature walk"
-  const char* verb;                                     // what a checkpoint is: "reached", "beaten", "unlocked"
-  const char* checkpoints[balance::kMaxCheckpoints];    // "Park gate", ...
-  const char* treasure;                                 // "Hidden treasure"
-  const char* extra;                                    // "Extra mile", "Bonus set", "Encore"
-  const char* souvenirs[balance::kSouvenirsPerTheme];   // "Pine cone", ...
+  const char* journey;                                // "Nature walk"
+  const char* verb;                                   // what a checkpoint is: "reached", "beaten", "unlocked"
+  const char* checkpoints[balance::kMaxCheckpoints];  // "Park gate", ...
+  const char* treasure;                               // "Hidden treasure"
+  const char* extra;                                  // "Extra mile", "Bonus set", "Encore"
+  const char* souvenirs[balance::kSouvenirsPerTheme]; // "Pine cone", ...
 };
-const ExpeditionTheme& expedition_theme(int type);
+const ExpeditionTheme& expedition_theme(int type, int route = 0); // route 0: the first one; 1: the route bought
+int route_type(int item);                     // the activity type a Route entry is for, -1 if it isn't a route
+std::string souvenir_name(int type, int bit); // a souvenir by its bit in State::souvenirs (the route's come after)
+const char* trait_name(Trait trait);          // "athletic"
+int season_of_day(int day);            // 0..5: Snowfall (Jan-Feb), Blossom, Sunshine, Seaside, Harvest, Starlight
+int season_id(int day);                // year * 6 + season_of_day: a new one every two months
+const char* season_name(int season);   // "Snowfall"
+const char* season_months(int season); // "January and February"
+int season_item(int season, int n);    // the catalogue entry of a season's track item 0..2, or its rug (3)
+std::string season_tier_reward(int season, int tier); // what a tier pays: "1 star", "Snow globe"...
+const char* season_boss_name(int week);               // the season's boss in its last week, nullptr in other weeks
+const char* season_boss_look(int week);
+const char* trait_habit(Trait trait); // what makes it: "the activity goal met"
 
 // What the exercise trip comes to next (Game::trail_next).
 struct TrailNext {
@@ -178,7 +242,14 @@ struct TrailNext {
 };
 extern const int kActivityTypeCount;
 const char* boss_name(int week);
+const char* boss_look(int week);                 // the key of its pictures: boss_<look>, boss_<look>_hurt...
+std::string format_challenge(int kind);          // "Move for 150 minutes"
+std::string day_lines(int d, const DayLog& log); // a day as the save writes it (save.cpp)
+int quest_tier(int kind);                        // 0 easy, 1 medium, 2 hard
+int streak_chest_coins(int streak);              // what the chest of a streak's n-th day holds
 const char* life_stage_name(LifeStage stage);
+const char* quest_text(int kind); // "Drink 2 glasses before noon"
+constexpr int kQuestSlots = 3;    // quests a day
 
 // ============================================================ The game
 class Game {
@@ -199,10 +270,19 @@ class Game {
   // ---- Saving (save.cpp)
   std::string serialize() const;
   bool deserialize(const std::string& text); // false if the text is broken or from an unknown version
+  // The lines of the days forgotten since the last call (balance::kKeepDays), for the day archive on the card. Not
+  // saved: a save from before they were forgotten still holds them, and forgets them again.
+  std::string take_archived_days();
+  // deserialize() read a save from before the fresh start (version 1): the game holds only its settings. The app
+  // keeps that save as the backup, then calls begin() to adopt the new cat.
+  bool started_over() const { return started_over_; }
+  void begin(Time now);      // the cat arrives now (new_game() and a fresh start)
+  static int save_version(); // the version serialize() writes, the newest deserialize() reads
 
   // ---- Water (features/water.cpp)
   void drink(Time now);
   bool undo_drink(Time now);                   // false if there was nothing to undo
+  int water_combo(int day) const;              // the longest run of water reminders answered in time that day
   bool is_bonus_glass(int glass_number) const; // a glass past the goal that earns the bonus reward
   void set_water_goal(int glasses);
 
@@ -258,6 +338,7 @@ class Game {
   CatReport cat_report(Time now) const; // the stats, what is behind each and what would raise it
   bool is_night(Time now) const;
   LifeStage life_stage(Time now) const;
+  LifeStage life_stage_on(int day) const;
   int bond_level() const;
 
   // ---- Focus expedition (features/focus.cpp): runs while an activity is timed
@@ -268,9 +349,28 @@ class Game {
   int checkpoint_count() const;                 // checkpoints before the treasure
   int checkpoint_seconds(int checkpoint) const; // exercise seconds into the trip where checkpoint 1.. is
   TrailNext trail_next(Time now) const;         // the next checkpoint, the treasure or the next extra mile
-  int souvenirs_found(int type) const;          // of balance::kSouvenirsPerTheme
-  void focus_cancel();                          // quietly, no event
-  int focus_seconds_left(Time now) const;       // exercise still needed to bring the cat home
+  int souvenirs_found(int type) const;          // on all of the type's expeditions
+  int souvenirs_possible(int type) const;       // the first expedition's, and the route's once it is owned
+  int route_chosen(int type) const;             // the Route entry trips of that type take, -1 = the first trip
+  const ExpeditionTheme& trip_theme() const;    // this (or the last) exercise trip's
+
+  // ---- Welcome back (features/welcome_back.cpp)
+  int rested_days(int day) const;    // days before it without a check-in, up to balance::kRestedMaxDays
+  int rested_xp_left(int day) const; // the bonus XP the day's habits can still add
+  bool welcome_back(int day) const;  // enough rested days for the welcome-back quest
+
+  // ---- Seasons (features/seasons.cpp)
+  int season_tier() const;               // tiers of the track reached, 0..balance::kSeasonTiers
+  int season_xp_in_tier() const;         // XP towards the next tier
+  int season_of_item(int item) const;    // the season of the year an entry belongs to, -1 for none
+  bool season_item_free(int item) const; // a season item gifts and boxes may hold (two seasons later)
+
+  // ---- Personality (features/traits.cpp)
+  int trait_days(Trait trait) const;      // days of the last balance::kTraitWindowDays with the trait's habit
+  bool has_trait(Trait trait) const;      // enough of them
+  Trait main_trait() const;               // the strongest one it has, Trait::None if none
+  void focus_cancel();                    // quietly, no event
+  int focus_seconds_left(Time now) const; // exercise still needed to bring the cat home
   void set_focus_minutes(int minutes);
 
   // ---- Focus sessions, a pomodoro timer (features/pomodoro.cpp)
@@ -320,24 +420,82 @@ class Game {
   bool quiet_hours(Time now) const; // 22:00 -> 09:00: no reminders, no sound but the alarm
   Ignored ignored(Time now) const;
 
-  // ---- Rewards: XP, levels, coins, weekly boss (features/rewards.cpp)
-  int xp_for_next_level() const;
+  // ---- The economy: the wallet and levels (features/economy.cpp); the weekly boss (features/boss.cpp)
+  int level() const;             // from all the XP earned (Wallet::xp_total)
+  int xp_in_level() const;       // XP into the current level
+  int xp_for_next_level() const; // XP the current level needs in all
 
-  // ---- The cat's room: shop, level unlocks, mystery gifts (features/room.cpp)
+  // ---- The catalogue: the shop, the room, mystery gifts (features/catalog.cpp). An item is a catalogue entry's
+  // number (its place in kCatalog).
   bool buy_item(int item, Time now); // false if it is locked, not sold, already owned or too dear
-  void undo_buy(int item, Time now); // gives the coins back
-  void place_item(int item);         // put an owned item in its spot (replacing what was there), or take it out
-  void open_gift(Time now);          // unwrap a waiting present: a room item, or coins once every item is owned
+  void undo_buy(int item, Time now); // gives the coins and stars back
+  void place_item(int item);         // put an owned item in its spot (or a wallpaper up), or take it away again
+  void open_gift(Time now);          // unwrap a waiting present: a catalogue entry not owned yet
   bool owns_item(int item) const;
-  bool item_unlocked(int item) const;   // in the shop: sold, and the level is high enough
-  int item_price(int item) const;       // coins; 0 = never sold
-  int item_level(int item) const;       // the level that puts it in the shop
+  bool item_unlocked(int item) const;   // in the shop: sold, and its gate is met
+  bool item_featured(int item) const;   // this week's featured stock, still locked: it can be bought anyway
+  bool item_buyable(int item) const;    // unlocked or featured (only buying skips the gate: gifts don't)
+  Price item_price(int item) const;     // nothing = never sold
+  int item_level(int item) const;       // the level its gate needs
+  Missing item_missing(int item) const; // the first part of its gate not met yet
+  bool can_afford(Price price) const;
+  int owned_count(int item) const;      // how many are held (consumables can be more than 1)
   int placed_item(RoomSpot spot) const; // -1 = empty
-  int next_unlock() const;              // the next item a level-up puts in the shop, -1 if none are left
+  int wallpaper() const;                // -1 = the room's own wall
+  int worn(WearSlot slot) const;        // the wearable the cat has on there, -1 = none
+  int fur() const;                      // the cat's coat (a Fur entry), -1 = its own
+  int scene() const;                    // the room Home shows (a Scene entry), -1 = the cat's first room
+  bool item_in_use(int item) const;     // placed in the room, the wallpaper up, worn, or the cat's coat
+  int next_unlock() const;              // the next entry a level-up puts in the shop, -1 if none are left
+
+  // ---- The pantry: food, treats and boosts (features/pantry.cpp)
+  bool use_item(int item, Time now); // eat, give a treat or start a boost; false if it can't be used now
+  void undo_use(int item, Time now); // kibble, fish dinners and treats: a feast or a boost can't be taken back
+  std::string why_not_use(int item, Time now) const; // "" if use_item() would work, else why not (for the UI)
+  int meals_left() const;                            // kibble in the pantry
+  bool hungry(Time now) const;                       // the pantry was empty at mealtime and the cat hasn't eaten today
+  bool fed_today(Time now) const;
+  Effect boost_today(Time now) const; // Effect::None if no boost was used today
+
+  // ---- Shop extras: streak freezes, rerolls, streak repair, mystery boxes (features/shop_extras.cpp)
+  int freeze_price(Time now) const; // 0 = none for sale (2 held, or this month's 3 are bought)
+  bool buy_freeze(Time now);
+  void undo_buy_freeze(Time now);
+  int reroll_price(Time now) const; // 0 = no reroll left today
+  bool reroll_quest(int slot, Time now);
+  void undo_reroll(int slot, Time now);
+  int repair_price(Time now) const; // stars; 0 = nothing to repair now
+  bool repair_streak(Time now);
+  void undo_repair(Time now);
+  bool box_for_sale() const;              // false once the box's pool is empty
+  int buy_box(bool with_stars, Time now); // the entry it held, -1 if it couldn't be bought
+
+  // ---- Away mode (features/away.cpp): food, quests and streaks pause
+  bool away(int day) const;
+  int away_days_left(Time now) const;  // of this year's balance::kAwayDaysPerYear
+  bool start_away(int days, Time now); // from today, for this many days (today counts)
+  void end_away(Time now);             // back early: the days not used yet are given back
+
+  // ---- Trophies (features/trophies.cpp)
+  bool trophy_won(int trophy) const;
+  int trophies_won() const;
+  int trophy_progress(int trophy, Time now) const;       // up to trophy_info(trophy).need
+  Totals totals() const;                                 // everything ever done (the lifetime totals and the days kept)
+  bool doses_on_time(int day, int window_minutes) const; // every dose within this of its time (and there is one)
+
+  // ---- The weekly challenge (features/challenge.cpp)
+  WeeklyChallenge challenge(Time now) const;
+  int challenge_reroll_price(Time now) const; // 0 = no swap now (one a week, not once done)
+  bool reroll_challenge(Time now);
+  void undo_reroll_challenge(Time now);
+
+  // ---- Unlocks (features/unlocks.cpp)
+  Missing check(const Requirement& need) const; // the first thing missing, or Gate::None
 
   // ---- Daily goals, quests and streaks (features/goals.cpp)
   std::vector<Quest> quests(Time now) const;
-  int daily_goals_met(int day) const; // 0..4: water, vitamins, activity, tasks
+  int streak_chest_tonight(Time now) const; // the coins tonight's streak chest holds if today counts, else 0
+  int daily_goals_met(int day) const;       // 0..4: water, vitamins, activity, tasks
   // The daily ceremonies: which one belongs to this time of day, and what they show.
   Ceremony ceremony(Time now) const;
   // True in the evening recap's part of the day: the wrap-up's (or the Sunday report card's), 21:00 to 04:00.
@@ -346,7 +504,13 @@ class Game {
   WeekReport week_report(int day) const; // the week that `day` is in, from its Monday up to `day`
 
  private:
+  struct LastReroll {
+    int day = -1, slot = -1, before = -1; // what undo_reroll() puts back (not saved: an undo is straight after)
+  };
+  LastReroll last_reroll_;
   std::vector<Event> events_;
+  bool started_over_ = false;
+  std::string archived_days_; // take_archived_days()
 
   // game.cpp
   DayLog& edit_day(int day);                                       // a day's log, to change it (created if missing)
@@ -361,7 +525,7 @@ class Game {
   void tick_activity(Time now);
   void tick_activity_reminder(Time now);
   void tick_focus(Time now);
-  void bring_home_souvenir(Time now); // features/focus.cpp: the treasure's souvenir (or coins)
+  void bring_home_souvenir(); // features/focus.cpp: the treasure's souvenir
   void tick_pomodoro(Time now);
 
   // features/pomodoro.cpp
@@ -385,24 +549,67 @@ class Game {
   bool plan_week_met(int end_day) const;
   void reward_plan_week(int day);
 
-  // features/rewards.cpp
-  void give_reward(int day, balance::Reward reward);
-  void take_back_reward(int day, balance::Reward reward);
+  // features/economy.cpp. A feature calls earn() when something pays and unearn() when it is undone: the source's
+  // line in balance::kSources says what it pays (count times, within its daily cap). A source whose amount varies
+  // (activity, Perfect Day...) passes the amount instead; its undo passes the same amount back.
+  Payout earn(Source source, int day, int count = 1);
+  Payout earn(Source source, int day, Payout amount);
+  Payout unearn(Source source, int day, int count = 1);
+  Payout unearn(Source source, int day, Payout amount);
+  // Into the wallet, the boss and the day's counts; `boost` adds the day's boosts (not to an amount already paid).
+  Payout pay(Source source, int day, Payout payout, int times, bool boost = true);
+  // features/boss.cpp
   void damage_boss(int day, int damage);
   void update_weekly_boss(int day);
+  void heal_boss(int day);
+  int boss_hp() const;
+  Payout boss_reward() const;
+  // features/challenge.cpp
+  std::vector<int> challenge_order(int week) const;
+  int challenge_kind(int week) const;
+  int challenge_progress(int kind, int day) const;
+  void check_challenge(int day);
+  void recheck_challenge(int day);
+  void open_streak_chest(int day);           // features/goals.cpp
+  Payout on_time_bonus(Source source) const; // features/economy.cpp
+  // features/trophies.cpp
+  void archive_day(const DayLog& log);
+  void check_trophies(int day);
+  void recheck_trophies(int day);
+  int last_trophy_check_ = -1; // the minute tick() last checked the trophies (not saved)
 
-  // features/room.cpp
+  // features/shop_extras.cpp
+  int next_quest(int day, int slot) const;                         // the quest a reroll brings, -1 if none
+  std::vector<int> box_pool(Rarity wanted, bool any_rarity) const; // what a mystery box can hold
+  // features/pantry.cpp
+  void start_pantry();                                         // the starting kibble, once
+  void tick_meals(Time now);                                   // the day's meal from the pantry
+  Payout boosted(int day, Source source, Payout payout) const; // with the day's feast and boost
+  int rested_bonus(int day, int xp);    // features/welcome_back.cpp: the rested XP a habit's xp adds (or takes back)
+  void advance_season(int day, int xp); // features/seasons.cpp: XP on the track, paying (or taking back) tiers
+  void give_season_tier(int day, int tier);
+  void take_season_tier(int day, int tier);
+  void tick_season(Time now);
+  // features/catalog.cpp
   void find_gift(int day, uint32_t seed, int chance_percent); // maybe a present (daily limit)
-  int pick_unowned_item(uint32_t seed, Rarity wanted) const;  // -1 if every item is owned
-  void give_item(int item);                                   // own it, and place it if its spot is empty
+  bool free_pick(int item) const;                             // gifts and loot may hold it (not owned, not gated)
+  void pick_featured(int day);                                // a new week's featured stock
+  int pick_unowned_item(uint32_t seed, Rarity wanted) const;  // a free_pick() of that rarity; -1 if none
+  bool anything_to_find() const;                              // an entry not owned is left, whatever its gate
+  void give_item(int item);                                   // own it, and put it up if its place is empty
+  void take_back_item(int item); // undoes give_item(): one less, its place emptied if it was up
+  void give_founder_items();     // a founder's cat starts with these
   void announce_unlocks(int level);
-  void drop_boss_loot(int week);
+  void drop_boss_loot(int week, int tier);
 
   // features/goals.cpp
   void check_goals(Time now);
+  void recheck_goals(int day); // after an undo: takes back quests and Perfect Day that no longer hold
   void close_day(int day);
   bool is_perfect_day(int day) const;
-  std::vector<int> quest_kinds(int day) const;
+  std::vector<int> quest_kinds(int day) const;           // today's three, rerolls included
+  std::vector<int> quest_order(int day, int tier) const; // every kind in the day's order (rerolls take the next ones)
+  bool quest_kind_done(int kind, int day) const;
   bool quest_is_done(int kind, int day) const;
 };
 

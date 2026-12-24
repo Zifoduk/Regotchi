@@ -201,7 +201,7 @@ Finishing tasks should feel good straight away, not only add to a number on the 
 - **Saved data.** Owned items, placed items and unlocks (1, 2, 7) are new saved state, so `state.hpp` and `save.cpp` must follow section 5 of the coding rules. Items 3 to 6 mostly use data that is already saved.
 - **Numbers.** Prices, unlock levels and gift odds go in `balance.hpp`, explained in `Decisions.md`.
 
-### Trophy cabinet (idea, not built)
+### Trophy cabinet (built in economy phase 6: `features/trophies.cpp`; see Decisions_to_review.md, D42)
 
 A cabinet of 80 trophies earned for real achievements across every habit: expeditions, activity, focus, weigh-ins,
 vitamins, water and tasks. Coins and XP are spent and forgotten, but a trophy stays on the shelf, so the cabinet is a

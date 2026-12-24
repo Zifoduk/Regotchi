@@ -1,8 +1,9 @@
 // Evening wrap-up: from 21:00, when the screen wakes (or over Home as 21:00 comes), the cat sums up the day: the
 // four daily goals, quests and coins, and the streak flame. If enough goals are met for the streak to grow tonight,
-// the flame grows in front of you. Tap "Good night" to dismiss it; until then it comes back each time the screen
-// wakes, up to 04:00. After midnight it is titled "Yesterday's recap" in gold, so it is clearly the day just gone.
-// ui.cpp opens it (see present_ceremony); Home's recap button opens it again.
+// the flame grows in front of you, and it says what the streak chest will hold (it opens when the day ends). Tap "Good
+// night" to dismiss it; until then it comes back each time the screen wakes, up to 04:00. After midnight it is titled
+// "Yesterday's recap" in gold, so it is clearly the day just gone. ui.cpp opens it (see present_ceremony); Home's recap
+// button opens it again.
 #include "ui/page.hpp"
 
 namespace ui {
@@ -114,7 +115,8 @@ static void refresh() {
   set_text(s_streak, "%d", streak);
   int needed = pet::balance::kGoalsForStreakDay;
   if (summary.streak_day)
-    set_text(s_hint, "%d of 4 goals met: your streak grows to %d tonight", summary.goals_met, s.streaks.overall + 1);
+    set_text(s_hint, "%d of 4 goals met: your streak grows to %d tonight, and the streak chest holds %d coins",
+             summary.goals_met, s.streaks.overall + 1, g.streak_chest_tonight(t));
   else if (s.streaks.overall > 0 && s.streaks.freezes > 0)
     set_text(s_hint, "Meet %d of 4 goals before bed, or a streak freeze will keep your streak safe", needed);
   else if (s.streaks.overall > 0)

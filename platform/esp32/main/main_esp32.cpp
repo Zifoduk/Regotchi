@@ -11,21 +11,41 @@
 //   restore                           swap the game and the backup save (a save that couldn't be read)
 //   imu                               stream accelerometer readings (send again to stop)
 //   turn [on|off]                     the picture turning to stay upright: show the angle, or switch it
+//   turn DEG                          hold the picture at an angle, to measure drawing there (turn on/off ends it)
 //   battery                           print what the power chip reports, and what turned the board on
 //   batterylog [clear]                print the battery log as CSV (tools/esp32.sh batterylog saves it), or wipe it
 //   calibrate                         lay it flat, screen up, keep still, then send (also in Settings)
 //   upright                           hold it the way that should count as straight, then send (also in Settings)
 //   upright DEG                       turn what counts as straight DEG degrees clockwise (e.g. upright 90)
 //   vol 0..100                        speaker volume
+//   mem                               free internal RAM and PSRAM, and their largest blocks
 //   perf                              print drawing speed once a second (send again to stop)
-//   swipe left|right|up|down          change page as a swipe would
+//   save                              time a save (writes a copy of it, then deletes the copy)
+//   sd                                the memory card: size, free space, and a read and write speed test
+//   assets                            the art: the pack on the memory card, what is loaded, how fast
+//   update                            the firmware running, its app slot and state, and the download
+//   update get URL                    download the update in that server folder onto the card over Wi-Fi
+//                                     (tools/esp32.sh serve), then offer it as one found at start-up
+//   update install                    apply the update offered, as the Update overlay's button does
+//   update server URL|none            the server the device checks by itself (once a day), kept on the card
+//   update check                      check that server now, as Settings' "Check now" does
+//   update copy                       test the update machinery: copy this firmware to the other slot, start it
+//   show NAME                         go to a page or open an overlay, as the simulator's `screen` does
+//   swipe left|right|up|down          change page as a swipe would (console commands don't count as touches:
+//                                     send pickup first, or the screen dims and goes back to Home)
+#include <algorithm>
+#include <atomic>
+#include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string>
 
 #include "app.hpp"
 #include "board_audio.hpp"
 #include "board_battery_log.hpp"
+#include "board_card.hpp"
 #include "board_clock.hpp"
 #include "board_display_turn.hpp"
 #include "board_imu.hpp"
@@ -34,15 +54,21 @@
 #include "bsp/esp-bsp.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "game/state.hpp"
 #include "lvgl.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+
+size_t lvgl_memory_bytes(); // board_lvgl_memory.cpp: LVGL's memory now,
+size_t lvgl_memory_peak();  // and the most since the last call
 
 namespace {
 
@@ -50,6 +76,8 @@ const char* const TAG = "main";
 const char* const kNvsNamespace = "pet";
 const char* const kNvsKey = "save";
 const char* const kNvsBackupKey = "backup"; // a save this firmware couldn't read (see app_init)
+constexpr int kDrawBufferRows = 24; // rows in each of LVGL's two strip buffers (even: the panel wants even areas)
+const char* const kNvsTestKey = "savetest"; // the `save` console command's timing copy, deleted straight after
 
 // ------------------------------------------------------------------ platform
 
@@ -90,12 +118,53 @@ class BoardPlatform : public hal::Platform {
 
   // Speech to text has no backend on the device yet: the New task screen says it didn't catch that.
 
+  const hal::CardFolder* card() override { return board::card(); }
+  hal::CardSpace card_space() override { return board::card_space(); }
+  void run_storage_job(std::function<void()> job) override { board::card_run_job(std::move(job)); }
+  bool run_network_job(std::function<void()> job) override { return board::network_run_job(std::move(job)); }
+  bool http_get(const std::string& url, uint64_t from, const std::function<bool(const uint8_t*, size_t)>& piece,
+                std::string& why) override {
+    return board::wifi_http_get(url, from, piece, why);
+  }
+
+  // Updates: the new firmware goes into the app slot that isn't running (esp_ota), erased as it is written.
+  std::string firmware_version() override { return esp_app_get_description()->version; }
+  bool firmware_begin(size_t bytes) override {
+    update_slot_ = esp_ota_get_next_update_partition(nullptr);
+    if (!update_slot_ || bytes > update_slot_->size) return false;
+    return esp_ota_begin(update_slot_, OTA_WITH_SEQUENTIAL_WRITES, &update_) == ESP_OK;
+  }
+  bool firmware_write(const void* data, size_t bytes) override { return esp_ota_write(update_, data, bytes) == ESP_OK; }
+  bool firmware_finish() override {
+    esp_ota_handle_t update = update_;
+    update_ = 0; // esp_ota_end() lets go of it, whatever it says
+    return esp_ota_end(update) == ESP_OK && esp_ota_set_boot_partition(update_slot_) == ESP_OK;
+  }
+  void firmware_abort() override {
+    if (update_) esp_ota_abort(update_);
+    update_ = 0;
+  }
+  void restart() override { esp_restart(); }
+  bool firmware_on_trial() override {
+    esp_ota_img_states_t state;
+    return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+           state == ESP_OTA_IMG_PENDING_VERIFY;
+  }
+  std::string firmware_failed_version() override {
+    const esp_partition_t* failed = esp_ota_get_last_invalid_partition();
+    esp_app_desc_t about;
+    if (!failed || esp_ota_get_partition_description(failed, &about) != ESP_OK) return "";
+    return about.version;
+  }
+
   bool load(std::string& out) override { return read_blob(kNvsKey, out); }
   bool save(const std::string& data) override { return write_blob(kNvsKey, data); }
   bool load_backup(std::string& out) override { return read_blob(kNvsBackupKey, out); }
   bool save_backup(const std::string& data) override { return write_blob(kNvsBackupKey, data); }
 
  private:
+  const esp_partition_t* update_slot_ = nullptr;
+  esp_ota_handle_t update_ = 0;
   static bool read_blob(const char* key, std::string& out) {
     nvs_handle_t h;
     if (nvs_open(kNvsNamespace, NVS_READONLY, &h) != ESP_OK) return false;
@@ -149,23 +218,43 @@ void handle_motion() { // main loop, LVGL locked
 
 // ------------------------------------------------------------------ drawing speed (`perf`)
 
-// Counts what LVGL draws: frames, how long each takes, and how much of that is spent waiting for
-// the panel to take the previous strip. Printed once a second while `perf` is on.
+// Counts what LVGL draws: frames, how long each takes, how much of that is spent handing strips over to be sent
+// (the flush: byte swapping, the screen turn and starting the transfer), and how much waiting for the panel to take
+// the previous strip. Printed once a second while `perf` is on.
 struct Perf {
   bool on = false;
-  int64_t frame_start = 0, wait_start = 0, window_start = 0;
+  int64_t frame_start = 0, flush_start = 0, wait_start = 0, window_start = 0;
   uint32_t frames = 0, pixels = 0;
-  int64_t frame_us = 0, frame_max_us = 0, wait_us = 0;
+  int64_t frame_us = 0, frame_max_us = 0, flush_us = 0, wait_us = 0;
+  uint16_t each_ms[24] = {};                        // the first frames of the second, one by one
+  int64_t mark = 0, strip_us = 0, strip_max_us = 0; // LVGL's time drawing each strip, before its flush
+  uint32_t strips = 0;
 } g_perf;
+
+// `open NAME`: how long a page or overlay takes to show. From the call that opens it to the end of the first frame
+// drawn after it, and for a page (which slides in) to the end of the last frame of the slide.
+struct OpenTiming {
+  bool active = false;
+  std::string name;
+  int64_t start = 0, called = 0, first = 0, last = 0;
+  uint32_t frames = 0;
+} g_open;
 
 void perf_event(lv_event_t* e) {
   int64_t t = esp_timer_get_time();
+  if (g_open.active && lv_event_get_code(e) == LV_EVENT_RENDER_READY) {
+    if (!g_open.first) g_open.first = t;
+    g_open.last = t;
+    g_open.frames++;
+  }
   switch (lv_event_get_code(e)) {
   case LV_EVENT_RENDER_START:
     g_perf.frame_start = t;
+    g_perf.mark = t;
     break;
   case LV_EVENT_RENDER_READY: {
     int64_t d = t - g_perf.frame_start;
+    if (g_perf.frames < std::size(g_perf.each_ms)) g_perf.each_ms[g_perf.frames] = (uint16_t)(d / 1000);
     g_perf.frames++;
     g_perf.frame_us += d;
     if (d > g_perf.frame_max_us) g_perf.frame_max_us = d;
@@ -174,8 +263,16 @@ void perf_event(lv_event_t* e) {
   case LV_EVENT_FLUSH_START: {
     const lv_area_t* a = (const lv_area_t*)lv_event_get_param(e);
     g_perf.pixels += (uint32_t)lv_area_get_size(a);
+    g_perf.flush_start = t;
+    g_perf.strips++;
+    g_perf.strip_us += t - g_perf.mark;
+    g_perf.strip_max_us = std::max(g_perf.strip_max_us, t - g_perf.mark);
     break;
   }
+  case LV_EVENT_FLUSH_FINISH:
+    g_perf.flush_us += t - g_perf.flush_start;
+    g_perf.mark = t;
+    break;
   case LV_EVENT_FLUSH_WAIT_START:
     g_perf.wait_start = t;
     break;
@@ -187,28 +284,129 @@ void perf_event(lv_event_t* e) {
   }
 }
 
+void perf_listen();
+
 void perf_reset() {
-  static bool registered = false;
-  if (!registered) {
-    lv_display_add_event_cb(lv_display_get_default(), perf_event, LV_EVENT_ALL, nullptr);
-    registered = true;
-  }
+  perf_listen();
   g_perf = Perf{};
   g_perf.window_start = esp_timer_get_time();
 }
 
+void perf_listen() {
+  static bool registered = false;
+  if (registered) return;
+  lv_display_add_event_cb(lv_display_get_default(), perf_event, LV_EVENT_ALL, nullptr);
+  registered = true;
+}
+
+void open_timed(const char* name) { // main loop, LVGL locked
+  perf_listen();
+  g_open = OpenTiming{};
+  g_open.name = name;
+  g_open.start = esp_timer_get_time();
+  if (!app_debug_show(name)) {
+    g_open.active = false;
+    return (void)std::printf("[open] no screen called '%s'\n", name);
+  }
+  g_open.called = esp_timer_get_time();
+  g_open.active = true;
+}
+
+// Once no frame has been drawn for 300 ms (or after 3 s), the opening is over.
+void open_report() { // main loop, LVGL locked
+  if (!g_open.active) return;
+  int64_t t = esp_timer_get_time();
+  bool quiet = g_open.last && t - g_open.last > 300000;
+  if (!quiet && t - g_open.start < 3000000) return;
+  g_open.active = false;
+  auto ms = [](int64_t from, int64_t to) { return to > from ? (to - from) / 1000.0 : 0.0; };
+  std::printf("[open] %s: opening call %.1f ms, first frame done at %.1f ms, last at %.1f ms (%u frames)\n",
+              g_open.name.c_str(), ms(g_open.start, g_open.called), ms(g_open.start, g_open.first),
+              ms(g_open.start, g_open.last), (unsigned)g_open.frames);
+}
+
 void perf_report() { // main loop, LVGL locked
+  open_report();
   if (!g_perf.on) return;
   int64_t t = esp_timer_get_time();
   if (t - g_perf.window_start < 1000000) return;
   uint32_t n = g_perf.frames ? g_perf.frames : 1;
-  std::printf("[perf] %2u fps | frame avg %5.1f ms max %5.1f ms | waiting for panel %4.1f ms/frame | %6u px/frame\n",
+  std::printf("[perf] %2u fps | frame avg %5.1f ms max %5.1f ms | flush %4.1f ms/frame | waiting for panel %4.1f "
+              "ms/frame | %6u px/frame\n",
               (unsigned)g_perf.frames, g_perf.frame_us / 1000.0 / n, g_perf.frame_max_us / 1000.0,
-              g_perf.wait_us / 1000.0 / n, (unsigned)(g_perf.pixels / n));
+              g_perf.flush_us / 1000.0 / n, g_perf.wait_us / 1000.0 / n, (unsigned)(g_perf.pixels / n));
+  if (g_perf.strips)
+    std::printf("[perf] %u strips, drawing each: avg %.1f ms, max %.1f ms\n", (unsigned)g_perf.strips,
+                g_perf.strip_us / 1000.0 / g_perf.strips, g_perf.strip_max_us / 1000.0);
+  if (g_perf.frames > 1) {
+    std::printf("[perf] frames (ms):");
+    for (uint32_t i = 0; i < std::min<uint32_t>(g_perf.frames, std::size(g_perf.each_ms)); i++)
+      std::printf(" %u", (unsigned)g_perf.each_ms[i]);
+    std::printf("\n");
+  }
   bool on = g_perf.on;
   g_perf = Perf{};
   g_perf.on = on;
   g_perf.window_start = t;
+}
+
+// `save`: how long a save takes. It runs with the LVGL lock held, so nothing is drawn meanwhile. NVS skips a write
+// whose data hasn't changed, so this writes a copy of the save (the same size) under a scratch key, then deletes it.
+void save_speed_test() { // main loop, LVGL locked
+  std::string data;
+  if (!g_platform.load(data)) {
+    std::printf("[save] no save to copy\n");
+    return;
+  }
+  nvs_handle_t h;
+  if (nvs_open(kNvsNamespace, NVS_READWRITE, &h) != ESP_OK) return;
+  int64_t start = esp_timer_get_time();
+  bool ok = nvs_set_blob(h, kNvsTestKey, data.data(), data.size()) == ESP_OK && nvs_commit(h) == ESP_OK;
+  int64_t written = esp_timer_get_time();
+  nvs_erase_key(h, kNvsTestKey);
+  nvs_commit(h);
+  int64_t deleted = esp_timer_get_time();
+  nvs_close(h);
+  nvs_stats_t stats{};
+  nvs_get_stats(nullptr, &stats);
+  std::printf("[save] %u bytes: write %.1f ms%s, delete %.1f ms | NVS entries used %u of %u\n", (unsigned)data.size(),
+              (written - start) / 1000.0, ok ? "" : " (failed)", (deleted - written) / 1000.0,
+              (unsigned)stats.used_entries, (unsigned)stats.total_entries);
+}
+
+// `save cut`: the power-cut test (Documentation/Storage_and_speed_plan.md, step 5). Saves the game again and again,
+// each save as soon as the last one is stored, so a reset at any moment lands in the middle of one. "[save] stored N"
+// means save N is on the card and in the mirror: after a reset the save loaded must be N or the one after it.
+// `save cut` again stops it.
+bool g_save_cut = false;
+std::atomic<bool> g_save_cut_ready{true}; // the last save of the test is stored (set on the storage task)
+
+void save_cut_step() { // main loop, LVGL locked
+  if (!g_save_cut || !g_save_cut_ready) return;
+  g_save_cut_ready = false;
+  app_save_now();
+  uint32_t number = app_save_number();
+  g_platform.run_storage_job([number] { // after the save's own job: the jobs run in turn
+    std::printf("[save] stored %u\n", (unsigned)number);
+    g_save_cut_ready = true;
+  });
+}
+
+// Internal RAM through start-up, to find what takes it lowest: after each step, the free KB and the lowest it went
+// during that step (the first: before app_main), printed as one line once the game has started.
+//
+// The lowest is watched a step at a time because ESP-IDF's lowest-since-start-up is misleading here: it adds up each
+// region of internal RAM at its own lowest, and something before app_main fills one region for a moment, so it read
+// 7 KB while start-up never went below 36 KB (Decisions_to_review.md, D58). Even a step's lowest is summed over the
+// regions, so the true low point may be a little higher. The watch goes on after start-up for `mem`.
+std::string g_ram_steps;
+
+void ram_mark(const char* step) { // ends one step's watch and starts the next one's
+  char text[64];
+  std::snprintf(text, sizeof text, " %s %u/%u", step, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
+  g_ram_steps += text;
+  heap_caps_monitor_local_minimum_free_size_start(); // again: a new watch (heap_caps.c in ESP-IDF 5.5)
 }
 
 // The swipe row (src/ui/ui.cpp builds it as a tileview on the main screen).
@@ -228,7 +426,7 @@ void swipe(int dx, int dy) {
 // ------------------------------------------------------------------ USB console
 
 struct Command {
-  char text[64];
+  char text[128]; // `update get URL` needs room for the address
 };
 QueueHandle_t g_command_queue;
 
@@ -260,11 +458,54 @@ void console_start() {
   xTaskCreate(console_task, "console", 3072, nullptr, 3, nullptr);
 }
 
+// `update`: which app slot runs, its version and state, and the last firmware that failed its trial.
+void update_report() {
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
+  esp_ota_get_state_partition(running, &state);
+  const char* states[] = {"new", "on trial", "kept", "failed", "aborted"};
+  std::printf("[update] running %s at 0x%06x: version %s, %s; failed before: %s\n", running->label,
+              (unsigned)running->address, g_platform.firmware_version().c_str(),
+              state <= ESP_OTA_IMG_ABORTED ? states[state] : "no state (flashed over USB)",
+              g_platform.firmware_failed_version().empty() ? "none" : g_platform.firmware_failed_version().c_str());
+  std::printf("[update] %s\n", app_update_status().c_str());
+}
+
+// `update copy`: a test of the update machinery without a memory card. Copies the running firmware into the other
+// app slot through the same steps an update uses (firmware_begin, _write, _finish on the storage task), then
+// restarts into the copy, which has to pass its 10-second trial like any new firmware. The game is saved first.
+void update_copy_test() {
+  app_save_now();
+  g_platform.run_storage_job([] {
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    const size_t piece = 16 * 1024, bytes = running->size;
+    std::vector<uint8_t> buffer(piece);
+    int64_t start = esp_timer_get_time();
+    if (!g_platform.firmware_begin(bytes)) return (void)std::printf("[update] copy: begin failed\n");
+    for (size_t at = 0; at < bytes; at += piece) {
+      if (esp_partition_read(running, at, buffer.data(), piece) != ESP_OK ||
+          !g_platform.firmware_write(buffer.data(), piece)) {
+        g_platform.firmware_abort();
+        return (void)std::printf("[update] copy: writing failed at %u\n", (unsigned)at);
+      }
+      if (at % (1024 * 1024) == 0) std::printf("[update] copy: %u KB\n", (unsigned)(at / 1024));
+    }
+    if (!g_platform.firmware_finish()) return (void)std::printf("[update] copy: the copy didn't check out\n");
+    std::printf("[update] copy: %u KB written in %.1f s, stack left %u bytes; restarting into it\n",
+                (unsigned)(bytes / 1024), (esp_timer_get_time() - start) / 1e6,
+                (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+    g_platform.restart();
+  });
+}
+
 void print_help() {
   std::printf(
       "commands: time YYYY-MM-DD HH:MM[:SS] | shake | facedown | pickup | task | print | reset | restore | imu | "
-      "calibrate | upright [DEG] | turn [on|off] | battery | batterylog [clear] | vol N | mem | perf | swipe "
-      "left|right|up|down\n");
+      "calibrate | upright [DEG] | turn [on|off|DEG] | battery | batterylog [clear] | vol N | mem | perf | save [cut] "
+      "| sd | "
+      "update [get URL|install|server URL|check|copy] | "
+      "show NAME | open NAME | room on|off | wake | "
+      "swipe left|right|up|down\n");
 }
 
 void run_command(const char* s) { // main loop, LVGL locked
@@ -295,6 +536,8 @@ void run_command(const char* s) { // main loop, LVGL locked
     std::printf("[imu] %s\n", kResult[(int)board::imu_calibrate_upright()]);
   } else if (!std::strcmp(s, "turn on") || !std::strcmp(s, "turn off")) {
     board::display_turn_set_on(!std::strcmp(s, "turn on"));
+  } else if (!std::strncmp(s, "turn ", 5) && (std::isdigit((unsigned char)s[5]) || s[5] == '-')) {
+    board::display_turn_hold(std::strtof(s + 5, nullptr));
   } else if (!std::strcmp(s, "turn")) {
     std::printf("[turn] %s, showing %+.1f deg\n", board::display_turn_on() ? "on" : "off", board::display_turn_angle());
   } else if (!std::strcmp(s, "battery")) {
@@ -325,13 +568,54 @@ void run_command(const char* s) { // main loop, LVGL locked
     swipe(0, 1);
   } else if (!std::strcmp(s, "swipe down")) {
     swipe(0, -1);
+  } else if (!std::strcmp(s, "wake")) {
+    app_debug_wake();
+  } else if (!std::strncmp(s, "open ", 5)) {
+    open_timed(s + 5);
+  } else if (!std::strcmp(s, "room off") || !std::strcmp(s, "room on")) {
+    app_debug_show_room(!std::strcmp(s, "room on"));
+  } else if (!std::strncmp(s, "show ", 5)) {
+    if (!app_debug_show(s + 5)) {
+      std::printf("[show] no screen called '%s'. Screens:", s + 5);
+      for (const std::string& name : app_debug_screens()) std::printf(" '%s'", name.c_str());
+      std::printf("\n");
+    }
+  } else if (!std::strcmp(s, "save")) {
+    save_speed_test();
+  } else if (!std::strcmp(s, "save cut")) {
+    g_save_cut = !g_save_cut;
+  } else if (!std::strcmp(s, "sd")) {
+    board::card_report();
+  } else if (!std::strcmp(s, "assets")) {
+    std::printf("%s\n", app_debug_assets().c_str());
+  } else if (!std::strcmp(s, "update")) {
+    update_report();
+  } else if (!std::strcmp(s, "update copy")) {
+    update_copy_test();
+  } else if (!std::strncmp(s, "update get ", 11)) {
+    app_update_download(s + 11);
+  } else if (!std::strncmp(s, "update server ", 14)) {
+    app_update_set_server(std::strcmp(s + 14, "none") ? s + 14 : "");
+    update_report();
+  } else if (!std::strcmp(s, "update check")) {
+    app_update_check();
+  } else if (!std::strcmp(s, "update install")) {
+    if (!app_update_install()) std::printf("[update] no update is offered\n");
   } else if (!std::strcmp(s, "mem")) {
-    // The display needs a free block of ~46 KB (DMA-capable internal RAM) for every frame it sends.
-    std::printf("[mem] internal free %u (min %u, largest block %u), psram free %u\n",
+    // The display needs DMA-capable internal RAM: its two strip buffers and the turned picture's two bands. A swipe
+    // needs two 434 KB blocks of PSRAM for its snapshots. "Lowest" is since the last `mem` (or start-up): see ram_mark.
+    std::printf("[mem] internal free %u (lowest %u, largest block %u), psram free %u (lowest %u, largest block %u)\n",
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA),
-                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+    heap_caps_monitor_local_minimum_free_size_start();
+    // What holds PSRAM: LVGL (widgets, styles, the image cache and a swipe's snapshots, 434 KB each) and the art.
+    std::printf("[mem] psram heap %u KB | lvgl %u KB (most %u KB since the last mem) | %s\n",
+                (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned)(lvgl_memory_bytes() / 1024),
+                (unsigned)(lvgl_memory_peak() / 1024), app_debug_assets().c_str());
   } else {
     print_help();
   }
@@ -352,6 +636,26 @@ void handle_time() {
   if (board::wifi_take_time(t)) board::clock_set(t);
 }
 
+// LVGL draws each frame in strips. The board package puts the two strip buffers in PSRAM, which is slow to draw
+// into, and the panel's DMA can't read PSRAM, so every strip was also copied into a temporary internal buffer
+// before it was sent. Strips in internal DMA-capable RAM are drawn faster and sent as they are (a swipe's flush went
+// from 24 to 14 ms a frame). 24 rows each, 22 KB: 40 rows were no faster and left too little internal RAM for Wi-Fi.
+// Called before Wi-Fi starts, while internal RAM is still free; if there isn't room, the PSRAM strips stay. The board
+// package's PSRAM strips (2 x 46 KB) stay allocated, unused: it has no call to free them.
+void use_internal_draw_buffers(lv_display_t* display) {
+  const size_t bytes = (size_t)kDrawBufferRows * lv_display_get_horizontal_resolution(display) * sizeof(uint16_t);
+  constexpr uint32_t kCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT;
+  void* first = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, bytes, kCaps);
+  void* second = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, bytes, kCaps);
+  if (!first || !second) {
+    ESP_LOGW(TAG, "no internal RAM for the draw buffers: drawing stays in PSRAM");
+    heap_caps_free(first);
+    heap_caps_free(second);
+    return;
+  }
+  lv_display_set_buffers(display, first, second, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+}
+
 void init_nvs() {
   esp_err_t err = nvs_flash_init();
   if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -364,35 +668,74 @@ void init_nvs() {
 
 } // namespace
 
+// After an update the bootloader starts the new firmware "on trial": if it restarts before marking itself good, the
+// bootloader goes back to the firmware before it. Good means it has started (the card tried, the save loaded, the
+// screen built) and run for kTrialSeconds without crashing.
+constexpr int kTrialSeconds = 10;
+
+void mark_firmware_good() {
+#ifdef PET_LOOK_ONLY
+  return; // the look-only build stays on trial: the next restart goes back to the firmware before it
+#endif
+  static bool done = false;
+  if (done || esp_timer_get_time() < kTrialSeconds * 1000000LL) return;
+  done = true;
+  esp_ota_img_states_t state;
+  if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+      state == ESP_OTA_IMG_PENDING_VERIFY) {
+    esp_ota_mark_app_valid_cancel_rollback();
+    std::printf("[update] the new firmware passed its trial: it is kept\n");
+  }
+}
+
 extern "C" void app_main(void) {
+  ram_mark("before");
+  // The game's days are many small blocks: in PSRAM, not the internal RAM small blocks would go to (state.hpp).
+  pet::day_memory = [](size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM); };
   init_nvs();
   console_start();
   board::clock_init();
   board::power_init();
   board::battery_log_init();
+  ram_mark("nvs+clock+power");
 
   if (!bsp_display_start()) {
     ESP_LOGE(TAG, "display start failed");
     return;
   }
+  ram_mark("display");
+  bsp_display_lock(-1);
+  use_internal_draw_buffers(lv_display_get_default());
+  bsp_display_unlock();
+  ram_mark("draw-buffers");
   board::audio_init();
+  ram_mark("audio");
   board::wifi_start(); // after the display, so the panel gets its internal RAM first
+  ram_mark("wifi");
+  board::card_mount(); // before the game starts, and outside the display lock: mounting takes a moment
+  ram_mark("card");
 
   bsp_display_lock(-1);
   board::display_turn_start(lv_display_get_default());
+  ram_mark("turn");
   app_init(g_platform);
   bsp_display_unlock();
+  ram_mark("game");
 
   g_motion_queue = xQueueCreate(8, sizeof(MotionEvent));
   board::imu_start(on_motion);
+  ram_mark("imu");
+  std::printf("[mem] internal KB free/lowest during each start-up step:%s\n", g_ram_steps.c_str());
   print_help();
 
   for (;;) {
+    mark_firmware_good();
     bsp_display_lock(-1);
     app_update(); // not app_loop(): the board package's LVGL task already runs LVGL (and draws)
     handle_motion();
     board::display_turn_update();
     handle_commands();
+    save_cut_step();
     handle_time();
     board::battery_log_update();
     perf_report();

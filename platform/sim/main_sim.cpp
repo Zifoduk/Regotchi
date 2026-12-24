@@ -11,8 +11,12 @@
 //   say TEXT   (the next voice recording hears TEXT instead of a canned phrase)
 //   battery PERCENT [plugged] | battery none   (the pretend battery)
 //   screen NAME (go to that page or open that overlay, e.g. "screen Weight plan")
+//   wifi NAME  (the pretend Wi-Fi joins that network, as if chosen on the Wi-Fi screen)
 //   tilt DEG   (turn the pretend device DEG degrees clockwise from upright; the picture turns back to stay upright)
 //   tour DIR   (visit every page and overlay and save a screenshot of each in DIR; see tools/smoke_test.py)
+//   update URL | update install | update server URL|none | update check   (download the update in a server folder
+//              onto the card, as the board's console `update get URL` does, e.g. from tools/serve_update.py; apply
+//              the update offered; set the server checked by itself; check it now)
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include <algorithm>
@@ -22,11 +26,18 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <iterator>
+#include <netdb.h>
 #include <sstream>
 #include <string>
+#include <sys/socket.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
+#include <unistd.h>
 #include <vector>
 
 #include "app.hpp"
+#include "hal/asset_pack.hpp"
 #include "hal/audio_mixer.hpp"
 #include "hal/screen_turn.hpp"
 #include "lvgl.h"
@@ -46,6 +57,9 @@ double g_game_time = 0; // local seconds
 double g_speed = 1;
 std::string g_save_path;
 std::string g_session_path; // --session: game clock, speed and window position survive a relaunch
+std::string g_card_path;
+hal::CardFolder g_card;                              // --card DIR: the folder that stands in for the memory card
+size_t g_firmware_bytes = 0, g_firmware_written = 0; // a pretend update
 int g_win_x = SDL_WINDOWPOS_CENTERED, g_win_y = SDL_WINDOWPOS_CENTERED;
 SDL_AudioDeviceID g_audio = 0;
 hal::AudioMixer g_mixer(1800);
@@ -76,6 +90,113 @@ uint32_t g_wifi_scan_until = 0;
 bool g_wifi_scanned = false;
 std::vector<std::string> g_wifi_remembered;
 std::string g_wifi_ssid; // the network "connected" to
+
+// Downloads over plain HTTP/1.0 with a socket, so an update over Wi-Fi can be tried on the desktop with
+// tools/serve_update.py. Does what the board's wifi_http_get() does (see hal::Platform::http_get).
+bool sim_http_get(const std::string& url, uint64_t from, const std::function<bool(const uint8_t*, size_t)>& piece,
+                  std::string& why, int redirects = 0) {
+  if (url.rfind("http://", 0) != 0) {
+    why = url + ": the simulator only fetches http:// addresses (the board fetches https:// too)";
+    return false;
+  }
+  std::string rest = url.substr(7);
+  size_t slash = rest.find('/');
+  std::string server = rest.substr(0, slash), path = slash == std::string::npos ? "/" : rest.substr(slash);
+  size_t colon = server.rfind(':');
+  std::string host = server.substr(0, colon), port = colon == std::string::npos ? "80" : server.substr(colon + 1);
+
+  addrinfo hints = {};
+  hints.ai_socktype = SOCK_STREAM;
+  addrinfo* found = nullptr;
+  if (getaddrinfo(host.c_str(), port.c_str(), &hints, &found) != 0) {
+    why = "can't find " + host;
+    return false;
+  }
+  int fd = -1;
+  for (addrinfo* at = found; at && fd < 0; at = at->ai_next) {
+    fd = socket(at->ai_family, at->ai_socktype, at->ai_protocol);
+    if (fd >= 0 && connect(fd, at->ai_addr, at->ai_addrlen) != 0) {
+      close(fd);
+      fd = -1;
+    }
+  }
+  freeaddrinfo(found);
+  if (fd < 0) {
+    why = "can't reach " + url;
+    return false;
+  }
+  timeval timeout = {10, 0}; // as the board's kHttpTimeoutMs
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+  std::string request = "GET " + path + " HTTP/1.0\r\nHost: " + server + "\r\n";
+  if (from > 0) request += "Range: bytes=" + std::to_string(from) + "-\r\n";
+  request += "\r\n";
+  bool ok = send(fd, request.data(), request.size(), 0) == (ssize_t)request.size();
+
+  std::string head;
+  char buffer[8192];
+  size_t end = std::string::npos;
+  while (ok && end == std::string::npos) {
+    ssize_t got = recv(fd, buffer, sizeof buffer, 0);
+    ok = got > 0;
+    if (ok) head.append(buffer, (size_t)got);
+    end = head.find("\r\n\r\n");
+  }
+  int status = 0;
+  int64_t length = -1;
+  std::string location; // where a redirect sends it
+  if (ok) {
+    std::sscanf(head.c_str(), "HTTP/%*s %d", &status);
+    std::string lower = head.substr(0, end);
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    size_t field = lower.find("\r\ncontent-length:");
+    if (field != std::string::npos) length = std::atoll(lower.c_str() + field + 17);
+    field = lower.find("\r\nlocation:");
+    if (field != std::string::npos) {
+      size_t start = head.find_first_not_of(' ', field + 11), stop = head.find("\r\n", field + 2);
+      location = head.substr(start, stop - start);
+    }
+  }
+  bool moved = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+  if (ok && moved && !location.empty()) {
+    close(fd);
+    if (redirects == 5) {
+      why = url + ": too many redirects";
+      return false;
+    }
+    if (location[0] == '/') location = "http://" + server + location;
+    return sim_http_get(location, from, piece, why, redirects + 1);
+  }
+  uint64_t skip = status == 200 ? from : 0, received = 0;
+  auto deliver = [&](const char* data, size_t size) {
+    received += size;
+    size_t dropped = (size_t)std::min<uint64_t>(skip, size);
+    skip -= dropped;
+    return size == dropped || piece((const uint8_t*)data + dropped, size - dropped);
+  };
+  if (!ok) {
+    why = "can't reach " + url;
+  } else if (status != 200 && !(status == 206 && from > 0)) {
+    why = url + ": the server said " + std::to_string(status);
+    ok = false;
+  } else if (!deliver(head.data() + end + 4, head.size() - end - 4)) {
+    why = url + ": stopped";
+    ok = false;
+  }
+  while (ok) {
+    ssize_t got = recv(fd, buffer, sizeof buffer, 0);
+    if (got == 0) break;
+    if (got < 0 || !deliver(buffer, (size_t)got)) {
+      why = url + (got < 0 ? ": the connection broke" : ": stopped");
+      ok = false;
+    }
+  }
+  if (ok && length >= 0 && received != (uint64_t)length) {
+    why = url + ": the connection broke";
+    ok = false;
+  }
+  close(fd);
+  return ok;
+}
 
 // Pretend battery, so the indicator can be seen: key C steps through these.
 const hal::Battery kSimBatteries[] = {
@@ -207,6 +328,10 @@ class SimPlatform : public hal::Platform {
     g_wifi_ssid = ssid;
   }
   void wifi_connect(const std::string& ssid) override { g_wifi_ssid = ssid; }
+  bool http_get(const std::string& url, uint64_t from, const std::function<bool(const uint8_t*, size_t)>& piece,
+                std::string& why) override {
+    return sim_http_get(url, from, piece, why);
+  }
   void wifi_forget(const std::string& ssid) override {
     std::erase(g_wifi_remembered, ssid);
     if (g_wifi_ssid == ssid) g_wifi_ssid.clear();
@@ -224,6 +349,26 @@ class SimPlatform : public hal::Platform {
     }
     std::printf("[sim] heard \"%s\"\n", text.c_str());
     return true;
+  }
+
+  // Updates: the simulator takes the firmware and throws it away; "restarting" only says so.
+  bool firmware_begin(size_t bytes) override {
+    g_firmware_bytes = bytes;
+    g_firmware_written = 0;
+    return true;
+  }
+  bool firmware_write(const void*, size_t bytes) override {
+    g_firmware_written += bytes;
+    return g_firmware_written <= g_firmware_bytes;
+  }
+  bool firmware_finish() override { return g_firmware_written == g_firmware_bytes; }
+  void restart() override { std::printf("[sim] restarting into the new firmware (%zu bytes)\n", g_firmware_written); }
+
+  const hal::CardFolder* card() override { return g_card.ready() ? &g_card : nullptr; }
+  hal::CardSpace card_space() override {
+    struct statvfs info;
+    if (!g_card.ready() || statvfs(g_card_path.c_str(), &info) != 0) return {};
+    return {(uint64_t)info.f_blocks * info.f_frsize, (uint64_t)info.f_bavail * info.f_frsize};
   }
 
   bool load(std::string& out) override { return read_file(g_save_path, out); }
@@ -423,6 +568,22 @@ void print_help() {
               g_save_path.empty() ? "nowhere" : g_save_path.c_str());
 }
 
+// ------------------------------------------------------------------ the memory card
+
+// The build makes the asset pack (tools/make_pack.py). Put it on the pretend card when it is missing there or has
+// changed, the way an update will on the board.
+void install_pack() {
+#ifdef PET_PACK_FILE
+  std::ifstream built(PET_PACK_FILE, std::ios::binary);
+  if (!built) return;
+  std::string data((std::istreambuf_iterator<char>(built)), std::istreambuf_iterator<char>());
+  std::string on_card;
+  if (g_card.read(hal::kPackPath, on_card) && on_card == data) return;
+  if (g_card.write(hal::kPackPath, data))
+    std::printf("[sim] put the asset pack on the card (%s)\n", g_card_path.c_str());
+#endif
+}
+
 // ------------------------------------------------------------------ session (hot reload)
 
 // The watcher in tools/sim_watch.py restarts the simulator after every rebuild. The game itself is
@@ -528,6 +689,10 @@ int run_script(const std::string& script) {
       in >> percent >> plugged;
       g_battery = {
           .present = percent != "none", .percent = std::atoi(percent.c_str()), .plugged_in = plugged == "plugged"};
+    } else if (op == "wifi") {
+      std::string name;
+      std::getline(in, name);
+      g_wifi_ssid = name.substr(name.find_first_not_of(' ') == std::string::npos ? 0 : name.find_first_not_of(' '));
     } else if (op == "tilt") {
       in >> g_device_deg;
     } else if (op == "print") {
@@ -541,6 +706,22 @@ int run_script(const std::string& script) {
         std::fprintf(stderr, "[sim] no page or overlay called \"%s\"\n", name.c_str());
         return 1;
       }
+      step(800);
+    } else if (op == "update") {
+      std::string what;
+      in >> what;
+      if (what == "install") {
+        if (!app_update_install()) std::printf("[sim] no update is offered\n");
+      } else if (what == "server") {
+        std::string url;
+        in >> url;
+        app_update_set_server(url == "none" ? "" : url);
+      } else if (what == "check") {
+        app_update_check();
+      } else {
+        app_update_download(what); // the simulator downloads it there and then
+      }
+      std::printf("[sim] update %s\n", app_update_status().c_str());
       step(800);
     } else if (op == "tour") {
       std::string dir;
@@ -674,7 +855,7 @@ int main(int argc, char** argv) {
   bool headless = false, fresh = false;
   std::string script, start;
   int zoom = 1;
-  bool save_given = false;
+  bool save_given = false, card_given = false;
   for (int i = 1; i < argc; i++) {
     std::string a = argv[i];
     auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -689,7 +870,10 @@ int main(int argc, char** argv) {
       save_given = true;
     } else if (a == "--fresh")
       fresh = true;
-    else if (a == "--session")
+    else if (a == "--card") {
+      g_card_path = next();
+      card_given = true;
+    } else if (a == "--session")
       g_session_path = next();
     else if (a == "--zoom")
       zoom = std::max(1, std::atoi(next().c_str()));
@@ -697,13 +881,23 @@ int main(int argc, char** argv) {
       g_speed = std::atof(next().c_str());
     else {
       std::printf("usage: %s [--headless --script CMDS] [--start \"YYYY-MM-DD HH:MM\"] [--save FILE] [--fresh]"
-                  " [--zoom N] [--speed N] [--session FILE]\n",
+                  " [--card DIR] [--zoom N] [--speed N] [--session FILE]\n",
                   argv[0]);
       return a == "--help" ? 0 : 1;
     }
   }
   if (!save_given && !headless) g_save_path = "sim_save.txt";
   if (fresh && !g_save_path.empty()) std::remove(g_save_path.c_str());
+  // The memory card: a folder, made if it isn't there. The headless runs have none unless given one, so the smoke
+  // test also covers a device without a card.
+  if (!card_given && !headless) g_card_path = "sim_card";
+  if (!g_card_path.empty()) {
+    mkdir(g_card_path.c_str(), 0755);
+    g_card.set_root(g_card_path);
+    install_pack();
+    if (fresh)
+      for (const char* path : {"PET/SAVE.TXT", "PET/SAVE.BAK"}) g_card.remove(path); // and any cut-short writes
+  }
 
   int y, mo, d, h, mi;
   if (!start.empty() && std::sscanf(start.c_str(), "%d-%d-%d %d:%d", &y, &mo, &d, &h, &mi) == 5) {

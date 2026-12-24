@@ -165,7 +165,7 @@ void Game::reward_plan_week(int d) {
   if (plan.start_day < 0 || d <= plan.start_day) return;
   bool last_day_of_plan_week = (d - plan.start_day) % 7 == 6;
   if (!last_day_of_plan_week || !plan_week_met(d)) return;
-  give_reward(d, balance::kRewardPlanWeek);
+  earn(Source::PlanWeek, d);
   emit(EventType::PlanWeekMet, (d - plan.start_day) / 7 + 1);
 }
 

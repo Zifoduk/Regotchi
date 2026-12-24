@@ -4,8 +4,11 @@
 // Read it from anywhere as game.state. Change it only by calling Game's functions
 // (game.hpp), so that rewards, events and saving all stay correct.
 #pragma once
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -23,14 +26,35 @@ inline void set_bit(uint32_t& bits, int i) {
   bits |= 1u << i;
 }
 
+// ============================================================ Where the days are kept
+// The days are the biggest part of the game's memory (kKeepDays of them, about 300 bytes each), made of many small
+// blocks. On the board a small block would go to the scarce internal RAM, so the board sets day_memory to put them in
+// PSRAM (platform/esp32/main). Elsewhere it stays empty: the usual heap. Either way they are freed with std::free,
+// which takes both on the board, so blocks made before it was set are freed correctly too.
+inline void* (*day_memory)(size_t bytes) = nullptr;
+
+template <class T> struct DayAllocator {
+  using value_type = T;
+  DayAllocator() = default;
+  template <class U> DayAllocator(const DayAllocator<U>&) {}
+  T* allocate(size_t n) {
+    void* block = day_memory ? day_memory(n * sizeof(T)) : nullptr;
+    if (!block) block = std::malloc(n * sizeof(T));
+    if (!block) throw std::bad_alloc();
+    return static_cast<T*>(block);
+  }
+  void deallocate(T* block, size_t) { std::free(block); }
+  template <class U> bool operator==(const DayAllocator<U>&) const { return true; }
+};
+
 // ============================================================ One game day
 // Everything that happened on one game day. A game day runs 04:00 to 04:00 (see
 // time_util.hpp), so a "minute" in here is a day_minute(): 00:30 after midnight is 24*60+30.
 struct DayLog {
-  std::vector<int> glass_minutes; // when each glass of water was drunk
-  std::vector<int> vit_minutes;   // one entry per vitamin: when it was taken, -1 = not taken yet
-  int active_minutes = 0;         // minutes of timed activity
-  int activities = 0;             // number of activity sessions saved
+  std::vector<int, DayAllocator<int>> glass_minutes; // when each glass of water was drunk
+  std::vector<int, DayAllocator<int>> vit_minutes;   // one entry per vitamin: when it was taken, -1 = not taken yet
+  int active_minutes = 0;                            // minutes of timed activity
+  int activities = 0;                                // number of activity sessions saved
   int first_activity_minute = -1;
   int activity_xp = 0; // XP earned from activity today (it has a daily cap)
   int tasks_done = 0;
@@ -48,6 +72,21 @@ struct DayLog {
   int gifts_found = 0;            // mystery gifts the cat found today (there is a daily limit)
   int pomodoro_rounds = 0;        // focus-session rounds finished today
   int pomodoro_minutes = 0;       // minutes those rounds lasted
+  int perfect_coins = 0;          // the coins Perfect Day paid
+  DayEarnings earned;             // each source's count today and the coins it paid (features/economy.cpp)
+  int habit_coins = 0;            // coins habits earned today before the soft cap (balance::kSoftCapCoins)
+  // The pantry (features/pantry.cpp)
+  static constexpr int kNotFed = 0, kFedKibble = 1, kFedSpecial = 2;
+  int fed = kNotFed;                  // today's meal: kibble, or a special meal instead of it
+  bool hungry = false;                // the pantry was empty at mealtime
+  Effect special_meal = Effect::None; // today's fish dinner or feast (one a day)
+  Effect boost = Effect::None;        // today's boost (one a day)
+  int mood_bonus = 0;                 // + mood today from meals and treats
+  // Quest rerolls (features/shop_extras.cpp)
+  int rerolls = 0;                  // quests swapped today
+  int quest_swap[3] = {-1, -1, -1}; // the quest kind each slot was swapped for, -1 = the day's own
+  uint32_t vit_on_time = 0;         // bits: the doses taken on time, which paid the on-time bonus
+  int rested_xp_base = 0;           // habit XP paid today, which the rested bonus is worked out from
 
   int glasses() const { return (int)glass_minutes.size(); }
   bool took_vitamin(int i) const { return i < (int)vit_minutes.size() && vit_minutes[i] >= 0; }
@@ -84,6 +123,7 @@ struct Task {
   int due_minute = -1; // day_minute it is due; -1 = no time
   int done_day = -1;   // game day it was completed; -1 = still open
   bool reminded = false;
+  bool on_time = false; // done by its time: it paid the on-time bonus (saved as a task_on_time line)
 };
 
 // ============================================================ Activity
@@ -135,6 +175,7 @@ constexpr int kActivityTypeSlots = 8;
 struct Focus {
   bool active = false; // for the whole activity: checkpoints, the treasure, then extra miles
   int type = 0;        // the activity type: which theme the trip has
+  int route = 0;       // ... and which of its expeditions: 0 = the first, 1 = the route bought
   Time start = 0, end = 0;
   int completed = 0;
   TripReport report; // this trip's so far (or the last one's): its loot and the checkpoints reached
@@ -179,27 +220,88 @@ struct Streaks {
   int overall = 0;                                      // days in a row with at least 3 of the 4 goals
   int best_overall = 0;
   int freezes = 0; // each one saves the overall streak once
+  // Bought in the shop (features/shop_extras.cpp)
+  int freezes_bought = 0; // this month's
+  int freeze_month = -1;  // the month (month_of_day) freezes_bought counts
+  int lost = 0;           // an overall streak lost when the day lost_day - 1 ended, that can still be repaired
+  int lost_day = -1;      // the day it can be repaired on
+  int repair_month = -1;  // the month of the last repair (one a month)
 };
 
+// Away mode (features/away.cpp): food, quests and streaks pause from `from` to `until` (days, both included).
+struct Away {
+  int from = -1, until = -1; // -1 = not away
+  int days_used = 0;         // of this year's balance::kAwayDaysPerYear
+  int year = -1;             // the year days_used counts
+};
+
+// The weekly boss (features/boss.cpp). Its HP comes from the damage your habits did in the last few weeks.
 struct Boss {
   int week = -1; // which week this boss belongs to
   int hp = 0;
   int max_hp = 0;
   int defeated = 0;
+  int tier = 1;                                                // 1 .. balance::kBossMaxTier
+  int damage = 0;                                              // all this week's damage, also after it was beaten
+  int past_damage[balance::kBossWeeksAveraged] = {-1, -1, -1}; // the weeks before, newest first; -1 = none
 };
 
-// ============================================================ The cat's room
-// The room on Home has a few spots, each holding at most one item. Items are numbered by their place in
-// kRoomItems (features/room.cpp); that order is saved, so new items only ever go at the end of the list.
-// The spots are saved in this order too: add new ones at the end.
+// The weekly challenge (features/challenge.cpp). What it is comes from the week; this is what was done about it.
+// Only for `week`: another week starts from nothing.
+struct Challenge {
+  int week = -1;
+  int swap = -1;     // the challenge it was swapped for, -1 = the week's own
+  bool done = false; // it has paid ...
+  int done_day = -1; // ... on this day
+};
+
+// The featured stock (features/catalog.cpp): the entries picked for `week`, -1 = none. Picked once a week and saved,
+// as what is still locked changes during the week.
+struct Featured {
+  int week = -1;
+  int items[balance::kFeaturedItems] = {-1, -1, -1};
+};
+static_assert(balance::kFeaturedItems == 3, "Featured::items starts with one -1 per featured entry");
+
+// ============================================================ Lifetime totals
+// What the days no longer kept (balance::kKeepDays) added up to, so trophies can count everything ever done. The
+// days still kept are added to these when they are needed (Game::totals()), so an undo changes the total exactly.
+struct Totals {
+  int glasses = 0, doses = 0, tasks = 0;
+  int active_minutes = 0, activities = 0;
+  int focus_rounds = 0, focus_minutes = 0;
+  int perfect_days = 0;
+  int times[kSourceCount] = {}; // each source's count (DayLog::earned)
+};
+constexpr int kTrophySlots = 96; // room for this many trophies
+
+// ============================================================ The cat's room and what is owned
+// The room on Home has a few spots, each holding at most one item, and a wall that can be papered. Everything is
+// numbered by its place in kCatalog (features/catalog.cpp); the save writes keys, so the numbers can change.
+// The spots are saved in this order: add new ones at the end.
 enum class RoomSpot { WallLeft, WallRight, Floor, Rug };
 constexpr int kRoomSpots = 4;
+constexpr int kCatalogSlots = 128; // room for this many catalogue entries (one byte each)
+constexpr int kWearSlots = 3;      // head, neck, face (WearSlot in game.hpp)
+
+// The season track (features/seasons.cpp): the season it is for, the XP earned in it, and which item tiers gave their
+// item (the others gave stars: it was owned already), so an undo takes back the right thing.
+struct SeasonTrack {
+  int id = -1;        // year * 6 + the season of the year; -1 = none yet
+  int xp = 0;         // XP earned in the season
+  uint32_t items = 0; // bits: tier n gave its item
+};
 
 struct Room {
-  uint32_t owned = 0;                        // bits: which items the user has
+  uint8_t owned[kCatalogSlots] = {};         // how many of each catalogue entry the user has
   int placed[kRoomSpots] = {-1, -1, -1, -1}; // the item in each spot, -1 = empty
-  int gifts_waiting = 0;                     // wrapped presents on the floor, not opened yet
-  int gifts_opened = 0;                      // presents opened so far (picks what the next one holds)
+  int wallpaper = -1;                        // the wallpaper up, -1 = the room's own wall
+  int worn[kWearSlots] = {-1, -1, -1};       // what the cat wears on its head, neck and face, -1 = nothing
+  int fur = -1;                              // the cat's coat, -1 = its own
+  int scene = -1;                            // the room Home shows (a Scene entry), -1 = the first room
+  int route[kActivityTypeSlots] = {-1, -1, -1, -1, -1, -1, -1, -1}; // each activity type's chosen route, -1 = none
+  int gifts_waiting = 0;                                            // wrapped presents on the floor, not opened yet
+  int gifts_opened = 0; // presents opened so far (picks what the next one holds)
 };
 
 // ============================================================ Device settings
@@ -216,8 +318,8 @@ struct Settings {
 // ============================================================ Everything
 struct State {
   Time adopted_at = 0;
-  int last_day = 0;           // the last game day tick() has seen
-  std::map<int, DayLog> days; // day number -> what happened that day
+  int last_day = 0; // the last game day tick() has seen
+  std::map<int, DayLog, std::less<int>, DayAllocator<std::pair<const int, DayLog>>> days; // day number -> that day
 
   // Goals
   int water_goal = 0;    // glasses a day
@@ -245,19 +347,29 @@ struct State {
   int last_activity_type = 0;
 
   // Rewards
-  int xp = 0, level = 1, coins = 0, bond = 0;
+  Wallet wallet;        // coins, stars and all the XP earned (game/economy.hpp)
+  bool founder = false; // the game started again from a version 1 save: the cat is a founder's (save.cpp)
+  int bond = 0;
   Streaks streaks;
   Boss boss;
+  Challenge challenge;
+  Featured featured;
+  Totals lifetime;              // the days forgotten so far
+  int trophy_day[kTrophySlots]; // the day each trophy was won, -1 = not yet (saved by key)
+  State() { std::fill(trophy_day, trophy_day + kTrophySlots, -1); }
   Room room;
+  Away away;
+  bool pantry_started = false; // the starting kibble was given (a save from before the pantry gets it on loading)
 
   // Other
   Alarm alarm;
   Focus focus;
   Pomodoro pomodoro;
-  TripKind trip_unread = TripKind::None; // an expedition report Home shows until tapped
-  int best_minutes[kActivityTypeSlots] = {}; // the longest session of each activity type (personal bests)
+  TripKind trip_unread = TripKind::None;       // an expedition report Home shows until tapped
+  int best_minutes[kActivityTypeSlots] = {};   // the longest session of each activity type (personal bests)
   uint32_t souvenirs[kActivityTypeSlots] = {}; // bits: the souvenirs found from each type's expedition
   Settings settings;
+  SeasonTrack season;
 };
 
 } // namespace pet

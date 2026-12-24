@@ -7,6 +7,8 @@
 #pragma once
 #include <string>
 
+#include "game/economy.hpp"
+
 namespace pet {
 
 // Each event can carry a number (value) and a piece of text (text); the comment says which.
@@ -47,6 +49,7 @@ enum class EventType {
   ActivityDue,    // value = minutes still to do today (the daily reminder)
 
   // ---- Rewards
+  Earned,             // value = (int)Source, payout = what it paid (features/economy.cpp; the UI sums them per action)
   LevelUp,            // value = new level
   QuestDone,          // value = quest slot, text = quest text
   PerfectDay,         // value = bonus coins
@@ -56,25 +59,46 @@ enum class EventType {
   NewBoss,            // value = week, text = boss name
   BossHit,            // value = damage done (a habit logged hurt this week's boss)
   BossLoot,           // value = room item, text = item name (dropped by the boss just beaten)
+  BossHealed,         // value = HP healed, text = boss name (a day with few goals met)
+  ListCleared,        // value = tasks on the list (every one done)
+  ChallengeDone,      // value = week, text = the challenge
+  ChallengeRerolled,  // value = week, text = the new challenge
+  StreakChest,        // value = coins, text = the treat it held ("" if none)
+  StreakMilestone,    // value = the streak's days, text = the stars it paid
+  TrophyWon,          // value = trophy, text = its name
+  SeasonStarted,      // value = the season of the year, text = its name
+  SeasonTier,         // value = the tier, text = what it gave
+  WaterCombo,         // value = XP, text = the reminders in the run (kWaterComboLength), all answered in time
 
   // ---- The cat's room
   ItemUnlocked, // value = room item, text = item name (a level-up put it in the shop)
   ItemBought,   // value = room item, text = item name
   GiftFound,    // value = presents waiting to be opened
-  GiftOpened,   // value = room item, or -1 when it held coins; text = item name, or "60 coins"
+  GiftOpened,   // value = catalogue entry, or -1 when it held a toy (nothing of its rarity left); text = what it held
+  BoxOpened,    // value = catalogue entry, text = its name (a mystery box bought)
+
+  // ---- The pantry and the shop's extras
+  Ate,            // value = meals left in the pantry (the day's kibble, eaten by itself)
+  PantryLow,      // value = meals left (balance::kPantryLowMeals or fewer)
+  Hungry,         // the pantry was empty at mealtime
+  ItemUsed,       // value = catalogue entry, text = its name (food, a treat or a boost)
+  FreezeBought,   // value = freezes held
+  QuestRerolled,  // value = quest slot, text = the new quest
+  StreakRepaired, // value = the overall streak again
+  AwayStarted,    // value = days
 
   // ---- Alarm
   AlarmRinging,
   AlarmStopped,
 
   // ---- Focus expedition
-  FocusStarted, // value = minutes, text = the theme's journey ("Nature walk")
-  FocusDone,    // value = coins earned, text = the theme's treasure ("Champion's belt")
-  FocusFailed,  // value = coins kept from the checkpoints, text = "kept 6 coins" or "no loot"
+  FocusStarted,  // value = minutes, text = the theme's journey ("Nature walk")
+  FocusDone,     // value = coins earned, text = the theme's treasure ("Champion's belt")
+  FocusFailed,   // value = coins kept from the checkpoints, text = "kept 6 coins" or "no loot"
   Checkpoint,    // value = coins found, text = what happened ("Duck pond reached", "Iron golem beaten")
   ExtraMile,     // value = coins, text = the theme's name for it and its number ("Encore 2")
   PersonalBest,  // value = minutes beaten, text = the activity type ("Walk")
-  SouvenirFound, // value = souvenir (-1 = all found: coins instead), text = its name or "+10 coins"
+  SouvenirFound, // value = souvenir, text = its name
 
   // ---- Focus sessions (pomodoro)
   PomodoroFocusStarted, // value = the round starting
@@ -94,6 +118,7 @@ struct Event {
   EventType type;
   int value = 0;
   std::string text;
+  Payout payout = {}; // Earned only
 };
 
 } // namespace pet

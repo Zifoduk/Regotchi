@@ -44,17 +44,21 @@ will behave the same on the board.
 ```
 src/
   app.cpp / app.hpp       start-up, the main loop, brightness, saving
+  save_store.hpp          where the save is kept: the memory card (PET/SAVE.TXT, daily snapshots, the day archive), NVS as a mirror
   game/
     game.hpp              the Game class: a table of contents of every rule (start reading here)
     state.hpp             all the saved data, grouped by feature
     events.hpp            the list of things that can "happen" (level up, reminder due, ...)
-    balance.hpp           every tunable number (rewards, goals, timings)
+    balance.hpp           every tunable number (rewards, goals, timings), and kSources: every way to earn
+    economy.hpp           the economy's types: Source, Payout, Wallet, Price, Requirement
     game.cpp              new game, the once-a-second tick, day logs
     save.cpp              saving and loading as text
     time_util.*           days, minutes, dates
     features/             one file per feature:
       water.cpp  vitamins.cpp  activity.cpp  weight.cpp  weight_plan.cpp  tasks.cpp
-      task_parse.*  cat.cpp  focus.cpp  pomodoro.cpp  alarm.cpp  rewards.cpp  room.cpp  goals.cpp  reminders.cpp
+      task_parse.*  cat.cpp  focus.cpp  pomodoro.cpp  alarm.cpp  economy.cpp  boss.cpp  catalog.cpp  unlocks.cpp
+      pantry.cpp  shop_extras.cpp  away.cpp  goals.cpp  challenge.cpp  trophies.cpp  traits.cpp  welcome_back.cpp  seasons.cpp
+      reminders.cpp
   ui/
     page.hpp              everything a page needs (include just this)
     page_list.cpp         where each page sits in the swipe row
@@ -64,15 +68,23 @@ src/
     toast.cpp             the pop-up messages
     celebration.cpp       the animation and tune for each big moment (level-up, Perfect Day, boss K.O....)
     sound.cpp             sound effects
+    assets.cpp            finds each sprite and sound: built in, or from the asset pack on the memory card
+    updates.cpp           updates: downloads one over Wi-Fi onto the memory card, offers it, applies it, tidies up
+                          after the restart
     pages/                one file per page (+ page_template.cpp to copy)
     overlays/             one file per full-screen pop-up
-  hal/                    hal.hpp (what a device must provide), audio_mixer.hpp, screen_turn.hpp (picture turning)
+  hal/                    hal.hpp (what a device must provide), audio_mixer.hpp, screen_turn.hpp (picture turning),
+                          card_folder.hpp (the memory card), asset_pack.hpp, update_package.hpp, update_download.hpp,
+                          update_keys.hpp, sha256.hpp, sha512.hpp and ed25519.hpp (updates: signed, from the card or
+                          downloaded onto it)
   audio/                  WAV files played instead of beeps
 platform/sim/             the desktop simulator (SDL2)
 platform/esp32/           the ESP32 firmware (ESP-IDF)
 tests/test_core.cpp       unit tests for src/game
 assets/sprites/           the pixel art (PNG)
-tools/                    scripts: sprite and sound converters, hot reload, flashing
+tools/                    scripts: sprite and sound converters, hot reload, flashing, the asset pack and updates
+                          (make_update.py makes one, serve_update.py serves it over Wi-Fi);
+                          economy_sim/ plays four players through months of the game
 ```
 
 ## What happens when you tap the water button
@@ -85,7 +97,7 @@ This is the best way to see how it all connects. Follow it through the files:
 3. **`ui/pages/home.cpp`** set that button up with `on_click(s_water_button, drink);`, so its
    `drink()` function runs. It calls the game: `game().drink(now());`
 4. **`game/features/water.cpp`**: `Game::drink()` adds the glass to today's log, calls
-   `give_reward()` (XP, coins, boss damage) and records an event:
+   `earn(Source::Glass, d)` (XP, coins, boss damage, from `balance::kSources`) and records an event:
    `emit(EventType::Drank, ...)`. It may also complete a quest, which records another event.
 5. Back in **home.cpp**, `drink()` shows a pop-up with an Undo button: `toast_undo("Glass 2 of 8", ...)`.
 6. Because the handler was set up with `on_click`, **`ui::update()`** runs straight after it
@@ -94,7 +106,8 @@ This is the best way to see how it all connects. Follow it through the files:
      and the Home page's `on_event()` makes the cat hop happily;
    - refreshes the page on screen: Home's `refresh()` reads the new glass count from the
      game and updates the ring and the "2/8" text.
-7. A moment later **`app.cpp`** notices `game.needs_save` is set and saves the game.
+7. A moment later **`app.cpp`** notices `game.needs_save` is set and saves the game: it turns it into text and
+   hands it to `save_store.hpp`, which writes it to the memory card and the device's flash on the storage task.
 
 Every action in the app follows the same path: **tap → page handler → Game action →
 events → update → refresh**.
@@ -113,7 +126,7 @@ events → update → refresh**.
 
 | I want to... | Go to |
 | :--- | :--- |
-| change how many XP or coins something gives | `src/game/balance.hpp` (and note it in `Documentation/Decisions.md`) |
+| change how many XP or coins something gives | `src/game/balance.hpp` (and note it in `Documentation/Decisions.md`), then run `build/economy_sim` |
 | change a pop-up message or its sound | `src/ui/notifications.cpp` |
 | change what a page shows or how it looks | `src/ui/pages/<page>.cpp` |
 | add a new page | copy `src/ui/pages/page_template.cpp`, see [UI.md](UI.md#adding-a-page) |
@@ -122,6 +135,7 @@ events → update → refresh**.
 | change how a stat (hydration, energy...) is worked out | `src/game/features/cat.cpp` |
 | change a quest or add one | `src/game/features/goals.cpp` |
 | change a colour | `src/ui/widgets.hpp` (`colors::`) |
+| change where a hat, collar or glasses sit on the cat, or a fur colour | `dress_cat()` and `kCoats` in `src/ui/widgets.cpp` |
 | add or change a sprite | `assets/sprites/art/` (see the art guide) |
 | change a sound | `src/ui/sound.cpp`, or drop a WAV in `src/audio/` |
 | add a new kind of data to save | `src/game/state.hpp` and `src/game/save.cpp`, see [Game.md](Game.md#adding-a-saved-field) |
@@ -131,7 +145,7 @@ events → update → refresh**.
 1. **The game never draws, the UI never decides.** Rules belong in `src/game/`; the UI only
    shows them and calls them. If you find yourself working out XP in a page, move it into the game.
 2. **Change game data only through `Game`'s functions.** They give the rewards, record events and
-   mark the game for saving. Writing `game().state.coins = 5` from a page skips all of that.
+   mark the game for saving. Writing `game().state.wallet.coins = 5` from a page skips all of that.
 3. **Every tunable number lives in `balance.hpp`.** No magic numbers in the rules.
 4. **Old saves must keep loading.** The device keeps its save across firmware updates. See
    `save.cpp` before changing what is saved.

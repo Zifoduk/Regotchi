@@ -12,10 +12,14 @@
 
 #include "game/game.hpp"
 #include "lvgl.h"
+#include "save_store.hpp"
+#include "ui/assets.hpp"
 #include "ui/ui.hpp"
+#include "ui/updates.hpp"
 
 static hal::Platform* s_hw = nullptr;
 static pet::Game s_game;         // the one and only game
+static app::SaveStore s_store;   // where it is saved: the memory card, and the device's flash
 static uint32_t s_last_save = 0; // when we last saved (LVGL milliseconds)
 static uint8_t s_brightness = 0; // what the screen is set to now
 static bool s_face_down = false; // lying face down (the motion sensor said so): the screen is off
@@ -33,15 +37,40 @@ static void tick_timer(lv_timer_t*) {
   ui::update();
 }
 
+#ifdef PET_LOOK_ONLY
+#include "look_only_save.h" // the look-only build's game (platform/esp32/main/CMakeLists.txt)
+#endif
+
 void app_init(hal::Platform& platform) {
   s_hw = &platform;
+#ifdef PET_LOOK_ONLY
+  // The look-only build: the game built into it, never the device's save, and nothing is ever stored.
+  if (!s_game.deserialize(kLookOnlySave)) s_game.new_game(platform.local_time());
+  std::printf("[app] look-only build: the built-in game, never saved (the device's save is untouched)\n");
+  ui::init(&s_game, s_hw);
+  s_game.tick(platform.local_time());
+  ui::update();
+  lv_timer_create(tick_timer, 1000, nullptr);
+  return;
+#endif
+  s_store.start(platform);
   std::string data;
-  bool loaded = platform.load(data);
-  if (!(loaded && s_game.deserialize(data))) {
+  bool loaded = s_store.load(data);
+  std::printf("[app] saves found: %s\n", s_store.found().c_str());
+  if (loaded) std::printf("[app] the save from %s (stored %u)\n", s_store.loaded_from(), (unsigned)s_store.number());
+  bool read = loaded && s_game.deserialize(data);
+  if (read && s_game.started_over()) {
+    // A save from before the fresh start (Overhaul_plan.md, section 8): the old game is kept as the backup, and a
+    // new founder's cat arrives with the device's settings.
+    bool kept = s_store.save_backup(data);
+    s_game.begin(platform.local_time());
+    std::printf("[app] a save from before the fresh start: %s, and a new game with its settings\n",
+                kept ? "kept it as the backup" : "keeping a backup failed");
+  } else if (!read) {
     // A save we can't read (from newer firmware, or damaged) is kept, not saved over: app_restore_backup() can
     // bring it back once the firmware can read it again.
     if (loaded && !data.empty()) {
-      bool kept = platform.save_backup(data);
+      bool kept = s_store.save_backup(data);
       std::printf("[app] could not read the save; %s\n", kept ? "kept it as the backup" : "keeping a backup failed");
     }
     s_game.new_game(platform.local_time());
@@ -54,8 +83,19 @@ void app_init(hal::Platform& platform) {
 }
 
 void app_save_now() {
-  if (s_hw->save(s_game.serialize())) s_game.needs_save = false;
+#ifdef PET_LOOK_ONLY
+  s_game.needs_save = false; // the look-only build never stores anything
   s_last_save = lv_tick_get();
+  return;
+#endif
+  std::string text = s_game.serialize();
+  s_store.save(text, s_hw->local_time(), s_game.take_archived_days()); // finished on the storage task
+  s_game.needs_save = false;
+  s_last_save = lv_tick_get();
+}
+
+uint32_t app_save_number() {
+  return s_store.number();
 }
 
 void app_loop() {
@@ -114,6 +154,15 @@ void app_update() {
 
   // Save soon after anything changes, but not on every single tap.
   if (s_game.needs_save && lv_tick_elaps(s_last_save) > kSaveDebounceMs) app_save_now();
+
+  // An update has been written: save the game, then restart into the new firmware once the save is stored (the
+  // storage task does one job at a time, in order).
+  static bool s_restarting = false;
+  if (ui::updates::restart_wanted() && !s_restarting) {
+    s_restarting = true;
+    app_save_now();
+    s_hw->run_storage_job([] { s_hw->restart(); });
+  }
 }
 
 void app_on_motion(hal::Motion m) {
@@ -158,16 +207,16 @@ void app_debug_ring_alarm() {
 
 bool app_restore_backup() {
   std::string backup;
-  if (!s_hw->load_backup(backup) || backup.empty()) {
+  if (!s_store.load_backup(backup) || backup.empty()) {
     std::printf("[app] there is no backup\n");
     return false;
   }
-  if (pet::Game check; !check.deserialize(backup)) {
+  if (pet::Game check; !check.deserialize(backup) || check.started_over()) {
     std::printf("[app] this firmware can't read the backup either\n");
     return false;
   }
   // A swap: the game you have becomes the backup first, so restoring again brings it back.
-  if (!s_hw->save_backup(s_game.serialize())) {
+  if (!s_store.save_backup(s_game.serialize())) {
     std::printf("[app] could not keep the current game as the backup, so nothing changed\n");
     return false;
   }
@@ -186,6 +235,43 @@ bool app_debug_show(const std::string& screen_name) {
   return ui::show_screen(screen_name);
 }
 
+void app_debug_wake() {
+  ui::wake_screen();
+}
+
+void app_debug_show_room(bool on) {
+  ui::debug_show_room(on);
+}
+
+std::string app_debug_assets() {
+  return ui::assets::report();
+}
+
+void app_update_download(const std::string& url) {
+  ui::updates::download(url);
+}
+
+std::string app_update_status() {
+  const hal::UpdateManifest* offered = ui::updates::offered();
+  const std::string& server = ui::updates::server();
+  return "download: " + ui::updates::download_status() + "; offered: " + (offered ? offered->version : "none") +
+         "; server: " + (server.empty() ? "none" : server) + "; " + ui::updates::status_text();
+}
+
+void app_update_set_server(const std::string& url) {
+  ui::updates::set_server(url);
+}
+
+void app_update_check() {
+  ui::updates::check_now();
+}
+
+bool app_update_install() {
+  if (!ui::updates::offered()) return false;
+  ui::updates::apply();
+  return true;
+}
+
 void app_debug_print_state() {
   pet::Time t = s_hw->local_time();
   pet::Stats s = s_game.stats(t);
@@ -197,8 +283,8 @@ void app_debug_print_state() {
               "        lv %d xp %d/%d coins %d bond %d  streak %d (freezes %d)  boss %d/%d\n"
               "        weight: latest %.1f avg7 %.1f goal %.1f stage %d->%d due=%d\n",
               m / 60, m % 60, pet::day_of(t), kMood[(int)s_game.mood(t)], s.hydration, s.energy, s.health, s.mood,
-              s_game.state.level, s_game.state.xp, s_game.xp_for_next_level(), s_game.state.coins, s_game.state.bond,
-              s_game.state.streaks.overall, s_game.state.streaks.freezes, s_game.state.boss.hp,
+              s_game.level(), s_game.xp_in_level(), s_game.xp_for_next_level(), s_game.state.wallet.coins,
+              s_game.state.bond, s_game.state.streaks.overall, s_game.state.streaks.freezes, s_game.state.boss.hp,
               s_game.state.boss.max_hp, w.latest, w.avg7, w.goal, w.shown_stage, w.target_stage, (int)w.weigh_in_due);
   std::fflush(stdout);
 }

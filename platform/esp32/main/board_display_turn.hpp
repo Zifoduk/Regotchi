@@ -12,6 +12,9 @@ void display_turn_update();
 
 // Off: the picture glides back upright and stays there. On by default.
 void display_turn_set_on(bool on);
+// For measuring the drawing at an angle: the picture glides to it and stays, whatever way the board is held,
+// until display_turn_set_on() is called.
+void display_turn_hold(float degrees);
 bool display_turn_on();
 float display_turn_angle(); // degrees, what the panel shows now
 

@@ -24,24 +24,43 @@ struct Notification {
   bool wake = false;
   Celebration celebration = Celebration::None;
   const char* heading = ""; // the banner's big words, for a celebration
+  bool action = false;      // the message is an action's own pop-up: what the action earned is added to it
 };
 
 static const Notification kNotifications[] = {
     // ---- Rewards
     {EventType::LevelUp, "Now level {value}", "levelup", false, Celebration::LevelUp, "Level up!"},
     {EventType::QuestDone, "Quest done: {text}", "quest", false, Celebration::Quest},
-    {EventType::PerfectDay, "+{value} bonus coins", "perfect", false, Celebration::PerfectDay, "Perfect Day!"},
+    {EventType::PerfectDay, "+{value} coins and a star", "perfect", false, Celebration::PerfectDay, "Perfect Day!"},
     {EventType::StreakFreezeEarned, "Streak freeze earned", nullptr},
     {EventType::StreakFreezeUsed, "A streak freeze saved your streak", nullptr},
     {EventType::BossDefeated, "You beat the {text}", "knockout", false, Celebration::KnockOut, "K.O.!"},
     {EventType::NewBoss, "A {text} appeared!", nullptr},
     {EventType::BossLoot, "It dropped a {text}", "fanfare", false, Celebration::Gift, "Boss loot!"},
+    {EventType::BossHealed, "A slow day: the {text} healed {value} HP", nullptr},
+    {EventType::ListCleared, "Every task done - list cleared!", "quest"},
+    {EventType::WaterCombo, "{text} water reminders in a row: +{value} XP", "reward"},
+    {EventType::ChallengeDone, "{text}", "fanfare", false, Celebration::Milestone, "Weekly challenge done!"},
+    {EventType::StreakChest, "+{value} coins from the streak chest", "reward"},
+    {EventType::TrophyWon, "{text}", "fanfare", false, Celebration::Milestone, "Trophy!"},
+    {EventType::StreakMilestone, "+{text} stars", "fanfare", false, Celebration::Milestone, "{value}-day streak!"},
 
     // ---- The cat's room (buying shows its own pop-up, with Undo, on the Shop page)
     {EventType::ItemUnlocked, "New in the shop: {text}", nullptr},
+    {EventType::SeasonStarted, "A new season track to fill", "fanfare", false, Celebration::Milestone,
+     "{text} season!"},
+    {EventType::SeasonTier, "Season tier {value}: {text}", "reward"},
     {EventType::ItemBought, nullptr, "reward"},
     {EventType::GiftFound, "Your cat found a present!", "reward"},
     {EventType::GiftOpened, "{text}", "fanfare", false, Celebration::Gift, "Mystery gift!"},
+    {EventType::BoxOpened, "{text}", "fanfare", false, Celebration::Gift, "Mystery box!"},
+
+    // ---- The pantry and the shop's extras (buying and using show their own pop-ups, with Undo, in the Shop)
+    {EventType::PantryLow, "{value} meals left in the pantry", "notify", true},
+    {EventType::Hungry, "The cat is hungry - the pantry is empty", "notify", true},
+    {EventType::StreakRepaired, "Streak repaired: {value} days", "fanfare", false, Celebration::Milestone,
+     "Streak back!"},
+    {EventType::AwayStarted, "Away for {value} days - see you soon", nullptr},
 
     // ---- Weight
     {EventType::WeightMilestone, "{value} kg lost", "fanfare", false, Celebration::Milestone, "Milestone!"},
@@ -59,7 +78,7 @@ static const Notification kNotifications[] = {
 
     // ---- Activity timer
     {EventType::ActivityStarted, nullptr, "start"},
-    {EventType::ActivityLogged, "{text}: {value} min saved", "reward"},
+    {EventType::ActivityLogged, "{text}: {value} min saved", "reward", false, Celebration::None, "", true},
     {EventType::ActivityDiscarded, "Activity discarded", nullptr},
     {EventType::ActivityTooShort, "Under a minute - not saved", nullptr},
     {EventType::ActivityCapped, "4 hours! Timer paused - finish when you're ready", "remind", true},
@@ -102,14 +121,20 @@ void show_notification(const pet::Event& event) {
     std::string message = n.message ? n.message : "";
     replace(message, "{value}", std::to_string(event.value));
     replace(message, "{text}", event.text);
+    if (event.type == EventType::StreakChest && !event.text.empty()) message += " and a " + event.text;
     std::string heading = n.heading;
     replace(heading, "{value}", std::to_string(event.value));
     replace(heading, "{text}", event.text);
-    if (n.celebration == Celebration::Gift) { // the picture of what was inside (none: coins, or a souvenir)
+    if (event.type == EventType::SeasonTier && event.value % pet::balance::kSeasonItemEvery == 0) {
+      celebrate(Celebration::Gift, format("Season tier %d!", event.value), event.text, "fanfare", "", false);
+    } else if (n.celebration == Celebration::Gift) { // the picture of what was inside (none: coins, or a souvenir)
       bool room_item = event.type == EventType::GiftOpened || event.type == EventType::BossLoot;
       celebrate(n.celebration, heading, message, n.sound, room_item ? item_sprite(event.value) : "", n.wake);
-    } else if (n.celebration != Celebration::None)
-      celebrate(n.celebration, heading, message, n.sound, "", n.wake);
+    } else if (n.celebration != Celebration::None) {
+      bool knock_out = event.type == EventType::BossDefeated; // the boss beaten (value: its week)
+      celebrate(n.celebration, heading, message, n.sound, knock_out ? boss_sprite(event.value, 1, 1) : "", n.wake);
+    } else if (n.message && n.action)
+      toast_action(message);
     else if (n.message)
       toast(message);
     if (n.sound && n.celebration == Celebration::None) sound(n.sound);

@@ -5,7 +5,7 @@
 // tools/wav2c.py and plays instead of the beeps. Only one recording plays at a time.
 #include <cstring>
 
-#include "clips.h" // generated from src/audio/*.wav by tools/wav2c.py
+#include "ui/assets.hpp" // the clips: built in (tools/wav2c.py) or from the memory card
 #include "ui/ui.hpp"
 
 namespace ui {
@@ -59,9 +59,10 @@ static void play(const char* name) {
   int volume = volume_for(effect ? effect->group : pet::kSoundMisc);
   if (volume == 0) return;
 
-  const clip_entry_t* clip = clip_get(name);
-  if (clip && s_alarm_clip_volume == 0) { // while the alarm loops, other sounds fall back to beeps
-    hw().play_clip(clip->samples, clip->count, false, volume);
+  const int16_t* samples;
+  uint32_t count;
+  if (assets::find_clip(name, samples, count) && s_alarm_clip_volume == 0) { // while the alarm loops: beeps
+    hw().play_clip(samples, count, false, volume);
     return;
   }
   if (!effect) return;
@@ -101,11 +102,12 @@ void preview_sound(pet::SoundGroup group) {
 
 static void alarm_sound(bool beep_now) {
   int volume = game().state.alarm.ringing ? volume_for(pet::kSoundAlarm) : 0;
-  const clip_entry_t* clip = clip_get("alarm");
-  if (clip) {
+  const int16_t* samples;
+  uint32_t count;
+  if (assets::find_clip("alarm", samples, count)) {
     if (volume != s_alarm_clip_volume) {
       if (volume > 0)
-        hw().play_clip(clip->samples, clip->count, true, volume);
+        hw().play_clip(samples, count, true, volume);
       else
         hw().stop_clip();
       s_alarm_clip_volume = volume;

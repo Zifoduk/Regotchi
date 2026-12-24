@@ -4,6 +4,8 @@ CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# Updates: a new firmware that fails its checks at start-up (or crashes before passing them) is rolled back.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # save.cpp uses try/catch
@@ -12,9 +14,15 @@ CONFIG_COMPILER_CXX_EXCEPTIONS=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
+# The code is copied into PSRAM at start-up (1.4 MB), where it runs faster than from flash. The read-only data
+# (5.5 MB, nearly all pictures and sounds) stays in flash: copied too, it left 224 KB of PSRAM, too little for the
+# swipe snapshots (434 KB each), so every swipe redrew both pages live at 3-6 fps. Read from flash, the pictures
+# draw no slower (Home's idle frame went from 30 to 20 ms). The cost: while a save writes to flash, the caches are
+# off and everything but IRAM code pauses for 5-30 ms (saves already hold the LVGL lock, so drawing is paused anyway).
+# Documentation/Storage_and_speed_plan.md, section 1.2, has the measurements.
 CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
-CONFIG_SPIRAM_RODATA=y
-CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+# CONFIG_SPIRAM_RODATA is not set
+# CONFIG_SPIRAM_XIP_FROM_PSRAM is not set
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 CONFIG_ESP32S3_DATA_CACHE_64KB=y
@@ -39,7 +47,9 @@ CONFIG_LV_USE_CLIB_SPRINTF=y
 CONFIG_LV_OS_FREERTOS=y
 CONFIG_LV_DEF_REFR_PERIOD=16
 CONFIG_LV_DPI_DEF=200
-CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
+# One drawing thread: with two, a swipe frame took 56 ms instead of 48 (the threads mostly waited on each other),
+# and each thread's stack takes 8 KB of internal RAM.
+CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=1
 # LVGL's drawing code stays in flash: in internal RAM it took 85 KB, which the display (a ~46 KB
 # block per frame) and Wi-Fi need more. Turning this on again makes the screen fail while Wi-Fi connects.
 # CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM is not set
@@ -76,3 +86,9 @@ CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=4
 CONFIG_ESP_WIFI_MGMT_SBUF_NUM=8
 CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
 CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n
+
+# ---- HTTPS for update downloads (board_wifi.cpp): mbedTLS's buffers (about 40 KB during a handshake) go in PSRAM,
+# not the internal RAM the display needs. The common root certificates (about 40) are enough for any big file host.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y

@@ -206,7 +206,7 @@ static void refresh_records(const pet::Game& g, int type) {
   int best = type >= 0 && type < pet::kActivityTypeSlots ? g.state.best_minutes[type] : 0;
   std::string best_text = best > 0 ? format("Best %d min", best) : std::string("No best yet");
   set_text(s_records, "%s  -  souvenirs %d / %d", best_text.c_str(), g.souvenirs_found(type),
-           pet::balance::kSouvenirsPerTheme);
+           g.souvenirs_possible(type));
   set_text_color(s_records, theme_color(type));
 }
 
@@ -251,6 +251,7 @@ static void refresh() {
 
   refresh_trail(g, t, today);
   set_sprite(s_cat, cat_sprite(running ? "active" : "idle", g.state.shown_stage));
+  dress_cat(s_cat, g);
   set_text(button_label(s_pause), running ? LV_SYMBOL_PAUSE " Pause" : LV_SYMBOL_PLAY " Resume");
   button_fill(s_pause, running ? colors::panel : colors::activity, running ? colors::text : colors::ink);
   show(s_discard, !running); // only discard a paused session

@@ -3,6 +3,7 @@
 // to "goal reached" (the last stage), changing at most one stage a day.
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "game/game.hpp"
 
@@ -39,9 +40,11 @@ void Game::log_weight(float kg, Time now) {
   }
 
   DayLog& today = edit_day(d);
-  if (!today.weighed) { // one reward a day
+  if (!today.weighed) { // one reward a day, and a bonus within the hour of the reminder
     today.weighed = true;
-    give_reward(d, balance::kRewardWeighIn);
+    earn(Source::WeighIn, d);
+    if (std::abs(day_minute(now) - state.weigh_in_minute) <= balance::kOnTimeWeighInMin)
+      earn(Source::OnTime, d, on_time_bonus(Source::WeighIn));
   }
 
   float average = average_kg(d);
@@ -54,7 +57,7 @@ void Game::log_weight(float kg, Time now) {
   int kg_lost = (int)std::floor((state.start_kg - average) / balance::kMilestoneKg + 1e-4f);
   while (state.milestones < kg_lost) {
     state.milestones++;
-    give_reward(d, balance::kRewardMilestone);
+    earn(Source::WeightMilestone, d);
     emit(EventType::WeightMilestone, state.milestones);
   }
 

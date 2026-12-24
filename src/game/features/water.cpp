@@ -1,7 +1,12 @@
 // Water: one tap logs a glass. Hydration (in cat.cpp) follows how far behind
 // the day's schedule you are. From 09:00 a reminder goes off every hour until the goal is met;
 // glasses past the goal earn a bonus.
+//
+// The hydration combo: a reminder answered with a glass within kWaterIgnoredMin keeps a run going, one left longer
+// ends it, and a run of kWaterComboLength pays kRewardWaterCombo (XP and boss damage) once a day. It is worked out from
+// the day's glasses and reminders, which are saved anyway, so an undo that breaks the run takes the coins back exactly.
 #include <algorithm>
+#include <string>
 
 #include "game/game.hpp"
 
@@ -22,9 +27,10 @@ void Game::drink(Time now) {
   DayLog& today = edit_day(d);
   today.glass_minutes.push_back(day_minute(now));
   int glass = today.glasses();
-  if (glass_earns_reward(glass, state.water_goal))
-    give_reward(d, is_bonus_glass(glass) ? balance::kRewardBonusGlass : balance::kRewardGlass);
+  if (glass_earns_reward(glass, state.water_goal)) earn(is_bonus_glass(glass) ? Source::BonusGlass : Source::Glass, d);
   emit(EventType::Drank, today.glasses());
+  if (today.earned.times[(int)Source::WaterCombo] == 0 && water_combo(d) >= balance::kWaterComboLength)
+    emit(EventType::WaterCombo, earn(Source::WaterCombo, d).xp, std::to_string(balance::kWaterComboLength));
   check_goals(now);
 }
 
@@ -36,9 +42,26 @@ bool Game::undo_drink(Time now) {
   int glass = today.glasses(); // the glass being taken back
   today.glass_minutes.pop_back();
   if (glass_earns_reward(glass, state.water_goal))
-    take_back_reward(d, is_bonus_glass(glass) ? balance::kRewardBonusGlass : balance::kRewardGlass);
+    unearn(is_bonus_glass(glass) ? Source::BonusGlass : Source::Glass, d);
   emit(EventType::UndidDrink, today.glasses());
+  if (today.earned.times[(int)Source::WaterCombo] > 0 && water_combo(d) < balance::kWaterComboLength)
+    unearn(Source::WaterCombo, d);
+  recheck_goals(d); // features/goals.cpp
   return true;
+}
+
+int Game::water_combo(int d) const {
+  const DayLog& log = day(d);
+  int run = 0, best = 0;
+  for (int hour = 0; hour < 24; hour++) {
+    if (!bit_is_set(log.water_reminded, hour)) continue; // no reminder that hour: the run neither grows nor ends
+    int from = hour * 60, to = from + balance::kWaterIgnoredMin;
+    bool answered = std::any_of(log.glass_minutes.begin(), log.glass_minutes.end(),
+                                [&](int minute) { return minute >= from && minute < to; });
+    run = answered ? run + 1 : 0;
+    best = std::max(best, run);
+  }
+  return best;
 }
 
 void Game::set_water_goal(int glasses) {

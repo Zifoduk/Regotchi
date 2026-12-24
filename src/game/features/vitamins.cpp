@@ -1,5 +1,8 @@
 // Vitamins: each dose has a time of day. The Home button takes the next one;
-// a reminder pops up when a dose is due. Missed doses lower health (see cat.cpp).
+// a reminder pops up when a dose is due. Missed doses lower health (see cat.cpp). A dose within kOnTimeDoseMin of
+// its time pays the on-time bonus.
+#include <cstdlib>
+
 #include "game/game.hpp"
 
 namespace pet {
@@ -11,7 +14,11 @@ void Game::take_vitamin(int index, Time now) {
   DayLog& today = edit_day(d);
   if (today.took_vitamin(index)) return; // already taken today
   today.vit_minutes[index] = day_minute(now);
-  give_reward(d, balance::kRewardVitamin);
+  earn(Source::Vitamin, d);
+  if (std::abs(day_minute(now) - state.vitamins[index].minute) <= balance::kOnTimeDoseMin) {
+    set_bit(today.vit_on_time, index); // on time: a bonus
+    earn(Source::OnTime, d, on_time_bonus(Source::Vitamin));
+  }
   emit(EventType::PillTaken, index, state.vitamins[index].name);
   check_goals(now);
 }
@@ -28,8 +35,13 @@ void Game::undo_vitamin(int index, Time now) {
   DayLog& today = edit_day(d);
   if (!today.took_vitamin(index)) return;
   today.vit_minutes[index] = -1;
-  take_back_reward(d, balance::kRewardVitamin);
+  unearn(Source::Vitamin, d);
+  if (bit_is_set(today.vit_on_time, index)) {
+    today.vit_on_time &= ~(1u << index);
+    unearn(Source::OnTime, d, on_time_bonus(Source::Vitamin));
+  }
   emit(EventType::VitaminUndone, index, state.vitamins[index].name);
+  recheck_goals(d); // features/goals.cpp
 }
 
 // The untaken dose with the earliest time, or -1 if all are taken.

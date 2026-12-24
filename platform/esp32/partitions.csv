@@ -1,4 +1,9 @@
 # Name,   Type, SubType, Offset,   Size
+# Two app slots for updates (OTA): an update is written to the slot not running, and the bootloader goes back to
+# the old one if the new firmware fails its checks (Documentation/Storage_and_speed_plan.md, section 6).
+# nvs stays where it always was, so the save, Wi-Fi networks and settings survive the change of table.
 nvs,      data, nvs,     0x9000,   0x10000,
-phy_init, data, phy,     0x19000,  0x1000,
-factory,  app,  factory, 0x20000,  8M,
+otadata,  data, ota,     0x19000,  0x2000,
+phy_init, data, phy,     0x1B000,  0x1000,
+ota_0,    app,  ota_0,   0x20000,  0x780000,
+ota_1,    app,  ota_1,   0x7A0000, 0x780000,

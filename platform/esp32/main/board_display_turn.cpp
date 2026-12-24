@@ -9,9 +9,14 @@
 //     itself changed, that is the whole screen, trimmed to the circle.
 //
 // The handshake with LVGL: each send to the panel ends with an interrupt that tells LVGL the strip is done.
-// Returning ESP_ERR_NOT_ALLOWED tells the adapter nothing was sent, and it tells LVGL itself. The panel driver
-// copies each band before the send returns and waits for the one before it to finish, so a band's buffer can be
-// reused straight away, and LVGL hearing "done" early never lets it overwrite something still being sent.
+// Returning ESP_ERR_NOT_ALLOWED tells the adapter nothing was sent, and it tells LVGL itself. The bands are drawn
+// from the picture, never from LVGL's strips, so LVGL hearing "done" early never lets it overwrite something
+// still being sent.
+//
+// The bands: two in internal RAM, used in turn. The panel driver sends internal RAM as it is (from PSRAM it would
+// first copy the band into a block of internal RAM it borrows for each send), and the send returns while the band
+// is still going out, so the next band is drawn meanwhile. Each send starts by waiting for the one before it to
+// finish, so the band being drawn is never one still being sent.
 //
 // Everything here runs with the display locked: the draw and touch hooks in LVGL's task, the update in the
 // main loop.
@@ -35,15 +40,19 @@ namespace {
 
 const char* const TAG = "turn";
 constexpr int kSize = hal::kTurnScreen;
-// A band is no bigger than one of LVGL's strips (466 x 50): the panel driver copies each into internal RAM.
-constexpr int kBandPixels = kSize * 50;
+// 16 full rows (15 KB): two of these, with LVGL's strips, leave enough internal RAM for Wi-Fi and the rest.
+// Narrower bands near the top and bottom of the circle take more rows. Smaller bands cost a few commands each.
+constexpr int kBandPixels = kSize * 16;
 
-uint16_t* s_picture = nullptr; // the screen as LVGL drew it, upright, in the panel's byte order
-uint16_t* s_band = nullptr;    // one band of the turned picture on its way to the panel
+uint16_t* s_picture = nullptr;             // the screen as LVGL drew it, upright, in the panel's byte order
+uint16_t* s_bands[2] = {nullptr, nullptr}; // bands of the turned picture on their way to the panel
+int s_next_band = 0;                       // the one to draw next: not the one sent last
 lv_indev_read_cb_t s_touch_read = nullptr;
 
 hal::TurnFollower s_turn;
 bool s_on = true;
+bool s_held = false; // display_turn_hold(): stay at s_held_deg
+float s_held_deg = 0;
 bool s_paused = false;
 int64_t s_last_us = 0;
 
@@ -75,8 +84,10 @@ esp_err_t send_turned(esp_lcd_panel_handle_t panel, const hal::TurnArea& area, f
     x1 = std::max(x1, area.x1);
     x2 = std::min(x2, area.x2);
     if (x2 < x1) continue;
-    hal::turn_band(s_picture, angle, x1, y1, x2, y2, s_band);
-    esp_err_t err = esp_lcd_panel_draw_bitmap(panel, x1, y1, x2 + 1, y2 + 1, s_band);
+    uint16_t* band = s_bands[s_next_band];
+    s_next_band ^= 1;
+    hal::turn_band(s_picture, angle, x1, y1, x2, y2, band);
+    esp_err_t err = esp_lcd_panel_draw_bitmap(panel, x1, y1, x2 + 1, y2 + 1, band);
     if (err != ESP_OK) return err; // the adapter then tells LVGL itself, so it never waits for ever
     sent = true;
   }
@@ -116,14 +127,24 @@ void read_touch(lv_indev_t* touch, lv_indev_data_t* data) {
 } // namespace
 
 void display_turn_start(lv_display_t* display) {
+  const size_t band_bytes = (size_t)kBandPixels * sizeof(uint16_t);
   s_picture = (uint16_t*)heap_caps_calloc((size_t)kSize * kSize, sizeof(uint16_t), MALLOC_CAP_SPIRAM);
-  s_band = (uint16_t*)heap_caps_malloc((size_t)kBandPixels * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+  for (uint16_t*& band : s_bands)
+    band = (uint16_t*)heap_caps_malloc(band_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+  if (!s_bands[0] || !s_bands[1]) {
+    // Slower but it works: the driver copies a PSRAM band before the send returns, so one band can be reused.
+    ESP_LOGW(TAG, "no internal RAM for the bands: turning from PSRAM, slower");
+    heap_caps_free(s_bands[0]);
+    heap_caps_free(s_bands[1]);
+    s_bands[0] = s_bands[1] = (uint16_t*)heap_caps_malloc(band_bytes, MALLOC_CAP_SPIRAM);
+  }
   lv_indev_t* touch = bsp_display_get_input_dev();
-  if (!s_picture || !s_band || !touch) {
+  if (!s_picture || !s_bands[0] || !touch) {
     ESP_LOGE(TAG, "no room for the turning picture: the screen stays upright");
     heap_caps_free(s_picture);
-    heap_caps_free(s_band);
-    s_picture = s_band = nullptr;
+    heap_caps_free(s_bands[0]);
+    if (s_bands[1] != s_bands[0]) heap_caps_free(s_bands[1]);
+    s_picture = s_bands[0] = s_bands[1] = nullptr;
     return;
   }
   static const esp_lv_adapter_draw_bitmap_callbacks_t kCallbacks = {.custom_draw_bitmap = draw_strip};
@@ -144,7 +165,9 @@ void display_turn_update() {
 
   ScreenGravity gravity = imu_screen_gravity();
   s_turn.step_deg = hal::kTurnCaseStepDeg;
-  if (s_on)
+  if (s_held)
+    s_turn.target = s_held_deg;
+  else if (s_on)
     s_turn.tilt(gravity.x, gravity.y);
   else
     s_turn.target = 0;
@@ -158,6 +181,12 @@ void display_turn_update() {
 
 void display_turn_set_on(bool on) {
   s_on = on;
+  s_held = false;
+}
+
+void display_turn_hold(float degrees) {
+  s_held = true;
+  s_held_deg = hal::turn_wrap(degrees);
 }
 
 bool display_turn_on() {

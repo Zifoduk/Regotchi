@@ -17,6 +17,8 @@
 #include <cstdlib>
 
 #include "src/misc/cache/instance/lv_image_cache.h"
+#include "ui/assets.hpp"
+#include "ui/updates.hpp"
 
 namespace ui {
 
@@ -100,10 +102,15 @@ static int home_column() {
 // widgets are hidden meanwhile and come back when the pages stop. A snapshot takes 434 KB; if there isn't room,
 // the page is simply drawn live.
 
+// On screen means inside the tileview, which clips its pages: not inside the screen's square. While the screen is
+// dimmed the burn-in shift moves the tileview a few pixels, and the pages beside and above or below the current one
+// then reach into the square by those pixels, though nothing of them is drawn. Counted as on screen, each took a
+// 434 KB snapshot of its own: three or four at once instead of two.
 static bool on_screen(const Tile& tile) {
-  lv_area_t area;
+  lv_area_t area, view;
   lv_obj_get_coords(tile.tile, &area);
-  return area.x2 >= 0 && area.x1 < kScreen && area.y2 >= 0 && area.y1 < kScreen;
+  lv_obj_get_coords(s_tileview, &view);
+  return area.x2 >= view.x1 && area.x1 <= view.x2 && area.y2 >= view.y1 && area.y1 <= view.y2;
 }
 
 static void freeze(Tile& tile) {
@@ -144,6 +151,11 @@ static void create_pages(lv_obj_t* screen) {
   lv_obj_set_size(s_tileview, kScreen, kScreen);
   lv_obj_set_style_bg_color(s_tileview, colors::background, 0);
   lv_obj_set_scrollbar_mode(s_tileview, LV_SCROLLBAR_MODE_OFF);
+  // LVGL gives the tileview the "scrolled" state while it slides. The theme styles that state (a brighter scrollbar,
+  // which is off anyway), and any style change of state makes LVGL restyle the tileview and every object on every
+  // page, then lay them all out again, at the start of each swipe and again at its end. Without the style a swipe
+  // marks about 250 objects for layout on the board instead of about 1,900.
+  lv_obj_remove_style(s_tileview, nullptr, (lv_style_selector_t)LV_PART_SCROLLBAR | LV_STATE_SCROLLED);
   lv_obj_add_event_cb(s_tileview, [](lv_event_t*) { update(); }, LV_EVENT_VALUE_CHANGED, nullptr); // page changed
 
   int columns = 0;
@@ -246,6 +258,14 @@ static void create_overlays() {
   }
 }
 
+// The overlays are opaque and cover the whole screen, but LVGL would still draw the pages under them: the cat's
+// animation behind the evening card, both pages in every frame of a swipe. So the pages are hidden while one shows.
+static void hide_pages_under_overlays() {
+  bool covered = false;
+  for (const OpenState& state : s_overlays) covered = covered || is_open(state);
+  show(s_tileview, !covered);
+}
+
 void open_overlay(const Overlay& overlay) {
   for (const Overlay* other : kOverlays)
     if (!other->show_when) close_overlay(*other); // one at a time
@@ -254,6 +274,7 @@ void open_overlay(const Overlay& overlay) {
   if (overlay.on_open) overlay.on_open();
   show(state.layer, true);
   lv_obj_move_foreground(state.layer);
+  hide_pages_under_overlays();
 }
 
 void close_overlay(const Overlay& overlay) {
@@ -261,6 +282,7 @@ void close_overlay(const Overlay& overlay) {
   if (!is_open(state)) return;
   if (overlay.on_close) overlay.on_close();
   show(state.layer, false);
+  hide_pages_under_overlays();
 }
 
 bool overlay_open() {
@@ -288,6 +310,7 @@ static void refresh_overlays() {
     }
     overlay.refresh();
   }
+  hide_pages_under_overlays(); // the overlays that follow the game may have come or gone
 }
 
 // ============================================================ Moving around
@@ -315,6 +338,11 @@ void go_home() {
 
 bool showing(const Page& page) {
   return current_place().page == &page;
+}
+
+void set_page_background(const Page& page, const std::string& name) {
+  for (size_t i = 0; i < kPageLayout.size() && i < s_tiles.size(); i++)
+    if (kPageLayout[i].page == &page && s_tiles[i].background) set_sprite(s_tiles[i].background, name);
 }
 
 void go_resting() {
@@ -481,6 +509,10 @@ void set_screen(Screen screen) {
   bool waking = screen == Screen::Awake;
   s_screen = screen;
   if (waking && !by_popup) present_ceremony(); // a reminder waking the screen must not be covered by a card
+  // A cat you are close to says hello when you pick it up (not when a reminder lights the screen).
+  if (waking && !by_popup && !overlay_open() && current_place().page == &home_page &&
+      s_game->bond_level() >= pet::balance::kBondGreetLevel)
+    home_greet();
   bool dimmed = screen_dimmed();
   for (Tile& tile : s_tiles)
     if (tile.background) show(tile.background, !dimmed);
@@ -490,14 +522,36 @@ void set_screen(Screen screen) {
 
 // ============================================================ The update cycle
 
+// What one batch of events earned, as the action's pop-up says it: "+35 XP +13 coins +1 star" ("" = nothing).
+static std::string rewards_text(const pet::Payout& earned) {
+  std::string text;
+  auto add = [&](int amount, const char* one, const char* many) {
+    if (amount <= 0) return;
+    if (!text.empty()) text += " ";
+    text += format("+%d %s", amount, amount == 1 ? one : many);
+  };
+  add(earned.xp, "XP", "XP");
+  add(earned.coins, "coin", "coins");
+  add(earned.stars, "star", "stars");
+  return text;
+}
+
 void update() {
+  // Everything earned since the last update is one action's (a tap runs update() straight after it).
+  pet::Payout earned;
+  toast_events_begin();
   for (const pet::Event& event : s_game->take_events()) {
+    if (event.type == pet::EventType::Earned) earned += event.payout;
     show_notification(event);
     for (const PagePlace& place : kPageLayout)
       if (place.page->on_event) place.page->on_event(event);
   }
+  toast_rewards(rewards_text(earned));
   if (!s_ready) return;
   present_recap_on_home();
+  // An update downloaded over Wi-Fi is offered as soon as it is on the card, as one found at start-up is.
+  updates::tick();
+  if (updates::take_downloaded() && updates::good_time()) open_overlay(update_overlay);
   refresh_pages();
   refresh_overlays();
   update_alarm_sound();
@@ -531,6 +585,8 @@ void init(pet::Game* game, hal::Platform* hw) {
   lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
   lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
 
+  updates::init(); // finish or undo the last update (which can put the old asset pack back), look for a new one
+  assets::init();  // then open the pack, before any page asks for a sprite
   create_pages(screen);
   create_overlays();
   toast_init();
@@ -539,6 +595,7 @@ void init(pet::Game* game, hal::Platform* hw) {
   sound_init();
   s_ready = true;
   update();
+  if (updates::offered() && updates::good_time()) open_overlay(update_overlay);
 }
 
 } // namespace ui

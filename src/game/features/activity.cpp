@@ -67,11 +67,11 @@ int Game::activity_finish(Time now) {
   log.activities++;
   if (log.first_activity_minute < 0) log.first_activity_minute = day_minute(session.start);
 
-  // XP from activity stops at a daily cap; coins and boss damage don't.
+  // XP from activity stops at a daily cap; boss damage doesn't. Coins come from the expedition (focus.cpp).
   int xp_left_today = std::max(0, balance::kActivityXpDailyCap - log.activity_xp);
   int xp = std::min(minutes * balance::kActivityXpPerMinute, xp_left_today);
   log.activity_xp += xp;
-  give_reward(d, {xp, minutes / balance::kActivityMinutesPerCoin, minutes * balance::kActivityDamagePerMinute});
+  earn(Source::Activity, d, Payout{xp, 0, minutes * balance::kActivityDamagePerMinute});
   int& best = state.best_minutes[std::clamp(session.type, 0, kActivityTypeSlots - 1)];
   best = std::max(best, minutes); // the longest session of this type (features/focus.cpp celebrates beating it)
   emit(EventType::ActivityLogged, minutes, kActivityTypes[session.type]);

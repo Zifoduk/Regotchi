@@ -12,7 +12,7 @@ It has three kinds of member:
 
 | Kind | Examples | What it does |
 | :--- | :--- | :--- |
-| **State** | `game.state.water_goal`, `game.state.coins` | All the saved data ([state.hpp](../../src/game/state.hpp)). Read it freely. |
+| **State** | `game.state.water_goal`, `game.state.wallet.coins` | All the saved data ([state.hpp](../../src/game/state.hpp)). Read it freely. |
 | **Actions** | `drink(now)`, `complete_task(id, now)`, `set_alarm(...)` | Change the state. They also give rewards, record events and set `needs_save`. |
 | **Questions** | `stats(now)`, `mood(now)`, `plan(now)`, `tasks_today(now)` | Work something out from the state. They are `const`: they never change anything. |
 
@@ -76,26 +76,64 @@ most actions). It:
    file. No reminder goes off during quiet hours (22:00 - 09:00): one set for 08:00 waits until 09:00;
 3. moves the cat's body shape one step towards the 7-day average, if due (`update_body_stage`).
 
-## Rewards
+## Rewards: the economy
 
-[features/rewards.cpp](../../src/game/features/rewards.cpp). Every good habit ends with:
+[economy.hpp](../../src/game/economy.hpp) and [features/economy.cpp](../../src/game/features/economy.cpp). Every
+way to earn is a `Source`, with one line in `balance::kSources` ([balance.hpp](../../src/game/balance.hpp), at the
+end): what it pays each time (XP, coins, boss damage, stars) and how many times a day it pays. A good habit ends
+with:
 
 ```cpp
-give_reward(d, balance::kRewardGlass);   // {xp, coins, boss damage}
+earn(Source::Glass, d);     // the table says what it pays, and its daily cap
 ```
 
-`give_reward` adds the XP and coins, damages this week's boss (beating it gives a bonus reward and drops a
-rare room item as loot) and levels you up as many times as the XP allows. Undoing an action calls
-`take_back_reward(d, ...)` with the same reward, which takes it all back again.
+and its undo with `unearn(Source::Glass, d)`. A source whose amount varies (an activity's minutes, Perfect Day's
+"the day's coins again") passes the amount: `earn(Source::Activity, d, Payout{xp, coins, damage})`, and its undo
+the same amount.
 
-Some rewards are never taken back by an undo: a quest done, a Perfect Day, a level gained and a beaten boss.
-Mystery gifts hang off quests and Perfect Days for that reason, so they never need taking back either.
+`earn` pays into the **wallet** (`state.wallet`: coins, stars and all the XP ever earned), damages this week's boss
+([features/boss.cpp](../../src/game/features/boss.cpp); beating it pays `Source::Boss`, more stars at a higher tier,
+and drops a rare catalogue entry), counts it on the day (`DayLog::earned`: how many times each source paid, and its coins), and emits one
+`EventType::Earned` with the source and the payout. The **level** comes from the XP (`level()`, `level_for_xp`):
+each level gained pays `Source::LevelUp`'s coins.
+
+Habits (the sources marked `soft_capped`) also share a **soft cap**: past `kSoftCapCoins` coins a day, their coins
+pay half. **Stars** are paid only by big wins (Perfect Day, every 5th level, each kg lost, a plan week, the boss).
+The gifts a day's quests and Perfect Day find are wrapped when the day ends (`close_day`), so they wait in the
+morning and nothing can undo them.
+
+An undo takes back **exactly** what was paid: a capped source counts how many times it happened that day, so the
+undo of the 10th task (past the cap of 8) pays back nothing; the soft cap is worked out from the day's total, so an
+undo pays back what those coins pay now. Levels (and the star a 5th level paid) go back with the XP, and
+coins can go below 0 if they were spent (the shop then waits). After an undo, `recheck_goals(d)` takes back a
+quest or Perfect Day that no longer holds; doing it again earns it again. So undoing and redoing never earns
+anything; `undo_and_redo_never_earns_anything` tests it. Only a beaten boss (once a week) stays after an undo.
+
+**Spending: the catalogue** ([features/catalog.cpp](../../src/game/features/catalog.cpp)). Everything that can be
+owned is one entry of `kCatalog` (a key, a name, a `Kind`: room item, wallpaper, scene, wearable, fur colour,
+founder item or a pantry kind, a spot and a rarity), with its `Price` (coins and stars) and its gate (`Requirement`)
+in `balance::kCatalogRules` at the same index. `buy_item` spends, `undo_buy` gives it all back, `place_item` puts an
+owned entry up or away. A gate is checked by `check()`
+([features/unlocks.cpp](../../src/game/features/unlocks.cpp)), which returns the first thing still `Missing` (a
+`Gate` and a number: the UI writes "Lv 12" or "Needs bond 4"). Gifts and boss loot only hold an entry whose gate is
+met, or one that is never sold. To add an entry: one line in `kCatalog`, one in `kCatalogRules`, and its picture
+`item_<key>` (a wallpaper or scene also `view_<key>`, Home's whole background; an upgrade also a line in
+`kUpgrades`). The save writes owned entries by key (`own KEY N`, `place SPOT KEY`, `wallpaper KEY`, `wear SLOT KEY`,
+`fur KEY`, `scene KEY`), and the old `room` line by number for older firmware, so keep the first 32 entries where
+they are. Food, treats and boosts are entries too, held up to their `stack`; using one is `use_item`
+([features/pantry.cpp](../../src/game/features/pantry.cpp)), and a day's boost is applied in `pay()` (`boosted()`),
+so an undo on the same day pays back the same.
+
+**The economy simulator** ([tools/economy_sim](../../tools/economy_sim/economy_sim.cpp)): `build/economy_sim`
+plays four players (Max, Steady, Light, Casual) through 180 days of the real game and prints their coins, levels,
+bosses, how much of the catalogue they own (and bought) and where a week's coins came from. `ctest` runs `economy_sim --check`, which fails if a player's coins a
+day leave its target. Run it after changing any number in `balance.hpp`.
 
 ## The features
 
 | File | What it covers | Main functions |
 | :--- | :--- | :--- |
-| `water.cpp` | Logging glasses of water, the hourly reminder, bonus glasses past the goal | `drink`, `undo_drink`, `is_bonus_glass`, `set_water_goal` |
+| `water.cpp` | Logging glasses of water, the hourly reminder, bonus glasses past the goal, the hydration combo (reminders answered in time, worked out from the day's log) | `drink`, `undo_drink`, `is_bonus_glass`, `water_combo`, `set_water_goal` |
 | `vitamins.cpp` | Doses with times, reminders | `take_vitamin`, `take_next_vitamin`, `next_vitamin`, `vitamin_due` |
 | `activity.cpp` | The live exercise timer | `activity_start/pause/resume/finish/discard`, `active_minutes_today` |
 | `weight.cpp` | Weigh-ins, 7-day average, milestones, body shape | `log_weight`, `weight`, `weekly_average`, `update_body_stage` |
@@ -104,12 +142,22 @@ Mystery gifts hang off quests and Perfect Days for that reason, so they never ne
 | `reminders.cpp` | Quiet hours, and which reminders have been ignored | `quiet_hours`, `ignored` |
 | `task_parse.cpp` | Understanding a spoken task | `parse_task("call mum at five")` |
 | `cat.cpp` | The four stats, mood, age, bond, petting | `stats`, `mood`, `life_stage`, `pet`, `play` |
-| `focus.cpp` | The expedition that runs while an activity is timed, themed per activity type: checkpoints, the treasure and its souvenir, extra miles, personal bests | `focus_start`, `focus_abort`, `focus_discard`, `trail_next`, `checkpoint_count/seconds`, `souvenirs_found`, `expedition_theme` |
+| `focus.cpp` | The expedition that runs while an activity is timed, themed per activity type (and the routes, a second expedition per type bought in the shop): checkpoints, the treasure and its souvenir, extra miles, personal bests | `focus_start`, `focus_abort`, `focus_discard`, `trail_next`, `checkpoint_count/seconds`, `souvenirs_found`, `expedition_theme`, `trip_theme`, `route_type`, `souvenir_name` |
 | `pomodoro.cpp` | Focus sessions: a pomodoro timer of focus rounds and breaks, the main-list tasks picked for a session or one round, and the session's expedition (round and task bonuses, the skip penalty, the report for Home) | `pomodoro_start/pause/resume/skip/continue/stop`, `pomodoro_set_task`, `pomodoro_tasks`, `pomodoro_check_in_task`, `pomodoro_bonus_on`, `dismiss_trip_report`, `set_pomodoro_...` |
 | `alarm.cpp` | The alarm clock | `set_alarm`, `alarm_snooze`, `alarm_dismiss` |
-| `rewards.cpp` | XP, levels, coins, weekly boss | `give_reward`, `take_back_reward`, `xp_for_next_level` |
-| `room.cpp` | The cat's room: the shop, level unlocks, mystery gifts and boss loot. The item list `kRoomItems` is here; prices and unlock levels are in `balance::kItemPrices` | `buy_item`, `undo_buy`, `place_item`, `open_gift`, `next_unlock` |
-| `goals.cpp` | Daily goals, quests, Perfect Day, streaks, and what the daily ceremonies show | `daily_goals_met`, `quests`, `check_goals`, `close_day`, `ceremony`, `day_summary`, `week_report` |
+| `economy.cpp` | Earning and undoing it, the wallet, levels | `earn`, `unearn`, `level`, `xp_in_level`, `xp_for_next_level` |
+| `boss.cpp` | The weekly boss: its HP from the last weeks' damage, tiers, healing on a poor day, eight bosses | `damage_boss`, `update_weekly_boss`, `heal_boss`, `boss_name`, `boss_look` |
+| `welcome_back.cpp` | Rested days after days away, the rested XP bonus, and when the welcome-back quest comes | `rested_days`, `rested_xp_left`, `rested_bonus`, `welcome_back` |
+| `seasons.cpp` | The six seasons of the year, the season track (tiers paid from the XP earned, taken back by an undo), the season items and rugs, the season's last-week boss | `season_of_day`, `season_tier`, `season_item`, `season_item_free`, `season_boss_name`; `advance_season` from `pay()` |
+| `traits.cpp` | The cat's personality from the last 30 days (athletic, tidy, studious, splashy), a gate for its items | `trait_days`, `has_trait`, `main_trait`, `trait_name` |
+| `trophies.cpp` | The 80 trophies: their rules, the lifetime totals they count from, winning and taking back | `check_trophies`, `recheck_trophies`, `trophy_progress`, `totals`, `trophy_info` |
+| `challenge.cpp` | The weekly challenge: what it is, how far it has got, paying (and taking back), the weekly swap | `challenge`, `check_challenge`, `recheck_challenge`, `reroll_challenge` |
+| `catalog.cpp` | The catalogue (everything that can be owned: room items and their upgrades, wallpapers, scenes, wearables, fur colours, founder items, the pantry), the shop, the room, its wallpaper or scene and what the cat wears (`worn`, `fur`, `scene`, `upgrade_base`), mystery gifts and boss loot, and the week's featured stock (`pick_featured`, saved as the `featured` line). The list `kCatalog` is here; prices and gates are in `balance::kCatalogRules`, at the same index. Owned entries are saved by key | `buy_item`, `undo_buy`, `place_item`, `open_gift`, `item_price`, `item_missing`, `item_featured`, `item_buyable`, `next_unlock`, `find_catalog_entry` |
+| `pantry.cpp` | Food, treats and boosts: the daily meal from the pantry, hunger, using things, and the day's boosts on what is earned | `use_item`, `undo_use`, `why_not_use`, `meals_left`, `hungry`, `boost_today` |
+| `shop_extras.cpp` | Streak freezes for sale, quest rerolls, streak repair, mystery boxes | `buy_freeze`, `reroll_quest`, `repair_streak`, `buy_box` and their undos and prices |
+| `away.cpp` | Away mode: food, quests and streaks pause | `start_away`, `end_away`, `away`, `away_days_left` |
+| `unlocks.cpp` | The one unlock rule: a `Requirement` (level, bond, best streak, bosses, life stage, trophies, treasures, a personality trait) and the first thing it still misses (an upgrade's base is checked in `catalog.cpp`: `Gate::Base`) | `check` |
+| `goals.cpp` | Daily goals, quests (easy, medium, hard), clear the list, Perfect Day, streaks, the streak chest and milestones, and what the daily ceremonies show | `daily_goals_met`, `quests`, `check_goals`, `close_day`, `ceremony`, `day_summary`, `week_report` |
 
 ### How the cat feels
 
@@ -185,7 +233,7 @@ Say, "log a healthy meal":
    void Game::eat_healthy(Time now) {
      tick(now);
      int d = day_of(now);
-     give_reward(d, balance::kRewardMeal);   // add kRewardMeal to balance.hpp
+     earn(Source::Meal, d);                  // add Meal to enum Source and its line to balance::kSources
      emit(EventType::AteHealthy);            // add AteHealthy to events.hpp
      check_goals(now);
    }
@@ -250,9 +298,9 @@ only if you remove the steps for the oldest versions, which would wipe devices s
 TEST(drinking_rewards_and_undo) {
   Game g = fresh();                      // a new game at 09:00 on a fixed day
   g.drink(at(0, 10));                    // day 0, 10:00
-  CHECK_EQ(g.state.xp, balance::kRewardGlass.xp);
+  CHECK_EQ(g.xp_in_level(), balance::kRewardGlass.xp);
   CHECK(g.undo_drink(at(0, 10)));
-  CHECK_EQ(g.state.xp, 0);
+  CHECK_EQ(g.xp_in_level(), 0);
 }
 ```
 

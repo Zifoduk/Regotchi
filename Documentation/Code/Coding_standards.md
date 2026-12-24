@@ -16,7 +16,7 @@ shows them and calls them. `src/game/` must never include LVGL, `ui/` or `hal/` 
 
 ```cpp
 // Wrong: a page working out a game rule
-int xp = game().state.xp + 5;
+int coins = game().state.wallet.coins + 5;
 // Right: the page asks the game to act, the game decides the reward
 game().drink(now());
 ```
@@ -104,7 +104,7 @@ void Game::drink(Time now) {
   int d = day_of(now);
   DayLog& today = edit_day(d);                 // 2. change the state
   today.glass_minutes.push_back(day_minute(now));
-  give_reward(d, balance::kRewardGlass);       // 3. reward
+  earn(Source::Glass, d);                      // 3. reward (balance::kSources says what it pays)
   emit(EventType::Drank, today.glasses());     // 4. tell the UI
   check_goals(now);                            // 5. quests, Perfect Day, body shape
 }
@@ -112,8 +112,8 @@ void Game::drink(Time now) {
 
 Settings changes (`set_...`) are simpler: keep the value in range and set `needs_save = true`.
 
-**4.2 Every action that gives a reward can be undone exactly.** Its `undo_...` calls
-`take_back_reward()` with the same `balance::kReward...` value. (must)
+**4.2 Every action that gives a reward can be undone exactly.** Its `undo_...` calls `unearn()` with the
+same `Source` (and the same amount, for a source whose amount varies), then `recheck_goals()`. (must)
 
 **4.3 Questions are `const`.** A function that only works something out (`stats`, `plan`,
 `tasks_today`) is marked `const` and never changes the state.
@@ -157,6 +157,10 @@ if (!(in >> l.activity_xp)) in.clear();  // older saves have no activity_xp
 Add a step to `upgrade()` in `save.cpp` and a save of the new version to `tests/saves/`
 (see [Game.md](Game.md#changing-the-meaning-of-a-saved-value)). A save with an unknown version can't be
 loaded: the user starts a new game, and the old save is only kept as the backup.
+
+**5.5a The one exception: version 2 started the game again.** A version 1 save is read only for its device
+settings (and makes the new cat a founder's); everything else starts fresh (`fresh_start_from()` in `save.cpp`,
+Economy/Overhaul_plan.md section 8). From version 2 on, the rules above hold again.
 
 **5.6 Never edit or delete the saves in `tests/saves/`.** They stand for saves on devices in the field.
 

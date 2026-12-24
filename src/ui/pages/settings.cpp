@@ -1,4 +1,4 @@
-// Settings: a scrolling list of rows. Daily goals, reminder times, the weight plan, and device options.
+// Settings: a scrolling list of rows. Daily goals, reminder times, the weight plan, away mode, and device options.
 //
 // Most rows are "stepper rows" (stepper_row() in widgets.hpp): a name on the left and  [-] value [+]  on the
 // right. To add one: make a static SettingRow, create it in create() with stepper_row(), and set its value text
@@ -7,6 +7,7 @@
 #include <functional>
 
 #include "ui/page.hpp"
+#include "ui/updates.hpp"
 
 namespace ui {
 
@@ -25,8 +26,16 @@ static lv_obj_t* s_turn_switch;
 static SettingRow s_volume[pet::KSoundGroupCount];
 static SettingRow s_brightness, s_focus;
 static lv_obj_t* s_wifi_button;
-static lv_obj_t* s_battery_row; // only shown when the device has a battery
+static lv_obj_t* s_update_button; // "Check now", or "Install" once an update is ready
+static lv_obj_t* s_update_note;   // the version running, and how the last check went
+static lv_obj_t* s_battery_row;   // only shown when the device has a battery
 static lv_obj_t* s_battery_button;
+static SettingRow s_away_days;  // how many days to go away for
+static lv_obj_t* s_away_button; // "Go away" / "I'm back"
+static lv_obj_t* s_away_note;
+
+// ============================================================ Page state
+static int s_away_pick = 3; // the days the next "Go away" asks for
 
 static lv_obj_t* heading(const char* text) {
   lv_obj_t* h = label(s_list, &lv_font_montserrat_14, colors::dim, text);
@@ -42,6 +51,19 @@ static lv_obj_t* hint(const char* text) {
 static int target_day_or_default() {
   int target = game().state.plan.target_day;
   return target >= 0 ? target : pet::day_of(now()) + 12 * 7;
+}
+
+// ============================================================ Away mode
+
+static void toggle_away() {
+  pet::Game& g = game();
+  pet::Time t = now();
+  if (g.away(pet::day_of(t))) {
+    g.end_away(t);
+    toast("Welcome back!");
+  } else if (!g.start_away(s_away_pick, t)) {
+    toast("No away days left this year");
+  }
 }
 
 // ============================================================ Motion sensor calibration
@@ -166,6 +188,17 @@ static void create(lv_obj_t* tile) {
                               [](int days) { game().set_plan_target_day(target_day_or_default() + days, now()); });
   s_plan_note = hint("");
 
+  // ---- Away mode
+  heading("Away");
+  s_away_days = stepper_row(s_list, "Away for", 1, [](int step) {
+    s_away_pick = std::clamp(s_away_pick + step, 1, std::max(1, game().away_days_left(now())));
+  });
+  lv_obj_t* away_row = plain_row(s_list, "Away mode");
+  s_away_button = button(away_row, "", colors::accent, 150, 36);
+  lv_obj_align(s_away_button, LV_ALIGN_RIGHT_MID, 0, 0);
+  on_click(s_away_button, toggle_away);
+  s_away_note = hint("");
+
   // ---- Device
   heading("Sound");
   lv_obj_t* sound_row = plain_row(s_list, "Sound");
@@ -205,6 +238,19 @@ static void create(lv_obj_t* tile) {
     lv_obj_set_style_text_align(button_label(s_wifi_button), LV_TEXT_ALIGN_CENTER, 0);
     on_click(s_wifi_button, [] { open_overlay(wifi_overlay); });
     hint("On Wi-Fi, I set my clock from the internet");
+
+    lv_obj_t* update_row = plain_row(s_list, "Updates");
+    s_update_button = button(update_row, "", colors::accent, 170, 36);
+    lv_obj_align(s_update_button, LV_ALIGN_RIGHT_MID, 0, 0);
+    on_click(s_update_button, [] {
+      if (updates::offered())
+        open_overlay(update_overlay);
+      else
+        updates::check_now();
+    });
+    s_update_note = hint("");
+    lv_obj_set_width(s_update_note, 300);
+    lv_label_set_long_mode(s_update_note, LV_LABEL_LONG_WRAP);
   }
   s_battery_row = plain_row(s_list, "Battery");
   s_battery_button = button(s_battery_row, "", colors::accent, 170, 36);
@@ -253,6 +299,22 @@ static void refresh_plan() {
   }
 }
 
+static void refresh_away() {
+  pet::Game& g = game();
+  pet::Time t = now();
+  int left = g.away_days_left(t);
+  bool away = g.away(pet::day_of(t));
+  s_away_pick = std::clamp(s_away_pick, 1, std::max(1, left));
+  show(s_away_days.row, !away);
+  set_text(s_away_days.value, "%d day%s", s_away_pick, s_away_pick == 1 ? "" : "s");
+  set_text(button_label(s_away_button), away ? "I'm back" : "Go away");
+  if (away)
+    set_text(s_away_note, "Away until %s: food, quests and streaks wait", date_text(g.state.away.until).c_str());
+  else
+    set_text(s_away_note, "%d day%s left this year. Food, quests\nand streaks wait while you are away", left,
+             left == 1 ? "" : "s");
+}
+
 static void refresh() {
   const pet::State& s = game().state;
   set_text(s_water.value, "%d glasses", s.water_goal);
@@ -265,12 +327,18 @@ static void refresh() {
   set_switch(s_turn_switch, s.settings.turn_screen);
   set_text(s_brightness.value, "%d / %d", s.settings.brightness, balance::kBrightnessLevels);
   set_text(s_focus.value, "%d min", s.settings.focus_minutes);
+  refresh_away();
   if (s_wifi_button) {
     hal::WifiStatus wifi = hw().wifi_status();
     if (wifi.connected)
       set_text(button_label(s_wifi_button), "%s", wifi.ssid.c_str());
     else
       set_text(button_label(s_wifi_button), wifi.connecting ? "Connecting..." : "Set up");
+    // Updates: the server is set from the console (`update server URL`); without one there is nothing to check.
+    bool ready = updates::offered() != nullptr, server = !updates::server().empty();
+    show(s_update_button, ready || server);
+    set_text(button_label(s_update_button), ready ? "Install" : "Check now");
+    set_text(s_update_note, "Version %s. %s", hw().firmware_version().c_str(), updates::status_text().c_str());
   }
   hal::Battery battery = hw().battery();
   show(s_battery_row, battery.present);

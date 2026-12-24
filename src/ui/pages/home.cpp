@@ -11,11 +11,12 @@
 //     when nearly empty; under them a status line that opens the Progress overlay
 //   - a chip above the cat with the next task or the running activity timer; with a task it has a tick on its
 //     right end to complete the task from here
-//   - the cat: stroke it to pet it, tap it to make it hop. Its mood icon is left of its head (tap it: the scale and
-//     dumbbell open their pages, any other icon the Cat page with what is behind the mood), the streak flame
-//     (it grows with the overall streak) right of it; tap the flame to open Progress
+//   - the cat: stroke it to pet it, tap it to make it hop. From bond 7 it follows a finger held on the floor, and
+//     from bond 10 it does a little dance when left alone on Home for a moment (see "Bond perks"). Its mood icon is
+//     left of its head (tap it: the scale and dumbbell open their pages, any other icon the Cat page with what is
+//     behind the mood), the streak flame (it grows with the overall streak) right of it; tap the flame to open Progress
 //   - the cat's room: the items placed from the Shop (two on the wall either side of the cat, one on the floor,
-//     a rug under the cat)
+//     a rug under the cat), and the wallpaper the background shows (or a whole other room: a scene)
 //   - this week's boss in the bottom-right corner, more battered as its HP drops, with its HP above it; each
 //     logged habit fires a "-5" at it. Tap it to open Progress
 //   - a wrapped present over the cat's belly when the cat has found a mystery gift: tap it to open it
@@ -125,7 +126,8 @@ static uint32_t s_reaction_until = 0;
 
 static int s_clock_spot = 0;                                 // which kClockDrift spot the clock is at
 static int s_room_shown[pet::kRoomSpots] = {-2, -2, -2, -2}; // the item each spot shows (-2 = not set yet)
-static std::string s_boss_shown = "boss_blob";               // the boss picture showing
+static int s_background_shown = -1;            // the scene or wallpaper the background shows (-1 = the plain room)
+static std::string s_boss_shown = "boss_blob"; // the boss picture showing
 
 static bool s_hopping = false;
 static int s_breath = 0; // 0 or kSpriteScale: the idle up-down "breathing"
@@ -184,6 +186,12 @@ static void spawn_heart() {
   lv_anim_start(&a);
 }
 
+void home_greet() {
+  if (!lv_obj_is_visible(s_cat)) return; // away on an expedition, or behind a trip report
+  hop(16);
+  spawn_heart();
+}
+
 static void set_x_offset(void* widget, int32_t x) {
   lv_obj_set_style_translate_x((lv_obj_t*)widget, x, 0);
 }
@@ -204,6 +212,100 @@ static void start_anim(lv_obj_t* widget, lv_anim_exec_xcb_t exec, int32_t from, 
   lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
   if (delete_after) lv_anim_set_completed_cb(&a, [](lv_anim_t* done) { lv_obj_delete_async((lv_obj_t*)done->var); });
   lv_anim_start(&a);
+}
+
+// ============================================================ Bond perks
+// Bond 3's greeting is home_greet() above. Bond 7 (balance::kBondFollowLevel): a finger held on Home's floor (not
+// on the cat or a button) draws the cat that way, up to kFollowMaxPx; let go and it walks back a moment later. Bond
+// 10 (balance::kBondDanceLevel): left alone on Home for kDanceIdleMs after the screen wakes, it does a little dance
+// (a sway, two hops and a heart), once a wake. Neither needs art: they move the cat's picture.
+
+static const int kFollowMaxPx = 60;     // the furthest the cat walks from its place
+static const int kFollowStepPx = 10;    // where the finger is, to this: small moves don't restart the walk
+static const int kFollowPxPerSec = 180; // walking speed
+static const uint32_t kFollowBackMs = 1200;
+static const uint32_t kDanceIdleMs = 8000; // untouched this long after waking (the screen dims at 20 s)
+static int s_walk_to = 0;                  // where the cat is walking to, as an x offset from its place
+static lv_timer_t* s_walk_back = nullptr;
+static bool s_danced = false; // this wake
+
+// The cat can do a bond perk now: the bond is there, and the cat is on screen and not busy.
+static bool perk_ready(int bond_level) {
+  return game().bond_level() >= bond_level && showing(home_page) && !overlay_open() && !screen_dimmed() &&
+         lv_obj_is_visible(s_cat) && !game().state.focus.active;
+}
+
+static void sway(void* cat, int32_t step);
+
+static void walk_to(int x) {
+  if (x == s_walk_to) return;
+  int from = (int)lv_obj_get_style_translate_x(s_cat, LV_PART_MAIN);
+  s_walk_to = x;
+  lv_anim_delete(s_cat, set_x_offset);
+  lv_anim_delete(s_cat, sway); // a dance stops for the finger
+  uint32_t ms = (uint32_t)std::max(80, std::abs(x - from) * 1000 / kFollowPxPerSec);
+  start_anim(s_cat, set_x_offset, from, x, ms, 0, false);
+}
+
+static void follow_finger(lv_event_t* e) {
+  lv_indev_t* touch = lv_indev_active();
+  if (lv_event_get_code(e) != LV_EVENT_PRESSING) { // let go: back to its place in a moment
+    if (s_walk_to == 0) return;
+    if (s_walk_back) lv_timer_delete(s_walk_back);
+    s_walk_back = lv_timer_create(
+        [](lv_timer_t*) {
+          s_walk_back = nullptr;
+          walk_to(0);
+        },
+        kFollowBackMs, nullptr);
+    lv_timer_set_repeat_count(s_walk_back, 1);
+    return;
+  }
+  if (!touch || lv_indev_get_scroll_obj(touch) || !perk_ready(pet::balance::kBondFollowLevel)) return; // a swipe
+  if (s_walk_back) {
+    lv_timer_delete(s_walk_back);
+    s_walk_back = nullptr;
+  }
+  lv_point_t at;
+  lv_indev_get_point(touch, &at);
+  int x = (at.x - kScreen / 2) / kFollowStepPx * kFollowStepPx;
+  walk_to(std::clamp(x, -kFollowMaxPx, kFollowMaxPx));
+}
+
+static void sway(void* cat, int32_t step) { // 0 .. 600: three swings either side, ending in its place
+  int32_t phase = step % 200;
+  int32_t swing = phase < 100 ? phase : 200 - phase; // 0 .. 100 .. 0
+  set_x_offset(cat, (step / 200) % 2 ? -swing / 8 : swing / 8);
+}
+
+static void dance() {
+  lv_anim_delete(s_cat, set_x_offset);
+  start_anim(s_cat, sway, 0, 600, 1200, 0, false);
+  hop(12);
+  lv_timer_t* second = lv_timer_create(
+      [](lv_timer_t*) {
+        hop(18);
+        spawn_heart();
+      },
+      600, nullptr);
+  lv_timer_set_repeat_count(second, 1);
+}
+
+// From refresh(), once a second.
+static void refresh_bond_perks() {
+  if (screen_dimmed()) { // back in its place, and a dance for the next wake
+    s_danced = false;
+    if (s_walk_to != 0) {
+      lv_anim_delete(s_cat, set_x_offset);
+      s_walk_to = 0;
+      set_x_offset(s_cat, 0);
+    }
+    return;
+  }
+  if (s_danced || s_walk_to != 0 || s_hopping || lv_display_get_inactive_time(nullptr) < kDanceIdleMs) return;
+  if (!perk_ready(pet::balance::kBondDanceLevel)) return;
+  s_danced = true;
+  dance();
 }
 
 // A logged habit hurts the boss: a red "-5" flies from the cat into it, and it flinches.
@@ -460,6 +562,10 @@ static void create(lv_obj_t* tile) {
     hop(16);
     sound("tap");
   });
+  // Bond 7: the floor is the tile itself (the page's box lets touches through to it).
+  lv_obj_t* floor = lv_obj_get_parent(tile);
+  for (lv_event_code_t code : {LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
+    lv_obj_add_event_cb(floor, follow_finger, code, nullptr);
 
   // The chip sits over the empty space above the cat's head.
   create_chip(s_full_face);
@@ -591,6 +697,8 @@ static const char* mood_name(pet::Mood mood) {
     return "unwell";
   case pet::Mood::Restless:
     return "restless";
+  case pet::Mood::Hungry:
+    return "hungry";
   default:
     return "idle";
   }
@@ -605,6 +713,7 @@ static const char* resting_icon(pet::Mood mood) {
   if (mood == pet::Mood::Unwell) return "icon_pill";
   if (mood == pet::Mood::Heavy) return "icon_scale";
   if (mood == pet::Mood::Restless) return "icon_dumbbell";
+  if (mood == pet::Mood::Hungry) return "icon_bowl";
   if (game().weight(now()).weigh_in_due) return "icon_scale";
   return nullptr;
 }
@@ -743,7 +852,7 @@ static std::string trip_earnings(const pet::TripReport& report) {
 // What the exercise trip did: how far it got (or the treasure and extra miles), its souvenir, a personal best,
 // and the loot.
 static std::string exercise_report(const pet::Game& g, const pet::TripReport& report) {
-  const pet::ExpeditionTheme& theme = pet::expedition_theme(g.state.focus.type);
+  const pet::ExpeditionTheme& theme = g.trip_theme();
   std::string text = format("%d min  -  %s", report.minutes, theme.journey);
   if (report.treasure) {
     text += format("\nFound the %s", theme.treasure);
@@ -755,8 +864,8 @@ static std::string exercise_report(const pet::Game& g, const pet::TripReport& re
   } else {
     text += "\nTurned back before the first checkpoint";
   }
-  if (report.souvenir >= 0 && report.souvenir < pet::balance::kSouvenirsPerTheme)
-    text += format("\nSouvenir: %s", theme.souvenirs[report.souvenir]);
+  std::string souvenir = pet::souvenir_name(g.state.focus.type, report.souvenir);
+  if (!souvenir.empty()) text += format("\nSouvenir: %s", souvenir.c_str());
   if (report.best) text += "\nNew personal best!";
   return text + "\n" + trip_earnings(report);
 }
@@ -800,6 +909,7 @@ static void refresh_cat() {
     show(s_trip, false);
     show(s_away_clock, expedition);
     set_sprite(s_cat, cat_sprite("active", g.state.shown_stage));
+    dress_cat(s_cat, g);
     if (expedition) set_text(s_away_clock, "%s  %02d:%02d", next.name.c_str(), next.seconds / 60, next.seconds % 60);
     return;
   }
@@ -813,9 +923,8 @@ static void refresh_cat() {
     show(s_trip, false);
     show(s_away_text, true);
     if (expedition) {
-      set_text(s_away_text, "Out on a %s\n%s in %02d:%02d\nLoot so far %d coins",
-               pet::expedition_theme(g.state.focus.type).journey, next.name.c_str(), next.seconds / 60,
-               next.seconds % 60, g.state.focus.report.coins);
+      set_text(s_away_text, "Out on a %s\n%s in %02d:%02d\nLoot so far %d coins", g.trip_theme().journey,
+               next.name.c_str(), next.seconds / 60, next.seconds % 60, g.state.focus.report.coins);
     } else {
       const pet::TripReport& report = g.state.pomodoro.report;
       set_text(s_away_text, "Out on a focus expedition\nLoot so far\n+%d XP  +%d coins", report.xp, report.coins);
@@ -842,6 +951,7 @@ static void refresh_cat() {
   }
 
   set_sprite(s_cat, cat_sprite(mood_text, g.state.shown_stage));
+  dress_cat(s_cat, g); // its fur colour and what it wears (the shop's Cat tab)
   s_icon_name = icon;
   // The icon flashes while it stands for an ignored reminder.
   pet::Ignored left = g.ignored(t);
@@ -884,10 +994,17 @@ static void set_sized_sprite(lv_obj_t* picture, const std::string& name) {
   lv_obj_set_size(picture, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
 }
 
-// The room's items, the boss and a waiting present.
+static bool s_room_hidden = false; // the `room off` console command, to time drawing Home without its items
+
+void debug_show_room(bool on) {
+  s_room_hidden = !on;
+  update();
+}
+
+// The room's items and wallpaper, the boss and a waiting present.
 static void refresh_room() {
   pet::Game& g = game();
-  show(s_room, !screen_dimmed());
+  show(s_room, !screen_dimmed() && !s_room_hidden);
   for (int spot = 0; spot < pet::kRoomSpots; spot++) {
     int item = g.placed_item((pet::RoomSpot)spot);
     if (item == s_room_shown[spot]) continue;
@@ -895,13 +1012,19 @@ static void refresh_room() {
     show(s_room_items[spot], item >= 0);
     if (item >= 0) set_sized_sprite(s_room_items[spot], item_sprite(item));
   }
+  // The background: a scene (a whole other room) if one is chosen, else the room with its wallpaper.
+  int background = g.scene() >= 0 ? g.scene() : g.wallpaper();
+  if (background != s_background_shown) {
+    s_background_shown = background;
+    set_page_background(home_page, wallpaper_sprite(background));
+  }
 
   const pet::Boss& boss = g.state.boss;
   bool boss_here = boss.hp > 0; // a beaten boss is gone until Monday
   show(s_boss, boss_here);
   show(s_boss_bar, boss_here);
   if (boss_here) {
-    std::string picture = boss_sprite(boss.hp, boss.max_hp);
+    std::string picture = boss_sprite(boss.week, boss.hp, boss.max_hp);
     if (picture != s_boss_shown) {
       s_boss_shown = picture;
       set_sized_sprite(s_boss, picture);
@@ -946,12 +1069,13 @@ static void refresh() {
   pet::Game& g = game();
   pet::Time t = now();
   refresh_clock();
+  refresh_bond_perks();
   show(s_full_face, !screen_dimmed());
   refresh_battery();
   refresh_room();
   refresh_rings();
   set_text(button_label(s_status), "%s - Lv %d - %d coin%s  " LV_SYMBOL_RIGHT, pet::life_stage_name(g.life_stage(t)),
-           g.state.level, g.state.coins, g.state.coins == 1 ? "" : "s");
+           g.level(), g.state.wallet.coins, g.state.wallet.coins == 1 ? "" : "s");
   refresh_markers();
   refresh_chip();
   show(s_recap, g.recap_time(t));

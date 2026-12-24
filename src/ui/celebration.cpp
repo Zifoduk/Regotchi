@@ -177,7 +177,7 @@ static void play_perfect_day(const Waiting& celebration) {
 }
 
 static void play_knock_out(const Waiting& celebration) {
-  lv_obj_t* boss = sprite(s_pieces, "boss_blob", kSpriteScale);
+  lv_obj_t* boss = sprite(s_pieces, celebration.picture.empty() ? "boss_blob" : celebration.picture, kSpriteScale);
   lv_obj_remove_flag(boss, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_align(boss, LV_ALIGN_CENTER, 0, 20);
   // Shake, as the last hit lands...

@@ -5,10 +5,12 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "game/time_util.hpp"
+#include "hal/card_folder.hpp"
 
 namespace hal {
 
@@ -55,6 +57,12 @@ struct BatterySample {
   bool start = false;      // the first sample after a start-up (the device was off, or the battery ran flat, before it)
   int brightness = 0;      // screen brightness in percent, 0 = off
   int millivolts = 0;      // the battery's voltage, about 6 mV steps; 0 = not measured (older samples)
+};
+
+// The memory card's size and free space.
+struct CardSpace {
+  uint64_t total_bytes = 0;
+  uint64_t free_bytes = 0;
 };
 
 // A Wi-Fi password is 8 to 63 characters; an open network has none.
@@ -122,6 +130,56 @@ class Platform {
   virtual void wifi_join(const std::string& ssid, const std::string& password) { (void)ssid, (void)password; }
   virtual void wifi_connect(const std::string& ssid) { (void)ssid; } // connect now to a remembered network
   virtual void wifi_forget(const std::string& ssid) { (void)ssid; }
+
+  // Downloads (updates over Wi-Fi, src/ui/updates.cpp). Runs job on a network task of its own, apart from the
+  // storage task, so a long download never holds up saves or art; a job hands card work to run_storage_job. Like a
+  // storage job it must not touch LVGL or the game. False if it couldn't be started (then it never runs). The
+  // simulator runs it straight away.
+  virtual bool run_network_job(std::function<void()> job) {
+    job();
+    return true;
+  }
+  // Fetches url (http://) with a GET, from byte from to its end, handing each piece to piece as it arrives (piece
+  // returns false to stop). Blocks: only from a network job. False if there is no network, the server can't be
+  // reached or says no, the connection breaks, or piece stopped it; why says which.
+  virtual bool http_get(const std::string& url, uint64_t from,
+                        const std::function<bool(const uint8_t* data, size_t size)>& piece, std::string& why) {
+    (void)url, (void)from, (void)piece;
+    why = "this device can't download";
+    return false;
+  }
+
+  // The memory card (hal/card_folder.hpp), or nullptr when there is none: not fitted, or it couldn't be read. The
+  // device works without it. On the simulator a folder stands in for it.
+  virtual const CardFolder* card() { return nullptr; }
+  // Not cheap on the device (FAT counts the free clusters): call it now and then.
+  virtual CardSpace card_space() { return {}; }
+  // Runs job on the storage task: one job at a time, in the order given, so slow card reads and writes never hold
+  // up drawing. A job must not touch LVGL or the game; it hands its result back (an atomic flag, say) for the UI to
+  // pick up. The simulator runs it straight away.
+  virtual void run_storage_job(std::function<void()> job) { job(); }
+
+  // Updates (src/ui/updates.cpp). The firmware's version, as an update's manifest names it.
+  virtual std::string firmware_version() { return "sim"; }
+  // Writing a new firmware into the app slot that isn't running: begin, write it all in order, then finish, which
+  // checks it and makes it the one to start next. False at any step (then firmware_abort()): nothing changes.
+  virtual bool firmware_begin(size_t bytes) {
+    (void)bytes;
+    return false;
+  }
+  virtual bool firmware_write(const void* data, size_t bytes) {
+    (void)data, (void)bytes;
+    return false;
+  }
+  virtual bool firmware_finish() { return false; }
+  // Gives up on a firmware begun but not finished: the device keeps starting the one it runs now.
+  virtual void firmware_abort() {}
+  // Start again (into the new firmware, after firmware_finish()).
+  virtual void restart() {}
+  // This firmware is new and on trial: it hasn't run long enough yet to be kept (see main_esp32.cpp).
+  virtual bool firmware_on_trial() { return false; }
+  // The version of the last firmware that failed its trial (the device went back to this one), or "" if none has.
+  virtual std::string firmware_failed_version() { return ""; }
 
   // Persistent storage (NVS / flash on the device, a file in the simulator).
   virtual bool load(std::string& out) = 0;

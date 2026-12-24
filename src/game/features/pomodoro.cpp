@@ -232,8 +232,8 @@ void Game::pomodoro_finish_focus(Time now, Time focused, bool skipped) {
   if (skipped) {
     int lost_xp = report.xp + balance::kPomodoroSkipPenalty.xp;
     int lost_coins = report.coins + balance::kPomodoroSkipPenalty.coins;
-    take_back_reward(d, {report.xp, report.coins, report.damage}); // every bonus so far
-    take_back_reward(d, balance::kPomodoroSkipPenalty);
+    unearn(Source::FocusRound, d, Payout{report.xp, report.coins, report.damage}); // every bonus so far
+    earn(Source::FocusSkip, d);                                                    // and the penalty
     report.xp = report.coins = report.damage = 0;
     report.lost_xp += balance::kPomodoroSkipPenalty.xp;
     report.lost_coins += balance::kPomodoroSkipPenalty.coins;
@@ -241,8 +241,7 @@ void Game::pomodoro_finish_focus(Time now, Time focused, bool skipped) {
     session.bonus_task_ids.clear(); // their bonuses are gone: undoing them takes back only the task's reward
     emit(EventType::PomodoroSkipped, report.skips, reward_text("-", lost_xp, lost_coins));
   } else if (pomodoro_bonus_on()) {
-    const balance::Reward& bonus = balance::kRewardPomodoroRound;
-    give_reward(d, bonus);
+    Payout bonus = earn(Source::FocusRound, d);
     report.rounds++;
     report.xp += bonus.xp;
     report.coins += bonus.coins;
@@ -315,8 +314,7 @@ void Game::pomodoro_task_bonus(int task_id, Time now, bool from_check_in) {
   if (!(in_round || in_check_in) || !pomodoro_bonus_on() || !in_session(session, task_id)) return;
   if (std::find(session.bonus_task_ids.begin(), session.bonus_task_ids.end(), task_id) != session.bonus_task_ids.end())
     return;
-  const balance::Reward& bonus = balance::kRewardPomodoroTask;
-  give_reward(day_of(now), bonus);
+  Payout bonus = earn(Source::FocusTask, day_of(now));
   session.bonus_task_ids.push_back(task_id);
   session.report.tasks++;
   session.report.xp += bonus.xp;
@@ -331,8 +329,7 @@ void Game::pomodoro_undo_task_bonus(int task_id, Time now) {
   auto found = std::find(session.bonus_task_ids.begin(), session.bonus_task_ids.end(), task_id);
   if (found == session.bonus_task_ids.end()) return;
   session.bonus_task_ids.erase(found);
-  const balance::Reward& bonus = balance::kRewardPomodoroTask;
-  take_back_reward(day_of(now), bonus);
+  Payout bonus = unearn(Source::FocusTask, day_of(now));
   session.report.tasks--;
   session.report.xp -= bonus.xp;
   session.report.coins -= bonus.coins;

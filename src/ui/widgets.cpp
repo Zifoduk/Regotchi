@@ -1,6 +1,7 @@
 // The building blocks declared in widgets.hpp.
 #include "ui/widgets.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -8,10 +9,12 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <vector>
 
 #include "game/time_util.hpp"
 #include "sprites.h"                                // generated from assets/sprites/ by tools/png2c.py
 #include "src/misc/cache/instance/lv_image_cache.h" // lv_image_cache_drop(), not in lvgl.h
+#include "ui/assets.hpp"
 #include "ui/page.hpp"
 
 namespace ui {
@@ -54,13 +57,43 @@ void button_fill(lv_obj_t* button, lv_color_t fill, lv_color_t text_color) {
   }
 }
 
-// The picture for a sprite at scale 1 or 2. LVGL can't scale indexed images quickly, so png2c.py stores each
-// size ready-made: cats as "cat_x" (192 px, scale 2) and "cat_x_half" (128 px, scale 1); icons as "icon_x"
-// (scale 1) and "icon_x_2x" (scale 2); boss_ and item_ sprites the same way as icons.
-static const lv_image_dsc_t* sprite_picture(const std::string& name, int scale) {
+// The sprite's stored name at scale 1 or 2. LVGL can't scale indexed images quickly, so png2c.py stores each size
+// ready-made: cats as "cat_x" (192 px, scale 2) and "cat_x_half" (128 px, scale 1); icons as "icon_x" (scale 1) and
+// "icon_x_2x" (scale 2); boss_ and item_ sprites the same way as icons.
+static std::string sized_name(const std::string& name, int scale) {
   bool cat = name.rfind("cat_", 0) == 0;
-  if (scale == 2) return sprite_get((cat ? name : name + "_2x").c_str());
-  return sprite_get((cat ? name + "_half" : name).c_str());
+  if (scale == 2) return cat ? name : name + "_2x";
+  return cat ? name + "_half" : name;
+}
+
+// The picture for a sprite (assets.cpp: built in, or from the memory card). Without a card only a few cats are built
+// in: a cat's other moods then show its idle pose ("cat_happy_s2" -> "cat_idle_s2"). A boss not drawn yet shows the
+// blob ("boss_yeti_hurt" -> "boss_blob_hurt").
+static assets::Sprite sprite_picture(const std::string& name, int scale) {
+  assets::Sprite found = assets::find_sprite(sized_name(name, scale));
+  bool boss = name.rfind("boss_", 0) == 0 && name.rfind("boss_blob", 0) != 0;
+  if (!found.picture && !found.coming && boss) {
+    size_t look_end = name.find('_', 5);
+    return assets::find_sprite(
+        sized_name("boss_blob" + (look_end == std::string::npos ? "" : name.substr(look_end)), scale));
+  }
+  size_t stage = name.rfind("_s");
+  if (found.picture || found.coming || name.rfind("cat_", 0) != 0 || stage == std::string::npos) return found;
+  assets::Sprite idle = assets::find_sprite(sized_name("cat_idle" + name.substr(stage), scale));
+  return idle.picture || idle.coming ? idle : found;
+}
+
+// Says why a sprite can't be shown: art that is on the memory card, without a card, is expected (said once); a name
+// the art doesn't have is a mistake (an LVGL warning, which the smoke test fails on).
+static void missing_sprite(const std::string& name, int scale) {
+  static bool said = false;
+  if (!sprite_known(sized_name(name, scale).c_str())) {
+    LV_LOG_WARN("missing sprite %s", name.c_str());
+  } else if (!said) {
+    said = true;
+    std::printf("[ui] some art is on the memory card only, and there is no card: it is not shown (first: %s)\n",
+                name.c_str());
+  }
 }
 
 // ------------------------------------------------------------ Fast copies of the big sprites
@@ -69,6 +102,9 @@ static const lv_image_dsc_t* sprite_picture(const std::string& name, int scale) 
 // decodes every row to 32-bit colour each time it draws one. While a cat is on screen we keep a copy in
 // RGB565A8 instead (the screen's own 16-bit colour plus an 8-bit alpha plane), which LVGL draws directly.
 // 192 KB each, in PSRAM on the board; copies no image uses any more are freed once there are too many.
+//
+// A fur colour from the shop is painted into the cat's copies as they are made (its pink coat colours swapped for
+// the coat's), so a coloured cat draws exactly as fast as a plain one and needs no more memory.
 
 constexpr size_t kMaxFastCopies = 4; // Home, Activity and the alarm each show one cat
 
@@ -77,8 +113,25 @@ struct FastCopy {
   std::unique_ptr<uint8_t[]> pixels;
   int users = 0;          // images showing it
   uint32_t last_used = 0; // lv_tick_get() when last given to an image
+  bool cat = false;       // a cat picture: painted with the coat
+  uint32_t coat = 0;      // the coat it was painted with (0xRRGGBB, 0 = the cat's own)
 };
 static std::map<const lv_image_dsc_t*, FastCopy> s_fast; // by the indexed original
+static uint32_t s_coat = 0;                              // the coat cats are drawn with now (set_cat_coat)
+
+// The cat's coat colours are its pinks: red well above green. Each becomes the coat colour, as much darker as it
+// was darker than the main pink, so the shading stays. The outline, eyes and highlights keep their colours.
+static void paint_coat(uint8_t& b, uint8_t& g, uint8_t& r, uint32_t coat) {
+  if (coat == 0 || r < 150 || r < g + 25) return;
+  constexpr int kMainPinkBrightness = (253 * 3 + 218 * 6 + 227) / 10; // the coat's main colour in the art
+  int brightness = (r * 3 + g * 6 + b) / 10;
+  auto shade = [&](uint32_t channel) {
+    return (uint8_t)std::min(255, (int)channel * brightness / kMainPinkBrightness);
+  };
+  r = shade((coat >> 16) & 0xFF);
+  g = shade((coat >> 8) & 0xFF);
+  b = shade(coat & 0xFF);
+}
 
 static bool wants_fast_copy(const lv_image_dsc_t* picture) {
   lv_color_format_t cf = (lv_color_format_t)picture->header.cf;
@@ -99,7 +152,9 @@ static void convert_to_rgb565a8(const lv_image_dsc_t* in, FastCopy& out) {
     for (uint32_t x = 0; x < w; x++) {
       int i = bits == 8 ? row[x] : (x & 1) ? row[x / 2] & 0x0F : row[x / 2] >> 4;
       const uint8_t* c = palette + 4 * i; // B, G, R, A
-      rgb[y * w + x] = (uint16_t)(((c[2] >> 3) << 11) | ((c[1] >> 2) << 5) | (c[0] >> 3));
+      uint8_t b = c[0], g = c[1], r = c[2];
+      if (out.cat) paint_coat(b, g, r, s_coat);
+      rgb[y * w + x] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
       alpha[y * w + x] = c[3];
     }
   }
@@ -110,6 +165,7 @@ static void convert_to_rgb565a8(const lv_image_dsc_t* in, FastCopy& out) {
   out.dsc.header.stride = w * 2;
   out.dsc.data_size = w * h * 3;
   out.dsc.data = out.pixels.get();
+  out.coat = out.cat ? s_coat : 0;
 }
 
 // Free the least recently used copies that no image shows, down to kMaxFastCopies.
@@ -125,11 +181,22 @@ static void trim_fast_copies() {
   }
 }
 
-// What to give LVGL for picture: its fast copy if it is a big indexed sprite, else picture itself.
-static const lv_image_dsc_t* take_picture(const lv_image_dsc_t* picture) {
+// assets.cpp is about to free picture: its fast copy (made from it, and found by its address) goes too.
+static void drop_fast_copy(const lv_image_dsc_t* picture) {
+  auto it = s_fast.find(picture);
+  if (it == s_fast.end()) return;
+  lv_image_cache_drop(&it->second.dsc);
+  s_fast.erase(it);
+}
+
+// What to give LVGL for picture (the sprite called name): its fast copy if it is a big indexed sprite, else
+// picture itself.
+static const lv_image_dsc_t* take_picture(const lv_image_dsc_t* picture, const std::string& name) {
+  assets::hold(picture);
   if (!wants_fast_copy(picture)) return picture;
   FastCopy& copy = s_fast[picture];
-  if (!copy.pixels) convert_to_rgb565a8(picture, copy);
+  copy.cat = name.rfind("cat_", 0) == 0;
+  if (!copy.pixels || copy.coat != (copy.cat ? s_coat : 0)) convert_to_rgb565a8(picture, copy);
   copy.users++;
   copy.last_used = lv_tick_get();
   trim_fast_copies();
@@ -138,34 +205,176 @@ static const lv_image_dsc_t* take_picture(const lv_image_dsc_t* picture) {
 
 // The image no longer shows shown (a picture from take_picture()).
 static void release_picture(const void* shown) {
-  for (auto& [original, copy] : s_fast)
-    if (&copy.dsc == shown) copy.users--;
+  if (!shown) return;
+  const lv_image_dsc_t* original = (const lv_image_dsc_t*)shown;
+  for (auto& [picture, copy] : s_fast)
+    if (&copy.dsc == shown) {
+      copy.users--;
+      original = picture;
+    }
+  assets::release(original);
+}
+
+// ------------------------------------------------------------ Sprites still loading from the memory card
+//
+// An image whose sprite is loading is given its size now (the pack knows it) and its picture when it arrives:
+// a timer looks every 50 ms while any image waits.
+
+namespace {
+struct WaitingSprite {
+  lv_obj_t* img;
+  std::string name;
+};
+} // namespace
+static std::vector<WaitingSprite> s_waiting;
+static lv_timer_t* s_waiting_timer = nullptr;
+
+static void stop_waiting(lv_obj_t* img) {
+  std::erase_if(s_waiting, [img](const WaitingSprite& waiting) { return waiting.img == img; });
+}
+
+static void check_waiting(lv_timer_t*) {
+  std::vector<WaitingSprite> still;
+  for (const WaitingSprite& waiting : s_waiting) {
+    int scale = (int)(intptr_t)lv_obj_get_user_data(waiting.img);
+    assets::Sprite found = sprite_picture(waiting.name, scale);
+    if (found.picture) {
+      release_picture(lv_image_get_src(waiting.img));
+      lv_image_set_src(waiting.img, take_picture(found.picture, waiting.name));
+    } else if (found.coming) {
+      still.push_back(waiting);
+    } else {
+      missing_sprite(waiting.name, scale); // the load failed
+    }
+  }
+  s_waiting = std::move(still);
+  if (s_waiting.empty()) lv_timer_pause(s_waiting_timer);
+}
+
+static void wait_for(lv_obj_t* img, const std::string& name) {
+  stop_waiting(img);
+  s_waiting.push_back({img, name});
+  if (!s_waiting_timer) s_waiting_timer = lv_timer_create(check_waiting, 50, nullptr);
+  lv_timer_resume(s_waiting_timer);
+}
+
+// A sprite image is going away: it no longer shows its picture or waits for one.
+static void on_sprite_deleted(lv_event_t* e) {
+  lv_obj_t* img = (lv_obj_t*)lv_event_get_target(e);
+  stop_waiting(img);
+  release_picture(lv_image_get_src(img));
 }
 
 lv_obj_t* sprite(lv_obj_t* parent, const std::string& name, int scale) {
+  static bool started = false;
+  if (!started) {
+    started = true;
+    assets::on_drop(drop_fast_copy);
+  }
   lv_obj_t* img = lv_image_create(parent);
   lv_obj_set_user_data(img, (void*)(intptr_t)scale); // set_sprite() needs it
-  const lv_image_dsc_t* picture = sprite_picture(name, scale);
-  if (!picture) {
-    LV_LOG_WARN("missing sprite %s", name.c_str());
-    return img;
-  }
-  lv_image_set_src(img, take_picture(picture));
-  lv_obj_set_size(img, picture->header.w, picture->header.h); // drawn 1:1, never scaled
+  lv_obj_add_event_cb(img, on_sprite_deleted, LV_EVENT_DELETE, nullptr);
+  assets::Sprite found = sprite_picture(name, scale);
+  if (found.width > 0) lv_obj_set_size(img, found.width, found.height); // drawn 1:1, never scaled
+  if (found.picture)
+    lv_image_set_src(img, take_picture(found.picture, name));
+  else if (found.coming)
+    wait_for(img, name);
+  else
+    missing_sprite(name, scale);
   return img;
 }
 
 void set_sprite(lv_obj_t* img, const std::string& name) {
-  const lv_image_dsc_t* picture = sprite_picture(name, (int)(intptr_t)lv_obj_get_user_data(img));
-  if (!picture) {
-    LV_LOG_WARN("missing sprite %s", name.c_str());
+  int scale = (int)(intptr_t)lv_obj_get_user_data(img);
+  assets::Sprite found = sprite_picture(name, scale);
+  if (!found.picture) {
+    if (found.coming)
+      wait_for(img, name); // keeps showing the old picture until then
+    else
+      missing_sprite(name, scale);
     return;
   }
+  stop_waiting(img);
   const void* shown = lv_image_get_src(img);
-  auto fast = s_fast.find(picture);
-  if (shown == picture || (fast != s_fast.end() && shown == &fast->second.dsc)) return; // unchanged: no redraw
+  auto fast = s_fast.find(found.picture);
+  if (shown == found.picture || (fast != s_fast.end() && shown == &fast->second.dsc)) return; // unchanged
   release_picture(shown);
-  lv_image_set_src(img, take_picture(picture));
+  lv_image_set_src(img, take_picture(found.picture, name));
+}
+
+// ------------------------------------------------------------ What the cat wears
+
+// The fur colours' coats (0xRRGGBB), by catalogue key. A coat without one here leaves the cat as drawn.
+struct Coat {
+  const char* key;
+  uint32_t rgb;
+};
+static const Coat kCoats[] = {
+    {"fur_ginger", 0xF2A65A}, {"fur_grey", 0xBFC3CC},   {"fur_cream", 0xFAEBC8},
+    {"fur_night", 0x6E6E96},  {"fur_golden", 0xFFD25A},
+};
+
+static uint32_t coat_of(int item) {
+  if (item < 0 || item >= pet::kCatalogCount) return 0;
+  for (const Coat& coat : kCoats)
+    if (std::strcmp(coat.key, pet::kCatalog[item].key) == 0) return coat.rgb;
+  return 0;
+}
+
+// Paints every cat with coat from now on: the copies on screen are made again once (not every frame).
+static void set_cat_coat(uint32_t coat) {
+  if (coat == s_coat) return;
+  s_coat = coat;
+  for (auto& [picture, copy] : s_fast) {
+    if (!copy.cat) continue;
+    lv_image_cache_drop(&copy.dsc);
+    convert_to_rgb565a8(picture, copy);
+  }
+  lv_obj_invalidate(lv_screen_active());
+  lv_obj_invalidate(lv_layer_top());
+}
+
+// Where each wear slot sits on the cat, as a share of its picture's height (all the cats' heads are in the same
+// place): the hat's bottom on the top of the head, the glasses' middle on the eyes, a collar's top under the chin.
+static const float kHatBottom = 0.27f, kEyes = 0.41f, kNeckTop = 0.5f;
+
+void dress_cat(lv_obj_t* cat, const pet::Game& game) {
+  set_cat_coat(coat_of(game.fur()));
+  int scale = (int)(intptr_t)lv_obj_get_user_data(cat);
+  int size = scale >= 2 ? 192 : 128; // the cat pictures (tools/png2c.py)
+  // Each slot's picture is made on the cat the first time something is worn there (the pages' cats are never
+  // deleted, so they are kept by the cat's address), and only changed when what is worn there changes.
+  struct Worn {
+    lv_obj_t* picture = nullptr;
+    int item = -1;
+  };
+  static std::map<lv_obj_t*, std::array<Worn, pet::kWearSlots>> s_worn;
+  std::array<Worn, pet::kWearSlots>& slots = s_worn[cat];
+  for (int slot = 0; slot < pet::kWearSlots; slot++) {
+    int item = game.worn((pet::WearSlot)slot);
+    Worn& worn = slots[slot];
+    if (worn.picture) show(worn.picture, item >= 0);
+    if (item < 0 || item == worn.item) continue;
+    worn.item = item;
+    if (!worn.picture) {
+      worn.picture = sprite(cat, item_sprite(item), scale);
+      lv_obj_remove_flag(worn.picture, LV_OBJ_FLAG_CLICKABLE);
+    }
+    set_sprite(worn.picture, item_sprite(item));
+    lv_obj_set_size(worn.picture, LV_SIZE_CONTENT, LV_SIZE_CONTENT); // pictures differ in size
+    switch ((pet::WearSlot)slot) {
+    case pet::WearSlot::Head:
+      lv_obj_align(worn.picture, LV_ALIGN_BOTTOM_MID, 0, -(int)(size * (1 - kHatBottom)));
+      break;
+    case pet::WearSlot::Face:
+      lv_obj_align(worn.picture, LV_ALIGN_CENTER, 0, (int)(size * (kEyes - 0.5f)));
+      break;
+    case pet::WearSlot::Neck:
+      lv_obj_align(worn.picture, LV_ALIGN_TOP_MID, 0, (int)(size * kNeckTop));
+      break;
+    }
+  }
 }
 
 lv_obj_t* background(lv_obj_t* parent, const std::string& name) {
@@ -601,15 +810,60 @@ std::string flame_sprite(int streak) {
 }
 
 std::string item_sprite(int item) {
-  if (item < 0 || item >= pet::kRoomItemCount) return "";
-  return std::string("item_") + pet::kRoomItems[item].key;
+  if (item < 0 || item >= pet::kCatalogCount) return "";
+  return std::string("item_") + pet::kCatalog[item].key;
 }
 
-// Healthy above two thirds of its HP, then hurt, then battered for the last third.
-std::string boss_sprite(int hp, int max_hp) {
-  if (max_hp <= 0 || 3 * hp > 2 * max_hp) return "boss_blob";
-  if (3 * hp > max_hp) return "boss_blob_hurt";
-  return "boss_blob_beaten";
+std::string wallpaper_sprite(int item) {
+  if (item < 0 || item >= pet::kCatalogCount) return "view_home";
+  return std::string("view_") + pet::kCatalog[item].key;
+}
+
+std::string needs_text(pet::Missing missing, bool short_form) {
+  static const char* const kStages[] = {"kitten", "young cat", "adult", "elder"};
+  int n = missing.need;
+  switch (missing.gate) {
+  case pet::Gate::None:
+    return "";
+  case pet::Gate::Level:
+    return short_form ? format("Lv %d", n) : format("Unlocks at level %d", n);
+  case pet::Gate::Bond:
+    return short_form ? format("Bond %d", n) : format("Needs bond %d", n);
+  case pet::Gate::Streak:
+    return short_form ? format("%d days", n) : format("Needs a %d-day streak", n);
+  case pet::Gate::Bosses:
+    return short_form ? format("%d bosses", n) : format("Needs %d bosses beaten", n);
+  case pet::Gate::Stage:
+    if (n < 0 || n > 3) n = 3;
+    return short_form ? format("%c%s", kStages[n][0] - 32, kStages[n] + 1)
+                      : format("Unlocks when the cat is %s %s", n == 2 || n == 3 ? "an" : "a", kStages[n]);
+  case pet::Gate::Trophies:
+    return short_form ? format("%d trophies", n) : format("Needs %d trophies", n);
+  case pet::Gate::Treasures:
+    return short_form ? format("%d treasures", n) : format("Needs %d expedition treasures found", n);
+  case pet::Gate::Trait: {
+    pet::Trait trait = (pet::Trait)n;
+    std::string name = pet::trait_name(trait);
+    if (short_form) return name.empty() ? name : (char)(name[0] - 32) + name.substr(1);
+    return format("For %s %s cat: %s on %d of %d days", name[0] == 'a' ? "an" : "a", name.c_str(),
+                  pet::trait_habit(trait), pet::balance::kTraitDaysNeeded, pet::balance::kTraitWindowDays);
+  }
+  case pet::Gate::Base: // an upgrade: the thing it upgrades, first
+    if (n < 0 || n >= pet::kCatalogCount) return "";
+    return short_form ? std::string("Upgrade") : format("Needs the %s first", pet::kCatalog[n].name);
+  case pet::Gate::Season: // seasonal stock: sold only in its season
+    return short_form ? std::string(pet::season_name(n))
+                      : format("Sold in %s (%s)", pet::season_name(n), pet::season_months(n));
+  }
+  return "";
+}
+
+// Healthy above two thirds of its HP, then hurt, then battered for the last third. Each boss has its own look.
+std::string boss_sprite(int week, int hp, int max_hp) {
+  std::string name = std::string("boss_") + pet::boss_look(week);
+  if (max_hp <= 0 || 3 * hp > 2 * max_hp) return name;
+  if (3 * hp > max_hp) return name + "_hurt";
+  return name + "_beaten";
 }
 
 // ============================================================ Scroll hints

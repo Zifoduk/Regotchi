@@ -46,6 +46,10 @@ extern const std::vector<const Overlay*> kOverlays;
 
 // toast.cpp
 void toast_init();
+// Around showing the game's events: messages shown in between aren't an action's own, and at the end what the
+// action earned ("+5 XP +3 coins", "" = nothing) is added to its message.
+void toast_events_begin();
+void toast_rewards(const std::string& rewards);
 // celebration.cpp: the animation and sound for a big moment (see notifications.cpp for which event gets which)
 enum class Celebration { None, Quest, LevelUp, PerfectDay, KnockOut, Milestone, Gift };
 void celebration_init();
@@ -64,5 +68,6 @@ void wake_screen();
 // a way to show one of them by name. False if there is no such page or overlay.
 std::vector<std::string> screen_names();
 bool show_screen(const std::string& name);
+void debug_show_room(bool on); // pages/home.cpp: the room's items shown or hidden, for timing (not saved)
 
 } // namespace ui

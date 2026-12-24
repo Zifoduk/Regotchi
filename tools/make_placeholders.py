@@ -44,8 +44,8 @@ BASE = PAL["P"]
 BLACK = PAL["K"]
 
 # thirsty, heavy, unwell and restless are the sad faces for an ignored reminder
-# (water, weigh-in, vitamins, activity).
-MOODS = ["idle", "happy", "active", "sleep", "sad", "sick", "thirsty", "heavy", "unwell", "restless"]
+# (water, weigh-in, vitamins, activity); hungry is the empty pantry's.
+MOODS = ["idle", "happy", "active", "sleep", "sad", "sick", "thirsty", "heavy", "unwell", "restless", "hungry"]
 STAGE_WIDTH = [1.00, 0.93, 0.86, 0.80, 0.74]  # body width per weight stage
 
 # Face geometry of the idle sprite (native 128x128 pixels)
@@ -173,6 +173,18 @@ def make_restless(idle):
         put(im, [(cx - 2, cy), (cx - 1, cy), (cx, cy), (cx + 1, cy), (cx + 2, cy)])
         put(im, [(cx - 1, cy + 1), (cx, cy + 1), (cx + 1, cy + 1)])
     put(im, [(61, 53), (62, 53), (63, 53), (64, 53), (65, 53), (66, 53), (67, 53)])
+    return im
+
+
+def make_hungry(idle):
+    # big round pleading eyes and an open "o" mouth: waiting by the empty bowl
+    im = idle.copy()
+    erase_face(im)
+    for cx, cy in (EYE_L, EYE_R):
+        fill(im, (cx - 2, cy - 2, cx + 1, cy + 1), BLACK)
+        put(im, [(cx - 1, cy - 1)], PAL["W"])
+    put(im, [(63, 53), (64, 53), (62, 54), (65, 54), (62, 55), (65, 55), (63, 56), (64, 56)])
+    fill(im, (63, 54, 64, 55), PAL["A"])
     return im
 
 
@@ -461,7 +473,7 @@ ICONS = {
         "..KAAAAKYKAAAK..",
         "..KKKKKKKKKKKK..",
     ],
-    # Room items: "item_" + the key in kRoomItems (src/game/features/room.cpp). Rugs are wide and flat.
+    # Room items: "item_" + the key in kRoomItems (src/game/features/catalog.cpp). Rugs are wide and flat.
     "item_plant": [
         "......KK.KK.....",
         ".....KVVKVVK....",
@@ -603,6 +615,946 @@ ICONS = {
     ],
 }
 
+# Catalogue entries added with the economy overhaul (phase 3): "item_" + the key in kCatalog.
+ICONS.update({
+    "item_cushion": [
+        "................",
+        "................",
+        "................",
+        "..KK........KK..",
+        ".KAAKKKKKKKKAAK.",
+        ".KAPPPPPPPPPPAK.",
+        "KAPPPWPPPPPPPPAK",
+        "KAPPPPPPPAPPPPAK",
+        "KAPPPPPPPPPPPPAK",
+        "KAPPPPAPPPPPPPAK",
+        ".KAAPPPPPPPPAAK.",
+        "..KKAAAAAAAAKK..",
+        "....KKKKKKKK....",
+    ],
+    "item_flower_frame": [
+        "KKKKKKKKKKKKKKKK",
+        "KMMMMMMMMMMMMMMK",
+        "KMWWWWWWWWWWWWMK",
+        "KMWWWKKKWWWWWWMK",
+        "KMWWKAYAKWWWWWMK",
+        "KMWWWKKKWWKKKWMK",
+        "KMWWWWEWWKUYUKMK",
+        "KMWWWWEWWWKKKWMK",
+        "KMWWWVEWWWWEWWMK",
+        "KMWWWWEWWWVEWWMK",
+        "KMWWWWEWWWWEWWMK",
+        "KMMMMMMMMMMMMMMK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_wall_shelf": [
+        "................",
+        "..KKK....KKK....",
+        "..KVK...KAAAK...",
+        ".KVEVK..KAWAK...",
+        "..KMK...KAAAK.KK",
+        "..KMK....KKK.KYK",
+        "KKKKKKKKKKKKKKKK",
+        "KMMMMMMMMMMMMMMK",
+        "KKKKKKKKKKKKKKKK",
+        "..KNK......KNK..",
+        "...KK......KK...",
+    ],
+    "item_yarn_basket": [
+        "................",
+        ".....KKKK.......",
+        "....KAAWAK.KKK..",
+        "...KAWAAAAKBLBK.",
+        "...KAAAWAAKLBLK.",
+        "..KKKKKKKKKKKKKK",
+        "..KMNMNMNMNMNMNK",
+        "..KNMNMNMNMNMNMK",
+        "..KMNMNMNMNMNMNK",
+        "...KNMNMNMNMNMK.",
+        "....KKKKKKKKKK..",
+    ],
+    "item_cat_tree": [
+        "..KKKKKKKK......",
+        ".KAAAAAAAAK.....",
+        "..KKKKKKKK......",
+        "....KMMK........",
+        "....KNMK..KKKKKK",
+        "....KMNKKKAAAAAK",
+        "....KNMMMKKKKKKK",
+        "....KMNK...KMK..",
+        "....KNMK...KNK..",
+        "....KMNK...KMK..",
+        "....KNMK...KNK..",
+        ".KKKKKKKKKKKKKK.",
+        "KAAAAAAAAAAAAAAK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_star_garland": [
+        "KK............KK",
+        "K.KK........KK.K",
+        "...KKK....KKK...",
+        "..K..KKKKKK..K..",
+        ".KYK..KK.K..KYK.",
+        "KYYYK.KYK..KYYYK",
+        ".KYK.KYYYK..KYK.",
+        "..K...KYK....K..",
+        "........K.......",
+    ],
+    "item_aquarium": [
+        "KKKKKKKKKKKKKKKK",
+        "KLLLLLLLLLLLLLLK",
+        "KLLLLLLLWLLLLLLK",
+        "KLLKKLLLLLLLLLLK",
+        "KLKAAKLLLLKKLLLK",
+        "KLLKKLLLLKYYKLLK",
+        "KBBBBBBBBBKKBBBK",
+        "KBBVBBBBBBBBBVBK",
+        "KBVEBBBBBBBBVEBK",
+        "KKKKKKKKKKKKKKKK",
+        "KDDDDDDDDDDDDDDK",
+        "KGKKKKKKKKKKKKGK",
+        "KGK..........KGK",
+        "KKK..........KKK",
+    ],
+    "item_record_player": [
+        "..........KK....",
+        ".........KGK....",
+        "........KGK.....",
+        "..KKKKKKKKKKKK..",
+        ".KDDDDDDDDDDDDK.",
+        ".KDKKKKKKKKKDDK.",
+        ".KDKAAAAAAAKDDK.",
+        ".KDKAAAKAAAKDGK.",
+        ".KDKAAAAAAAKDDK.",
+        ".KDKKKKKKKKKDDK.",
+        "KKKKKKKKKKKKKKKK",
+        "KMMMMMMMMMMMMMMK",
+        "KNNNNNNNNNNNNNNK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_mirror": [
+        ".....KKKKKK.....",
+        "...KKYYYYYYKK...",
+        "..KYLLLLLLLLYK..",
+        ".KYLWWLLLLLLLYK.",
+        ".KYLWLLLLLLLLYK.",
+        "KYLLLLLLLLLLLLYK",
+        "KYLLLLLLLLLLLLYK",
+        "KYLLLLLLLLLLLLYK",
+        ".KYLLLLLLLLLLYK.",
+        ".KYLLLLLLLLLLYK.",
+        "..KYLLLLLLLLYK..",
+        "...KKYYYYYYKK...",
+        ".....KKKKKK.....",
+    ],
+    "item_floor_lamp": [
+        "....KKKKKKKK....",
+        "...KYYYYYYYYK...",
+        "..KYWYYYYYYYYK..",
+        ".KYYYYYYYYYYYYK.",
+        ".KKKKKKKKKKKKKK.",
+        "......KGGK......",
+        "......KGGK......",
+        "......KGGK......",
+        "......KGGK......",
+        "......KGGK......",
+        "......KGGK......",
+        "......KGGK......",
+        "....KKKKKKKK....",
+        "...KDDDDDDDDK...",
+        "...KKKKKKKKKK...",
+    ],
+    "item_map_poster": [
+        "KKKKKKKKKKKKKKKK",
+        "KOYYYYYYYYYYYYOK",
+        "KYYYYYYYYYYYYYYK",
+        "KYYBBBYYYYYYYYYK",
+        "KYBBBBBYYYKYKYYK",
+        "KYYBVBYYYYYKYYYK",
+        "KYYYVYYYYYKYKYYK",
+        "KYYYYKYKYYYYYYYK",
+        "KYYYYYYYKYKYYYYK",
+        "KYYYYYYYYYYKRKYK",
+        "KYYYYYYYYYYYKYYK",
+        "KOYYYYYYYYYYYYOK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_trophy_shelf": [
+        "..KKKKK.........",
+        "..KYYYK...KK.KK.",
+        "KKKYYYKKK.KAKAK.",
+        "KYKYYYKYK.KAAAK.",
+        ".KKYYYKK...KAK..",
+        "...KYYK.....K...",
+        "....KYK....KYK..",
+        "...KKKKK..KKKKK.",
+        "KKKKKKKKKKKKKKKK",
+        "KMMMMMMMMMMMMMMK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_cactus": [
+        "......KKKK......",
+        ".....KVVVVK.....",
+        ".....KVEVVK.KK..",
+        "..KK.KVEVVKKVVK.",
+        ".KVVKKVEVVKVEVK.",
+        ".KVEVKVEVVKVVK..",
+        "..KVVVVEVVVVK...",
+        "...KKKVEVVKK....",
+        ".....KVEVVK.....",
+        "....KKKKKKKK....",
+        "....KRRRRRRK....",
+        "....KNRRRRNK....",
+        ".....KRRRRK.....",
+        ".....KKKKKK.....",
+    ],
+    "item_crown_cushion": [
+        "....K..K..K.....",
+        "...KYKKYKKYK....",
+        "...KYYYYYYYK....",
+        "...KYRYYYRYK....",
+        "...KKKKKKKKK....",
+        "..KKRRRRRRRKK...",
+        ".KRRRRWRRRRRRK..",
+        "KRRRRRRRRRRRRRK.",
+        "KRRRRRRRRRRRRRK.",
+        ".KKRRRRRRRRRKK..",
+        "...KKKKKKKKK....",
+    ],
+    "item_neon_fish": [
+        "KKKKKKKKKKKKKKKK",
+        "KDDDDDDDDDDDDDDK",
+        "KDDDDUUUUDDDDDDK",
+        "KDDDUAAAAUDDUUDK",
+        "KDDUAWUAAAUUAUDK",
+        "KDUAAAAAAAAAAUDK",
+        "KDDUAAAAAAUUAUDK",
+        "KDDDUAAAAUDDUUDK",
+        "KDDDDUUUUDDDDDDK",
+        "KDDDDDDDDDDDDDDK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_founder_plaque": [
+        "KKKKKKKKKKKKKKKK",
+        "KNMMMMMMMMMMMMNK",
+        "KMKKKKKKKKKKKKMK",
+        "KMKYYYYYYYYYYKMK",
+        "KMKYOYYKKYYOYKMK",
+        "KMKYYYKAAKYYYKMK",
+        "KMKYYYKAAKYYYKMK",
+        "KMKYOYYKKYYOYKMK",
+        "KMKYYYYYYYYYYKMK",
+        "KMKKKKKKKKKKKKMK",
+        "KNMMMMMMMMMMMMNK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_lantern": [
+        ".......KK.......",
+        ".......KK.......",
+        ".....KKKKKK.....",
+        "...KKRRRRRRKK...",
+        "..KRRRYRRRRRRK..",
+        ".KRRRYRRRRRRRRK.",
+        ".KKKKKKKKKKKKKK.",
+        ".KRRRRRRRRRRRRK.",
+        ".KRRYRRRRRRRRRK.",
+        "..KRRRRRRRRRRK..",
+        "...KKRRRRRRKK...",
+        ".....KKKKKK.....",
+        "......KYYK......",
+        ".......KK.......",
+    ],
+})
+
+# The pantry (phase 4): food, treats and boosts, and the bowl by a hungry cat.
+ICONS.update({
+    "icon_bowl": [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "..KK........KK..",
+        ".KAAKKKKKKKKAAK.",
+        "KAAAAAAAAAAAAAAK",
+        "KAWAAAAAAAAAAAAK",
+        ".KAAAAAAAAAAAAK.",
+        "..KKAAAAAAAAKK..",
+        "....KKKKKKKK....",
+    ],
+    "item_food_kibble": [
+        "................",
+        "....KKKKKKKK....",
+        "...KMMNMMNMMK...",
+        "..KNMMKMMKMMNK..",
+        "..KMKMMNMMMKMK..",
+        ".KKKKKKKKKKKKKK.",
+        "KAAAAAAAAAAAAAAK",
+        "KAWAAAAAAAAAAAAK",
+        ".KAAAAAAAAAAAAK.",
+        "..KKAAAAAAAAKK..",
+        "....KKKKKKKK....",
+    ],
+    "item_food_fish": [
+        "................",
+        "...KKKK....KK...",
+        "..KLLLLKK.KLK...",
+        ".KLWKLLLLKKLK...",
+        ".KLLLLLLLLLLK...",
+        "..KLLLLLKKKLK...",
+        "...KKKKK..KK....",
+        ".KKKKKKKKKKKKKK.",
+        "KWWWWWWWWWWWWWWK",
+        ".KWWWWWWWWWWWWK.",
+        "..KKKKKKKKKKKK..",
+    ],
+    "item_food_feast": [
+        "......KKKK......",
+        ".....KYYYYK.....",
+        "....KYYWYYYK....",
+        "...KYYYYYYYYK...",
+        "..KYYYYYYYYYYK..",
+        "..KOOOOOOOOOOK..",
+        ".KKKKKKKKKKKKKK.",
+        "KWWWWWWWWWWWWWWK",
+        ".KWWWWWWWWWWWWK.",
+        "..KKKKKKKKKKKK..",
+    ],
+    "item_treat_catnip": [
+        "......KK........",
+        ".....KVVK..KK...",
+        "....KVEVK.KVVK..",
+        "...KVVEVKKVEVK..",
+        "...KVEEVVVEVK...",
+        "....KVVEEVVK....",
+        ".....KKVEKK.....",
+        ".......KEK......",
+        ".......KEK......",
+        "........K.......",
+    ],
+    "item_treat_sardine": [
+        "................",
+        "...KKKKKKKK.....",
+        "..KGLLLLLLGK.KK.",
+        ".KGWKLLLLLLGKGK.",
+        ".KGLLLLLLLLLGGK.",
+        "..KGGGGGGGGK.KK.",
+        "...KKKKKKKK.....",
+    ],
+    "item_treat_yarn": [
+        "................",
+        ".....KKKKK......",
+        "...KKBLBBLKK....",
+        "..KBLBBLBBLBK...",
+        "..KLBBLBBLBBK...",
+        ".KBBLBBLBBLBBK..",
+        ".KBLBBLBBLBBLK..",
+        "..KBBLBBLBBLK...",
+        "..KLBBLBBLBBKKKK",
+        "...KKBLBBLKK....",
+        ".....KKKKK......",
+    ],
+    "item_boost_tea": [
+        "....K..K........",
+        ".....K..K.......",
+        "................",
+        "..KKKKKKKKKK....",
+        "..KWWWWWWWWKKK..",
+        "..KWVVVVVVWK.K..",
+        "..KWVVVVVVWK.K..",
+        "..KWWVVVVWWKKK..",
+        "...KWWWWWWK.....",
+        "....KKKKKK......",
+    ],
+    "item_boost_bait": [
+        "......KK........",
+        ".....KRRK.......",
+        "....KRRRRK......",
+        "...KRRWRRRK.....",
+        "...KRRRRRRK.....",
+        "....KRRRRK......",
+        ".....KKKK.......",
+        "......KGK.......",
+        "......KGK.KK....",
+        "......KGKKGK....",
+        "......KGGGK.....",
+        ".......KKK......",
+    ],
+    "item_boost_charm": [
+        "...KK....KK.....",
+        "..KVVK..KVVK....",
+        ".KVEVVKKVVEVK...",
+        ".KVVVEVVEVVVK...",
+        "..KVVVVVVVVK....",
+        "..KVVVVVVVVK....",
+        ".KVVVEVVEVVVK...",
+        ".KVEVVKKVVEVK...",
+        "..KVVK..KVVK....",
+        "...KK....KK.....",
+    ],
+})
+
+# Things the cat wears (phase 6): "item_<key>", drawn on the cat at its head, face or neck (dress_cat() in
+# src/ui/widgets.cpp) and in the shop. Hats sit with their bottom on the head; neck things hang from their top row.
+ICONS.update({
+    "item_wear_collar": [
+        ".KKKKKKKKKKKKKKKK.",
+        "KRRRRRRRRRRRRRRRRK",
+        "KRRRRRRRRRRRRRRRRK",
+        ".KKKKKKKKKKKKKKKK.",
+        ".......KYYK.......",
+        ".......KOOK.......",
+        "........KK........",
+    ],
+    "item_wear_bow": [
+        ".KK......KK.",
+        "KAAK....KAAK",
+        "KAAAKKKKAAAK",
+        "KAAAKAAKAAAK",
+        "KAAAKKKKAAAK",
+        "KAAK....KAAK",
+        ".KK......KK.",
+    ],
+    "item_wear_bandana": [
+        "KKKKKKKKKKKKKKKKKK",
+        "KBBBBBWBBBBWBBBBBK",
+        ".KBBBBBBBBBBBBBBK.",
+        "..KBBWBBBBBBWBBK..",
+        "...KBBBBBBBBBBK...",
+        "....KBBBWBBBBK....",
+        ".....KBBBBBBK.....",
+        "......KBBBBK......",
+        ".......KBBK.......",
+        "........KK........",
+    ],
+    "item_wear_party_hat": [
+        ".....YY.....",
+        ".....KK.....",
+        "....KUYK....",
+        "....KYUK....",
+        "...KUUYYK...",
+        "...KYYUUK...",
+        "..KUUYYUUK..",
+        "..KYYUUYYK..",
+        ".KUUYYUUYYK.",
+        ".KYYUUYYUUK.",
+        "KKKKKKKKKKKK",
+    ],
+    "item_wear_glasses": [
+        ".KKKK.....KKKK.",
+        "K....KKKKK....K",
+        "K.W..K...K.W..K",
+        "K....K...K....K",
+        ".KKKK.....KKKK.",
+    ],
+    "item_wear_bell": [
+        ".KKKKKKKKKKKKKKKK.",
+        "KBBBBBBBBBBBBBBBBK",
+        "KBBBBBBBBBBBBBBBBK",
+        ".KKKKKKKKKKKKKKKK.",
+        ".......KKKK.......",
+        "......KYYWYK......",
+        "......KYYYYK......",
+        "......KOOOOK......",
+        ".......KKKK.......",
+    ],
+    "item_wear_beret": [
+        "......KK......",
+        ".....KUUK.....",
+        "..KKKUUUUKKK..",
+        ".KUUUUUUUUUUK.",
+        "KUUUUUUUUUUUUK",
+        "KUUUUUUUUUUUUK",
+        ".KKKKKKKKKKKK.",
+    ],
+    "item_wear_sunglasses": [
+        "KKKKKKKKKKKKKKK",
+        "KDWDDK...KDWDDK",
+        "KDDDDK...KDDDDK",
+        ".KDDK.....KDDK.",
+        "..KK.......KK..",
+    ],
+    "item_wear_cape": [
+        "KKKKKKKKKKKKKKKKKKKK",
+        "KRRRRRRRKYYKRRRRRRRK",
+        "KRRRRRRRKOOKRRRRRRRK",
+        "KRRRRRRRRKKRRRRRRRRK",
+        ".KRRRRRRRRRRRRRRRRK.",
+        "..KRRRRRRRRRRRRRRK..",
+        "...KKKKKKKKKKKKKK...",
+    ],
+    "item_wear_crown": [
+        "K....KK....K",
+        "KK..KYYK..KK",
+        "KYK.KYYK.KYK",
+        "KYYKYYYYKYYK",
+        "KYRYYYBYYRYK",
+        "KYYYYYYYYYYK",
+        "KOOOOOOOOOOK",
+        "KKKKKKKKKKKK",
+    ],
+    "item_wear_elder_scarf": [
+        ".KKKKKKKKKKKKKKKK.",
+        "KVEVEVEVEVEVEVEVEK",
+        "KEVEVEVEVEVEVEVEVK",
+        ".KKKKKKKKKKKKKKKK.",
+        "...KVEK...........",
+        "...KEVK...........",
+        "...KVEK...........",
+        "...KKKK...........",
+    ],
+    "item_founder_scarf": [
+        ".KKKKKKKKKKKKKKKK.",
+        "KUYUYUYUYUYUYUYUYK",
+        "KYUYUYUYUYUYUYUYUK",
+        ".KKKKKKKKKKKKKKKK.",
+        "...KUYK...........",
+        "...KYUK...........",
+        "...KUYK...........",
+        "...KKKK...........",
+    ],
+})
+
+# Fur colours (phase 6): the shop's picture is a cat's head in the coat. The colours match kCoats in
+# src/ui/widgets.cpp, which paints the cat itself.
+FURS = {
+    "fur_ginger": (0xF2, 0xA6, 0x5A),
+    "fur_grey": (0xBF, 0xC3, 0xCC),
+    "fur_cream": (0xFA, 0xEB, 0xC8),
+    "fur_night": (0x6E, 0x6E, 0x96),
+    "fur_golden": (0xFF, 0xD2, 0x5A),
+}
+FUR_HEAD = [
+    "..K........K..",
+    ".KAK......KAK.",
+    ".KPAKKKKKKAPK.",
+    "KPPPPPPPPPPPPK",
+    "KPPKPPPPPPKPPK",
+    "KPPKPPPPPPKPPK",
+    "KAPPPPKKPPPPAK",
+    ".KPPPPPPPPPPK.",
+    "..KKKKKKKKKK..",
+]
+
+
+def fur_swatch(rgb):
+    """The cat's head with its pinks swapped for the coat, shaded the way widgets.cpp does it."""
+    im = from_grid(FUR_HEAD)
+    main = (PAL["P"][0] * 3 + PAL["P"][1] * 6 + PAL["P"][2]) // 10
+    swap = {}
+    for letter in "PA":
+        c = PAL[letter]
+        bright = (c[0] * 3 + c[1] * 6 + c[2]) // 10
+        swap[c] = tuple(min(255, v * bright // main) for v in rgb) + (255,)
+    return recolour(im, swap)
+
+
+# Upgrades (phase 6): a better version of a room item, in the same spot.
+ICONS.update({
+    "item_plant_leafy": [
+        "...KK..KK..KK...",
+        "..KVVKKVVKKVVK..",
+        ".KVEVKVEEVKVEVK.",
+        "KVVEEVVEEVVEEVVK",
+        "KVEEVVEVVEVVEEVK",
+        ".KVEEKVEEVKEEVK.",
+        "..KKVEKVVKEVKK..",
+        "....KKVEEVKK....",
+        "......KEEK......",
+        "....KKKKKKKKK...",
+        "....KMMMMMMMK...",
+        "....KNNNNNNNK...",
+        ".....KMMMMMK....",
+        ".....KMMMMMK....",
+        ".....KNNNNNK....",
+        "......KKKKK.....",
+    ],
+    "item_plant_flowering": [
+        "..KK...KK...KK..",
+        ".KAAK.KYYK.KAAK.",
+        ".KAYAKKYYKKAYAK.",
+        "..KAKVKKKKVKAK..",
+        "KVVKVVEVVEVVKVVK",
+        "KVEEVVEVVEVVEEVK",
+        ".KVEEKVEEVKEEVK.",
+        "..KKVEKVVKEVKK..",
+        "....KKVEEVKK....",
+        "....KKKKKKKKK...",
+        "....KUUUUUUUK...",
+        "....KUWUUUWUK...",
+        ".....KUUUUUK....",
+        ".....KUUUUUK....",
+        ".....KUUUUUK....",
+        "......KKKKK.....",
+    ],
+    "item_clock_cuckoo": [
+        ".......KK.......",
+        ".....KKNNKK.....",
+        "...KKNNNNNNKK...",
+        ".KKNNNNNNNNNNKK.",
+        "KNNNNNKKKKNNNNNK",
+        ".KMMMKYYYYKMMMK.",
+        ".KMMMKYKYYKMMMK.",
+        ".KMMMKKKKKKMMMK.",
+        ".KMMKWWKWWWKMMK.",
+        ".KMMKWWKWWWKMMK.",
+        ".KMMKWWKKKWKMMK.",
+        ".KMMKWWWWWWKMMK.",
+        ".KMMMKKKKKKMMMK.",
+        ".KKKKKKKKKKKKKK.",
+        "......K..K......",
+        "......Y..Y......",
+    ],
+    "item_scratch_tower": [
+        ".KKKKKKKKKKKKKK.",
+        ".KAAAAAAAAAAAAK.",
+        ".KKKKKKKKKKKKKK.",
+        "...KMMK..KMMK...",
+        "...KNMK..KNMK...",
+        "...KMNKKKKMNK...",
+        "...KMKAAAAKMK...",
+        "...KNKKKKKKNK...",
+        "...KMNK..KMNK...",
+        "...KMMK..KMMK...",
+        "...KNMK..KNMK...",
+        "...KMNK..KMNK...",
+        "...KMMK..KMMK...",
+        "KKKKKKKKKKKKKKKK",
+        "KAAAAAAAAAAAAAAK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_fish_bowl_castle": [
+        "....KKKKKKKK....",
+        "...KLLLLLLLLK...",
+        "..KKKKKKKKKKKK..",
+        ".KLLLLLLLLLLLLK.",
+        "KLLLLLLLLLLLLLLK",
+        "KLLKKKLLLLK.KLLK",
+        "KLKYYYKLLKGKGKLK",
+        "KKYKYYYKLKGGGKLK",
+        "KLKYYYKLLKGKGKLK",
+        "KBLKKKLLKGGGGGKK",
+        "KBBBBBBBKGGKGGKK",
+        ".KBBBBBBKGGKGGK.",
+        "..KKKKKKKKKKKK..",
+        ".KGGGGGGGGGGGGK.",
+        ".KKKKKKKKKKKKKK.",
+    ],
+})
+
+# Expedition routes (phase 6): a little map of each, for the shop.
+def route_map(colour, mark):
+    """A folded paper map with a dashed trail and a mark at its end, 16 x 14."""
+    rows = [
+        "KKKKKKKKKKKKKKKK",
+        "KWWWWKWWWWWKWWWK",
+        "KWccWKWWWWWKWWWK",
+        "KWWcWKcWWWWKWWWK",
+        "KWWWcKWcWWWKWWWK",
+        "KWWWWKWWcWWKWWWK",
+        "KWWWWKWWWcWKWWWK",
+        "KWWWWKWWWWcKcWWK",
+        "KWWWWKWWWWWKWcWK",
+        "KWWWWKWWWWWKWWmK",
+        "KWWWWKWWWWWKWmmK",
+        "KWWWWKWWWWWKWWWK",
+        "KKKKKKKKKKKKKKKK",
+    ]
+    return [r.replace("c", colour).replace("m", mark) for r in rows]
+
+
+ICONS.update({
+    "item_route_beach": route_map("B", "Y"),
+    "item_route_tower": route_map("D", "R"),
+    "item_route_party": route_map("U", "A"),
+    "item_route_sky": route_map("L", "Y"),
+    # Trait items (phase 6): worn by a cat with that personality.
+    "item_wear_sweatband": [
+        ".KKKKKKKKKKKK.",
+        "KRRRRRRRRRRRRK",
+        "KRWWRRRRRRWWRK",
+        "KRRRRRRRRRRRRK",
+        ".KKKKKKKKKKKK.",
+    ],
+    "item_wear_bow_tie": [
+        ".KK......KK.",
+        "KBBKK..KKBBK",
+        "KBBBBKKBBBBK",
+        "KBBWBKKBWBBK",
+        "KBBBBKKBBBBK",
+        "KBBKK..KKBBK",
+        ".KK......KK.",
+    ],
+    "item_wear_reading_glasses": [
+        "...............",
+        "KKKKKK...KKKKKK",
+        "KL..LKKKKKL..LK",
+        "KLLLLK...KLLLLK",
+        "KKKKKK...KKKKKK",
+    ],
+    "item_wear_goggles": [
+        "KKKKKKKKKKKKKKKKK",
+        "KBKKKKBBBBBKKKKBK",
+        "KKLLWLKBBBKLLWLKK",
+        ".KLLLLK...KLLLLK.",
+        "..KKKK.....KKKK..",
+    ],
+})
+
+
+# Season items (phase 7): the season tracks' things, at tiers 10, 20 and 30. Their rugs are with the other rugs.
+ICONS.update({
+    "item_snow_globe": [
+        "....KKKKKK....",
+        "..KKLLWLLLKK..",
+        ".KLLWLLLLWLLK.",
+        ".KLLLLVVLLLLK.",
+        "KLWLLVVVVLLWLK",
+        "KLLLVVVVVVLLLK",
+        ".KWWWWNNWWWWK.",
+        "..KKKKKKKKKK..",
+        ".KMMMMMMMMMMK.",
+        ".KNNNNNNNNNNK.",
+        "..KKKKKKKKKK..",
+    ],
+    "item_snowflake_garland": [
+        "KKKKKKKKKKKKKKKKKKKK",
+        "..K.....K.....K.....",
+        ".WKW...WKW...WKW....",
+        "KWWWK.KWWWK.KWWWK...",
+        ".WKW...WKW...WKW....",
+        "..K.....K.....K.....",
+    ],
+    "item_wear_woolly_hat": [
+        ".....KK.....",
+        "....KWWK....",
+        "....KKKK....",
+        "...KRRRRK...",
+        "..KRRWRRRK..",
+        ".KRRRRRWRRK.",
+        "KWWWWWWWWWWK",
+        "KKKKKKKKKKKK",
+    ],
+    "item_blossom_branch": [
+        "...........KAK..",
+        "..KAK.....KAPAK.",
+        ".KAPAK.NNNNKAK..",
+        "..KAKNNN........",
+        "....NN...KAK....",
+        "NNNNN...KAPAK...",
+        ".........KAK....",
+    ],
+    "item_tulip_pot": [
+        ".KRK..KAK..KYK.",
+        "KRRRK.KAAK.KYYK",
+        "KRRRKKAAAKKYYYK",
+        ".KKK.KKKK..KKK.",
+        "..KE...E....EK.",
+        "...KE..E...EK..",
+        "..KKKKKKKKKKK..",
+        "..KMMMMMMMMMK..",
+        "...KNNNNNNNK...",
+        "....KKKKKKK....",
+    ],
+    "item_wear_flower_crown": [
+        ".KAK..KYK..KAK.",
+        "KAYAKKYRYKKAYAK",
+        ".KAKEEKYKEEKAK.",
+        "KEEEEEEEEEEEEEK",
+        "KKKKKKKKKKKKKKK",
+    ],
+    "item_beach_ball": [
+        "...KKKKKK...",
+        ".KKRRWWBBKK.",
+        "KRRRRWWBBBBK",
+        "KRRRWWWWBBBK",
+        "KYYYWWWWLLLK",
+        "KYYYYWWLLLLK",
+        ".KKYYWWLLKK.",
+        "...KKKKKK...",
+    ],
+    "item_sun_poster": [
+        "KKKKKKKKKKKKKK",
+        "KLLLLLLLLLLLLK",
+        "KLLLY.Y.YLLLLK",
+        "KLLLLYYYLLLLLK",
+        "KLLYYYYYYYLLLK",
+        "KLLLLYYYLLLLLK",
+        "KLLLY.Y.YLLLLK",
+        "KBBBBBBBBBBBBK",
+        "KKKKKKKKKKKKKK",
+    ],
+    "item_wear_sun_hat": [
+        "......KKKKKK......",
+        ".....KYYYYYYK.....",
+        ".....KRRRRRRK.....",
+        "KKKKKYYYYYYYYKKKKK",
+        "KYYYYYYYYYYYYYYYYK",
+        ".KKKKKKKKKKKKKKKK.",
+    ],
+    "item_shell_frame": [
+        "KKKKKKKKKKKKKK",
+        "KPKPPKPPKPPKPK",
+        "KKLLLLLLLLLLKK",
+        "KPLBBBBBBBBLPK",
+        "KKLBLLYLLLBLKK",
+        "KPLBBBBBBBBLPK",
+        "KKLLLLLLLLLLKK",
+        "KPKPPKPPKPPKPK",
+        "KKKKKKKKKKKKKK",
+    ],
+    "item_sandcastle": [
+        "...R...........",
+        "...KK.....KK...",
+        "..KYYK...KYYK..",
+        "..KOYK...KOYK..",
+        "..KYYKKKKKYYK..",
+        "..KYYOYYOYYYK..",
+        ".KYYYYYKKYYYYK.",
+        ".KYOYYK..KYYOK.",
+        "KKKKKKKKKKKKKKK",
+    ],
+    "item_wear_sailor_collar": [
+        "KKKKKKKKKKKKKKKK",
+        "KBWBBBKKKKBBBWBK",
+        ".KBWBBBKKBBBWBK.",
+        "..KBBBBRRBBBBK..",
+        "...KKKKRRKKKK...",
+        ".......KK.......",
+    ],
+    "item_pumpkin": [
+        "......KEK.....",
+        ".....KEEK.....",
+        "..KKKKKKKKKK..",
+        ".KOYOYYOYYOYK.",
+        "KOYYOYYOYYOYOK",
+        "KOYYOYYOYYOYOK",
+        "KOYYOYYOYYOYOK",
+        ".KOYOYYOYYOOK.",
+        "..KKKKKKKKKK..",
+    ],
+    "item_leaf_garland": [
+        "KKKKKKKKKKKKKKKKKKKK",
+        "..K......K......K...",
+        ".KOK....KRK....KYK..",
+        "KOYOK..KRRRK..KYOYK.",
+        ".KOK....KRK....KYK..",
+        "..K......K......K...",
+    ],
+    "item_wear_autumn_scarf": [
+        ".KKKKKKKKKKKKKKKK.",
+        "KROROROROROROROROK",
+        "KORORORORORORORORK",
+        ".KKKKKKKKKKKKKKKK.",
+        "...KROK...........",
+        "...KORK...........",
+        "...KKKK...........",
+    ],
+    "item_star_lantern": [
+        "......KK......",
+        "......KK......",
+        "....KKKKKK....",
+        "...KYYYYYYK...",
+        "..KYYYWWYYYK..",
+        "KKKYYWWWWYYKKK",
+        "..KYYYWWYYYK..",
+        "...KYYKKYYK...",
+        "...KYK..KYK...",
+        "...KK....KK...",
+    ],
+    "item_gift_pile": [
+        "....KAK........",
+        "...KKKKK.......",
+        "...KRYRK..KYK..",
+        "...KRYRK.KKKKK.",
+        "KKKKKKKKKKBYBK.",
+        "KUUYUUKVVYVVBK.",
+        "KUUYUUKVVYVVBK.",
+        "KKKKKKKKKKKKKK.",
+    ],
+    "item_wear_antlers": [
+        "KNK.KNK...KNK.KNK",
+        ".KNKNK.....KNKNK.",
+        "..KNNK.....KNNK..",
+        "...KNK.....KNK...",
+        "....KKKRRRKK.....",
+        "......KRRRK......",
+    ],
+})
+
+# Scenes (phase 6): a whole other room for Home. Until there is art they are the room of art/view_home.png with
+# its own wall pattern and a tint over everything; "item_<key>" is the shop's swatch. pattern(x, y) gives a palette
+# letter, tint is the colour mixed in (as in the wallpapers, only the plain wall gets the pattern).
+SCENES = {
+    "scene_garden": (lambda x, y: "W" if ((x // 6) * 5 + (y // 5) * 3) % 17 == 0 else "L", (0x7B, 0xD8, 0x8F)),
+    "scene_bedroom": (lambda x, y: "U" if (x + y) % 10 < 2 else "P", (0xB7, 0x9C, 0xFF)),
+    "scene_attic": (lambda x, y: "N" if y % 9 == 0 or (x + 5 * (y // 9)) % 17 == 0 else "M", (0xC9, 0x8A, 0x5A)),
+    "scene_castle": (lambda x, y: "D" if y % 8 == 0 or (x + 6 * ((y // 8) % 2)) % 12 == 0 else "G", (0x73, 0x68, 0x80)),
+}
+SCENE_TINT = 0.35  # how much of the tint colour is mixed into the room
+
+
+def tinted(im, rgb):
+    px = im.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b, a = px[x, y]
+            px[x, y] = (int(r + (rgb[0] - r) * SCENE_TINT), int(g + (rgb[1] - g) * SCENE_TINT),
+                        int(b + (rgb[2] - b) * SCENE_TINT), a)
+    return im
+
+
+def scene_swatch(pattern, rgb):
+    """The scene's wall over a floor of its tint, 16 x 16 with an outline."""
+    im = from_grid(wallpaper_swatch(pattern))
+    px = im.load()
+    for y in range(im.height * 2 // 3, im.height - 2):
+        for x in range(2, im.width - 2):
+            px[x, y] = rgb + (255,)
+    return im
+
+
+# Wallpapers: "item_<key>" is a swatch for the shop, "view_<key>" Home's background (the room from art/view_home.png
+# with its plain wall replaced by the pattern). pattern(x, y) gives a palette letter.
+WALLPAPERS = {
+    "wall_stripes": lambda x, y: "A" if x % 8 < 3 else "P",
+    "wall_dots": lambda x, y: "U" if x % 8 == 3 and y % 8 == 3 or (x + 4) % 8 == 3 and (y + 4) % 8 == 3 else "W",
+    "wall_wood": lambda x, y: "N" if x % 12 == 0 or (y + 7 * (x // 12)) % 23 == 0 else "M",
+    "wall_stars": lambda x, y: "Y" if (x * 7 + y * 13) % 53 == 0 else "B",
+    "wall_tiles": lambda x, y: "G" if x % 10 == 0 or y % 10 == 0 else "L",
+    "wall_night": lambda x, y: "W" if (x * 11 + y * 17) % 71 == 0 else ("U" if (x * 5 + y * 3) % 97 == 0 else "D"),
+}
+WALL_COLOUR = (214, 241, 253, 255)  # the plain wall in art/view_home.png
+
+
+def wallpaper_swatch(pattern):
+    """A 16 x 16 square of the wallpaper with an outline, for the shop."""
+    rows = []
+    for y in range(16):
+        rows.append("".join("K" if x in (0, 15) or y in (0, 15) else pattern(x * 3, y * 3) for x in range(16)))
+    return rows
+
+
+def wallpaper_view(pattern):
+    """Home's background with the wallpaper up, or None without the room's art."""
+    p = ART / "view_home.png"
+    if not p.exists():
+        return None
+    im = Image.open(p).convert("RGBA")
+    # Only the wall itself: the plain colour joined to the top corners (the floor and window share the colour).
+    todo = [(0, 0), (im.width - 1, 0), (20, 30), (im.width - 20, 30)]
+    seen = set()
+    while todo:
+        x, y = todo.pop()
+        if (x, y) in seen or not (0 <= x < im.width and 0 <= y < im.height) or im.getpixel((x, y)) != WALL_COLOUR:
+            continue
+        seen.add((x, y))
+        todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+    for x, y in seen:
+        im.putpixel((x, y), PAL[pattern(x, y)])
+    return im
+
+
 
 def rug(fill, edge, motif):
     """A flat oval rug for the floor under the cat, 72 x 10: wide enough to show either side of its feet.
@@ -635,10 +1587,41 @@ def rug(fill, edge, motif):
 
 # Room items that are rugs (see rug() above); added to ICONS below.
 RUGS = {
+    "item_rug_stripes": rug("L", "B", lambda x, y: "W" if x % 8 in (3, 4) else None),
+    "item_rug_moon": rug("D", "U", lambda x, y: "Y" if (x % 18 in (8, 9) and y in (3, 4, 5, 6)) or
+                         (x % 18 == 10 and y in (3, 6)) else None),
+    "item_rug_cloud": rug("W", "L", lambda x, y: "L" if (x % 14 - 7) ** 2 + 4 * (y - 5) ** 2 in (9, 10, 13) else None),
     "item_rug_round": rug("P", "A", lambda x, y: "A" if x % 12 in (5, 6) else None),
     "item_rug_star": rug("B", "L", lambda x, y: "Y" if (x % 12 == 6 and y in (4, 5)) or
                          (x % 12 in (5, 7) and y in (4, 5) and x % 24 == 6) else None),
     "item_rug_royal": rug("R", "Y", lambda x, y: "Y" if abs(x - 35.5) + 2 * abs(y - 4.5) < 6 else None),
+    # Seasonal stock (phase 7): each season's rug, sold only in its season.
+    "item_rug_snow": rug("W", "L", lambda x, y: "L" if (x * 7 + y * 5) % 11 == 0 else None),
+    "item_rug_blossom": rug("P", "A", lambda x, y: "A" if x % 10 in (4, 5) and y in (4, 5) else None),
+    "item_rug_sun": rug("Y", "O", lambda x, y: "O" if abs(x - 35.5) + 3 * abs(y - 4.5) < 9 else None),
+    "item_rug_sea": rug("B", "L", lambda x, y: "L" if (x + 2 * (y % 3)) % 9 == 0 else None),
+    "item_rug_harvest": rug("M", "N", lambda x, y: "O" if x % 9 == 4 else None),
+    # The elder's portrait: the cat's face in a gold frame, with a little name plate
+    "item_elder_portrait": [
+        "KKKKKKKKKKKKKKKK",
+        "KYYYYYYYYYYYYYYK",
+        "KYKKKKKKKKKKKKYK",
+        "KYKUUUUUUUUUUKYK",
+        "KYKUKKUUUUKKUKYK",
+        "KYKKPPKUUKPPKKYK",
+        "KYKKPPPKKPPPKKYK",
+        "KYKKPPPPPPPPKKYK",
+        "KYKKPKPPPPKPKKYK",
+        "KYKKPPPAAPPPKKYK",
+        "KYKKAPPPPPPAKKYK",
+        "KYKUKPPPPPPKUKYK",
+        "KYKUUKKKKKKUUKYK",
+        "KYKUUUUUUUUUUKYK",
+        "KYKKKKKKKKKKKKYK",
+        "KYYYYOOOOOOYYYYK",
+        "KKKKKKKKKKKKKKKK",
+    ],
+    "item_rug_starlight": rug("D", "U", lambda x, y: "Y" if (x * 5 + y * 11) % 17 == 0 else None),
 }
 
 
@@ -678,6 +1661,7 @@ def main():
         "heavy": load_art("cat_heavy_s0") or make_heavy(idle),
         "unwell": load_art("cat_unwell_s0") or make_unwell(idle),
         "restless": load_art("cat_restless_s0") or make_restless(idle),
+        "hungry": load_art("cat_hungry_s0") or make_hungry(idle),
     }
 
     written = []
@@ -690,11 +1674,31 @@ def main():
             written.append(name)
 
     ICONS.update(RUGS)
+    for key, pattern in WALLPAPERS.items():
+        ICONS["item_" + key] = wallpaper_swatch(pattern)
+        if not (ART / f"view_{key}.png").exists():
+            view = wallpaper_view(pattern)
+            if view is not None:
+                view.save(OUT / f"view_{key}.png")
+                written.append(f"view_{key}")
     for name, rows in ICONS.items():
         if (ART / f"{name}.png").exists():
             continue
         from_grid(rows).save(OUT / f"{name}.png")
         written.append(name)
+    for key, (pattern, rgb) in SCENES.items():
+        if not (ART / f"item_{key}.png").exists():
+            scene_swatch(pattern, rgb).save(OUT / f"item_{key}.png")
+            written.append(f"item_{key}")
+        if not (ART / f"view_{key}.png").exists():
+            view = wallpaper_view(pattern)
+            if view is not None:
+                tinted(view, rgb).save(OUT / f"view_{key}.png")
+                written.append(f"view_{key}")
+    for key, rgb in FURS.items():
+        if not (ART / f"item_{key}.png").exists():
+            fur_swatch(rgb).save(OUT / f"item_{key}.png")
+            written.append(f"item_{key}")
 
     print(f"wrote {len(written)} placeholder sprites to {OUT.relative_to(ROOT)}")
 

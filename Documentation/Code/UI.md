@@ -6,7 +6,8 @@ The screen is round and 466 × 466 pixels; anything outside the circle can't be 
 ## Pages and overlays
 
 A **page** is one screen in the row you swipe through. An **overlay** is a full-screen pop-up
-that covers the pages until it's closed.
+that covers the pages until it's closed. While any overlay is open the pages are hidden, so LVGL doesn't draw them
+under it (`hide_pages_under_overlays()` in `ui.cpp`): an overlay must therefore be opaque and cover the whole screen.
 
 ```
                      column 0    1          2       3       4       5       6
@@ -14,11 +15,18 @@ that covers the pages until it's closed.
   row 0 (swipe ←→):  Weigh-in  Activity   HOME    Tasks   Focus   Alarm   Settings
   row 1 (swipe ↑):   Plan                 Shop
 
-  Overlays: Progress (from Home's status line), New task (from Tasks and Session tasks), Wi-Fi and Battery
+  Overlays: Progress (from Home's status line), Trophies and Season (from Progress; Back returns to it),
+            New task (from Tasks and Session tasks), Wi-Fi and Battery
             (from Settings), Focus setup and Session tasks (from Focus), Alarm ringing and Focus check-in
             (by themselves), and the daily ceremonies: Morning card, Wrap-up and Report card (when the screen
-            wakes, see below)
+            wakes, see below), and Update (at start-up, when an update is on the memory card)
 ```
+
+The **Update** overlay (`overlays/update.cpp`) opens at start-up when `updates::init()` found an update on the
+memory card, or as soon as a download (`updates::download()`, by itself once a day or from Settings > Updates >
+Check now) has put one there, and it is a good time (`updates::good_time()`: no alarm ringing, no focus session or activity, and the
+battery at `kUpdateMinBattery` or on USB power). It asks first; Update applies it on the storage task and shows each
+step with a bar, and Later closes it until the next start-up. If a check fails it says what and nothing changes.
 
 The **Focus** page (`pages/pomodoro.cpp`) is a pomodoro timer that doubles as a sign: during a focus round the
 whole page is red with BUSY, in a break green with BREAK, and the sign stays, big, on the dimmed screen. After a
@@ -105,7 +113,8 @@ const Page tasks_page = {                       // 4. tie it together
 The swipe directions and page dots are worked out from the layout for you. Columns must not have gaps.
 
 While the pages slide, `ui.cpp` draws each page on screen once into a picture (a snapshot, 434 KB) and slides
-the picture instead, because redrawing whole pages every frame is too slow on the board. The page's widgets are
+the picture instead (two at most: "on screen" means inside the tileview, which the dimmed screen's burn-in shift
+moves a few pixels), because redrawing whole pages every frame is too slow on the board. The page's widgets are
 hidden until the pages stop, so nothing on a page moves during a swipe. That is why `create()` gets a box
 inside the tile rather than the tile itself: it can be hidden in one go.
 
@@ -142,7 +151,7 @@ Everything here is declared in [page.hpp](../../src/ui/page.hpp) and [widgets.hp
 ### Talking to the game
 | | |
 | :--- | :--- |
-| `game()` | The game. Call actions (`game().drink(now())`) and read data (`game().state.coins`). |
+| `game()` | The game. Call actions (`game().drink(now())`) and read data (`game().state.wallet.coins`). |
 | `now()` | The current time, to pass to the game. |
 | `hw()` | The device: `speech_begin()`, `calibrate_motion()`, `tone(...)`. |
 
@@ -199,7 +208,8 @@ To use a variable inside the lambda, list it in the brackets: `[i] { tap_row(i);
 | `go_to(tasks_page)` / `go_home()` | change page |
 | `open_overlay(progress_overlay)` / `close_overlay(...)` | open or close an overlay |
 | `toast("Saved!")` | a pop-up message |
-| `toast_undo("Glass 2 of 8", [] { game().undo_drink(now()); })` | a pop-up with an Undo button |
+| `toast_undo("Glass 2 of 8", [] { game().undo_drink(now()); })` | a pop-up with an Undo button. What the tap earned (the `Earned` events `update()` hands out after it) is added as a second line, "+5 XP +1 coin" |
+| `toast_action("Walk: 30 min saved")` | for a pop-up a game event shows (in `notifications.cpp`, `action = true`) that is still an action's own: it gets the second line too |
 | `sound("reward")` | a sound effect (the list is in `sound.cpp`) |
 | `format("%d min", n)` | printf into a `std::string` |
 | `clock_text(minute)` / `date_text(day)` | `"17:05"` / `"3 Mar"` |
@@ -311,6 +321,14 @@ each size ready-made: a cat is stored at 192 px (scale 2) and 128 px as `<name>_
 boss is stored as-is (scale 1) and doubled as `<name>_2x` (scale 2). `sprite()` and `set_sprite()` pick the
 right one. Draw cat art at 128 or 256 px; `png2c.py` makes both sizes with nearest-neighbour. 192 px is 1.5× the
 128 px art, so every other art pixel is repeated (or, from 256 px art, dropped) rather than blurred.
+
+**Where a sprite comes from** ([assets.cpp](../../src/ui/assets.cpp)): built into the firmware, or from the asset
+pack on the memory card (Platform.md, "The build"). `sprite()` and `set_sprite()` ask `assets::find_sprite()`.
+A sprite from the pack is read on the storage task, never while LVGL draws; until it arrives the image already has
+its size (the pack knows it) and `set_sprite()` keeps the old picture, then a timer gives it the new one. The pack's
+sprites stay in PSRAM while an image shows them; others are dropped, oldest first, past 2 MB. Without a card only
+the built-in set exists: backgrounds are black and a cat shows its idle pose for every mood. A sprite name the
+art doesn't have at all still logs a warning (and fails the smoke test).
 
 Indexed pictures (I4/I8) are small in flash but slow to draw, because LVGL decodes them on every redraw. So when
 a sprite at least 128 px wide is shown, `widgets.cpp` makes an RGB565A8 copy of it in RAM (about 111 KB for a

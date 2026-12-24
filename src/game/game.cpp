@@ -8,14 +8,21 @@ namespace pet {
 
 void Game::new_game(Time now) {
   state = State{}; // everything back to its starting value
-  state.adopted_at = now;
-  state.last_day = day_of(now);
   state.water_goal = balance::kWaterGoalGlasses;
   state.activity_goal = balance::kActivityGoalMin;
   state.vitamins.push_back({"Multivitamin", balance::kDefaultVitaminMin});
   state.plan.pace = balance::kDefaultPaceKgWeek;
   state.settings.focus_minutes = balance::kFocusMinutes;
+  begin(now);
+}
+
+void Game::begin(Time now) {
+  state.adopted_at = now;
+  state.last_day = day_of(now);
   update_weekly_boss(state.last_day);
+  if (state.founder) give_founder_items(); // features/catalog.cpp
+  start_pantry();                          // features/pantry.cpp
+  started_over_ = false;
   events_.clear();
   needs_save = true;
 }
@@ -28,12 +35,20 @@ void Game::tick(Time now) {
     // Work out the streaks for each day that ended, then forget very old days.
     for (int d = std::max(state.last_day, today - balance::kKeepDays); d < today; d++) close_day(d);
     state.last_day = today;
-    state.days.erase(state.days.begin(), state.days.lower_bound(today - balance::kKeepDays));
+    auto keep = state.days.lower_bound(today - balance::kKeepDays);
+    for (auto old = state.days.begin(); old != keep; ++old) {
+      archive_day(old->second);                             // features/trophies.cpp: into the lifetime totals
+      archived_days_ += day_lines(old->first, old->second); // save.cpp: for the day archive on the card
+    }
+    state.days.erase(state.days.begin(), keep);
     update_weekly_boss(today);
     emit(EventType::NewDay, today);
   }
 
+  if (week_of_day(state.last_day) != state.featured.week) pick_featured(state.last_day); // features/catalog.cpp
+
   // Each feature checks its own reminders and timers.
+  tick_season(now);            // features/seasons.cpp (first: a new season starts its track before any XP)
   tick_water(now);             // features/water.cpp
   tick_vitamins(now);          // features/vitamins.cpp
   tick_weigh_in_reminder(now); // features/weight.cpp
@@ -43,7 +58,15 @@ void Game::tick(Time now) {
   tick_activity_reminder(now); // features/activity.cpp
   tick_focus(now);             // features/focus.cpp
   tick_pomodoro(now);          // features/pomodoro.cpp
+  tick_meals(now);             // features/pantry.cpp
   update_body_stage(now);      // features/weight.cpp
+
+  // Once a minute, the trophies: focus rounds and expeditions end by themselves (features/trophies.cpp).
+  int minute = (int)(now / kMinute);
+  if (minute != last_trophy_check_) {
+    last_trophy_check_ = minute;
+    check_trophies(today);
+  }
 }
 
 // ------------------------------------------------------------ day logs

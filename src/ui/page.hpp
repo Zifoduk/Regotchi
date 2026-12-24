@@ -61,10 +61,13 @@ extern const Page cat_status_page;  // pages/cat_status.cpp
 extern const Page pomodoro_page;    // pages/pomodoro.cpp (the Focus page)
 
 extern const Overlay progress_overlay;       // overlays/progress.cpp
+extern const Overlay trophies_overlay;       // overlays/trophies.cpp
+extern const Overlay season_overlay;         // overlays/season.cpp
 extern const Overlay new_task_overlay;       // overlays/new_task.cpp
 extern const Overlay alarm_ringing_overlay;  // overlays/alarm_ringing.cpp
 extern const Overlay wifi_overlay;           // overlays/wifi.cpp
 extern const Overlay battery_overlay;        // overlays/battery.cpp
+extern const Overlay update_overlay;         // overlays/update.cpp
 extern const Overlay pomodoro_setup_overlay; // overlays/pomodoro_setup.cpp
 extern const Overlay pomodoro_tasks_overlay; // overlays/pomodoro_tasks.cpp
 // Opens by itself after a focus round, while no round runs (see pomodoro_check_in below).
@@ -75,8 +78,13 @@ extern const Overlay morning_card_overlay; // overlays/morning_card.cpp
 extern const Overlay wrap_up_overlay;      // overlays/wrap_up.cpp
 extern const Overlay report_card_overlay;  // overlays/report_card.cpp
 
+// Change a page's background picture (ui.cpp). Home shows the room's wallpaper this way.
+void set_page_background(const Page& page, const std::string& name);
+
 // Extra things one page offers another.
 void settings_scroll_to_plan(); // pages/settings.cpp: show the Weight plan settings
+void shop_show_pantry();        // pages/shop.cpp: open the Shop on its Pantry tab
+void home_greet();              // pages/home.cpp: the cat hops and sends a heart (a close cat greets you on wake)
 // overlays/new_task.cpp: open New task so the task it saves also joins the focus session (then back to
 // Session tasks)
 void new_task_for_focus();
@@ -105,6 +113,8 @@ void dismiss_evening_recap(); // close it for tonight
 void toast(const std::string& text);
 // The same, with an Undo button that runs `undo` if tapped.
 void toast_undo(const std::string& text, std::function<void()> undo);
+// A message that is an action's own though a game event shows it (an activity saved): what it earned is added.
+void toast_action(const std::string& text);
 // A named sound effect: "tap", "drink", "reward", "fanfare"... (the list is in sound.cpp).
 void sound(const char* name);
 void preview_sound(pet::SoundGroup group); // a short sample at that group's volume

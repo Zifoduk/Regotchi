@@ -2,13 +2,16 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <mutex>
 #include <sstream>
 
+#include "esp_crt_bundle.h"
 #include "esp_event.h"
+#include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
@@ -32,6 +35,11 @@ constexpr size_t kMaxNetworks = 5;       // remembered
 constexpr size_t kMaxFound = 12;         // shown after a scan
 constexpr int kConnectTimeoutMs = 15000; // per network
 constexpr int kRetryMs = 60000;          // between rounds when nothing connected
+constexpr int kHttpTimeoutMs = 10000;    // a download gives up when the server says nothing for this long
+constexpr size_t kHttpPieceBytes = 8192; // read from the connection at a time (in PSRAM)
+constexpr uint32_t kNetworkStack = 8192; // the network task's stack (internal RAM, only while a download runs):
+                                         // room for a TLS handshake
+constexpr int kMaxRedirects = 5;         // a file host often sends the download on to another address
 
 // Set by the event handler and the main loop, waited on by the Wi-Fi task.
 constexpr EventBits_t kConnected = 1 << 0;    // got an IP address
@@ -226,7 +234,97 @@ void remember(const std::string& ssid, const std::string& password) {
   save_networks(s_networks);
 }
 
+// The network task: runs one job, then ends.
+void network_task(void* arg) {
+  auto* job = (std::function<void()>*)arg;
+  (*job)();
+  delete job;
+  vTaskDelete(nullptr);
+}
+
+// One GET on an open client: the status, then the body to piece. The body starts at byte from of the file.
+bool http_fetch(esp_http_client_handle_t client, const std::string& url, uint64_t from,
+                const std::function<bool(const uint8_t*, size_t)>& piece, std::string& why) {
+  int status = 0;
+  for (int redirects = 0;; redirects++) {
+    if (esp_http_client_open(client, 0) != ESP_OK) {
+      why = "can't reach " + url;
+      return false;
+    }
+    esp_http_client_fetch_headers(client);
+    status = esp_http_client_get_status_code(client);
+    bool moved = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    if (!moved) break;
+    if (redirects == kMaxRedirects || esp_http_client_set_redirection(client) != ESP_OK) {
+      why = url + ": too many redirects";
+      return false;
+    }
+    esp_http_client_close(client); // and open the address it was sent on to (the Range header goes with it)
+  }
+  // 206: the part asked for. 200: the whole file, so a server that can't send part of one still works (the bytes
+  // before from are dropped).
+  uint64_t skip = status == 200 ? from : 0;
+  if (status != 200 && !(status == 206 && from > 0)) {
+    why = url + ": the server said " + std::to_string(status);
+    return false;
+  }
+  std::vector<uint8_t> buffer(kHttpPieceBytes);
+  for (;;) {
+    int got = esp_http_client_read(client, (char*)buffer.data(), (int)buffer.size());
+    if (got < 0 || (got == 0 && !esp_http_client_is_complete_data_received(client))) {
+      why = url + ": the connection broke";
+      return false;
+    }
+    if (got == 0) return true;
+    size_t dropped = (size_t)std::min<uint64_t>(skip, (uint64_t)got);
+    skip -= dropped;
+    if ((size_t)got > dropped && !piece(buffer.data() + dropped, (size_t)got - dropped)) {
+      why = url + ": stopped";
+      return false;
+    }
+  }
+}
+
 } // namespace
+
+bool network_run_job(std::function<void()> job) {
+  auto* copy = new std::function<void()>(std::move(job));
+  if (xTaskCreate(network_task, "network", kNetworkStack, copy, 1, nullptr) == pdPASS) return true;
+  ESP_LOGE(TAG, "the network task couldn't start");
+  delete copy;
+  return false;
+}
+
+bool wifi_http_get(const std::string& url, uint64_t from, const std::function<bool(const uint8_t*, size_t)>& piece,
+                   std::string& why) {
+  if (!s_started || !has_bits(kConnected)) {
+    why = "not connected to Wi-Fi";
+    return false;
+  }
+  esp_http_client_config_t config = {};
+  config.url = url.c_str();
+  config.timeout_ms = kHttpTimeoutMs;
+  // https://: the server's certificate must chain to one of the common root certificates built in (ESP-IDF's
+  // bundle). An http:// address that redirects to https:// gets the same check.
+  config.crt_bundle_attach = esp_crt_bundle_attach;
+  esp_http_client_handle_t client = esp_http_client_init(&config);
+  if (!client) {
+    why = "out of memory";
+    return false;
+  }
+  char range[32];
+  if (from > 0) {
+    std::snprintf(range, sizeof range, "bytes=%llu-", (unsigned long long)from);
+    esp_http_client_set_header(client, "Range", range);
+  }
+  // The radio naps between beacons to save power, which makes a download several times slower: not while fetching.
+  esp_wifi_set_ps(WIFI_PS_NONE);
+  bool ok = http_fetch(client, url, from, piece, why);
+  esp_wifi_set_ps(WIFI_PS_MIN_MODEM); // the default once connected
+  esp_http_client_close(client);
+  esp_http_client_cleanup(client);
+  return ok;
+}
 
 void wifi_start() {
   setenv("TZ", kTimezone, 1);

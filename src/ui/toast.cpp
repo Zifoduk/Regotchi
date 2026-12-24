@@ -3,6 +3,11 @@
 // button stays up a little longer, and shows straight away: only the newest action
 // can be undone, so it replaces older Undo messages, and a plain message it cuts
 // short shows again after it.
+//
+// One pop-up per action: what a tap earned, from every source at once (the habit, a quest, a Perfect Day...), is
+// added to that action's own message, on a line of its own: "+5 XP +3 coins" (toast_rewards, from ui.cpp's update()).
+// The action's message is the one a tap shows, or one marked by toast_action().
+#include <algorithm>
 #include <deque>
 
 #include "ui/ui.hpp"
@@ -15,6 +20,7 @@ static const uint32_t kShowWithUndoMs = 4000;
 struct Message {
   std::string text;
   std::function<void()> undo; // empty if there is no Undo button
+  int id = 0;
 };
 
 static lv_obj_t* s_toast = nullptr; // the pink pill
@@ -24,6 +30,10 @@ static std::deque<Message> s_waiting; // messages not shown yet
 static std::function<void()> s_undo;  // what Undo does for the message on screen
 static std::string s_shown;           // the text of the message on screen
 static uint32_t s_hide_at = 0;        // when the message on screen goes away
+static int s_shown_id = 0;            // the message on screen
+static int s_last_id = 0;
+static int s_action_id = 0; // the action's own message, since the last toast_rewards() (0 = none)
+static int s_events = 0;    // above 0 while the game's events are shown: their messages aren't an action's
 
 static bool on_screen() {
   return !lv_obj_has_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
@@ -39,6 +49,7 @@ static void show_next() {
   s_waiting.pop_front();
   lv_label_set_text(s_text, message.text.c_str());
   s_shown = message.text;
+  s_shown_id = message.id;
   s_undo = std::move(message.undo);
   bool has_undo = (bool)s_undo;
   show(s_undo_button, has_undo);
@@ -47,7 +58,9 @@ static void show_next() {
   s_hide_at = lv_tick_get() + (has_undo ? kShowWithUndoMs : kShowMs);
 }
 
-static void add(Message message) {
+static void add(Message message, bool action) {
+  message.id = ++s_last_id;
+  if (action || s_events == 0) s_action_id = message.id;
   if (!message.undo) {
     s_waiting.push_back(std::move(message));
     if (!on_screen()) show_next();
@@ -56,16 +69,38 @@ static void add(Message message) {
   // Older Undo messages can no longer undo anything: drop the waiting ones.
   std::erase_if(s_waiting, [](const Message& waiting) { return (bool)waiting.undo; });
   // A plain message on screen is cut short and shows again afterwards; an Undo one is simply replaced.
-  if (on_screen() && !s_undo) s_waiting.push_front({s_shown, nullptr});
+  if (on_screen() && !s_undo) s_waiting.push_front({s_shown, nullptr, s_shown_id});
   s_waiting.push_front(std::move(message));
   show_next();
 }
 
 void toast(const std::string& text) {
-  add({text, nullptr});
+  add({text, nullptr}, false);
 }
 void toast_undo(const std::string& text, std::function<void()> undo) {
-  add({text, std::move(undo)});
+  add({text, std::move(undo)}, false);
+}
+void toast_action(const std::string& text) {
+  add({text, nullptr}, true);
+}
+
+void toast_events_begin() {
+  s_events++;
+}
+
+void toast_rewards(const std::string& rewards) {
+  s_events = std::max(0, s_events - 1);
+  if (s_events > 0) return; // an update inside an update: the outer one adds them
+  int id = s_action_id;
+  s_action_id = 0;
+  if (rewards.empty() || id == 0) return;
+  if (on_screen() && s_shown_id == id) {
+    s_shown += "\n" + rewards;
+    lv_label_set_text(s_text, s_shown.c_str());
+    return;
+  }
+  for (Message& waiting : s_waiting)
+    if (waiting.id == id) waiting.text += "\n" + rewards;
 }
 
 void toast_init() {
