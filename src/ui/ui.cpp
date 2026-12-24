@@ -540,6 +540,14 @@ void dismiss_evening_recap() {
   close_overlay(report_card_overlay);
 }
 
+// After an update: what is new, until it is dismissed. Not over something open, nor over a focus session's sign.
+static bool present_whats_new() {
+  if (updates::new_releases().empty() || overlay_open()) return false;
+  if (s_game->state.pomodoro.phase != pet::PomodoroPhase::Off) return false;
+  open_overlay(whats_new_overlay);
+  return true;
+}
+
 void set_screen(Screen screen) {
   // app.cpp calls this on every loop, so a pop-up's wake request is only true for the wake it caused.
   bool by_popup = s_woken_by_popup;
@@ -547,7 +555,8 @@ void set_screen(Screen screen) {
   if (screen == s_screen) return;
   bool waking = screen == Screen::Awake;
   s_screen = screen;
-  if (waking && !by_popup) present_ceremony(); // a reminder waking the screen must not be covered by a card
+  // A reminder waking the screen must not be covered by a card. What's new goes first: the ceremony waits a wake.
+  if (waking && !by_popup && !present_whats_new()) present_ceremony();
   // A cat you are close to says hello when you pick it up (not when a reminder lights the screen).
   if (waking && !by_popup && !overlay_open() && current_place().page == &home_page &&
       s_game->bond_level() >= pet::balance::kBondGreetLevel)
@@ -634,7 +643,10 @@ void init(pet::Game* game, hal::Platform* hw) {
   sound_init();
   s_ready = true;
   update();
-  if (updates::offered() && updates::good_time()) open_overlay(update_overlay);
+  if (updates::offered() && updates::good_time())
+    open_overlay(update_overlay);
+  else if (present_whats_new())
+    update();
 }
 
 } // namespace ui

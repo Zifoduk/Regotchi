@@ -12,6 +12,7 @@ Another run checks that a save the simulator can't read is kept as the backup an
 that a version 1 save starts a new founder's game with its settings, kept as the backup.
 The last puts a signed update package on the card (tools/make_update.py), first with its signature broken, then
 with a damaged firmware, then whole, and taps Update.
+Another run pretends to be a release just installed, and checks that What's new shows until it is dismissed.
 The screenshots stay in the output folder (one subfolder per run) so you can look at them afterwards.
 """
 import shutil
@@ -259,6 +260,54 @@ def check_update(out_dir):
     return problems
 
 
+def check_whats_new(out_dir):
+    """After an update (from the log older firmware wrote), What's new shows until it is dismissed, then not again."""
+    name = "whats_new"
+    folder = out_dir / name
+    shutil.rmtree(folder, ignore_errors=True)
+    pet = folder / "card" / "PET"
+    pet.mkdir(parents=True)
+    (pet / "UPDATES.TXT").write_text("installed v1.0.2 over v1.0.0\n")
+    seen = pet / "SEEN.TXT"
+    problems = []
+
+    def go(script, firmware="v1.0.2"):
+        args = [str(SIM), "--headless", "--save", str(folder / "save.txt"), "--start", "2026-12-20 13:30",
+                "--card", str(folder / "card"), "--firmware", firmware, "--script", script.format(dir=folder)]
+        result = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT_S)
+        output = result.stdout + result.stderr
+        with open(folder / "output.txt", "a") as log:
+            log.write(f"$ {script}\n{output}\n")
+        if result.returncode != 0:
+            problems.append(f"the simulator exited with {result.returncode}")
+        problems.extend(f"LVGL logged: {line.strip()}" for line in output.splitlines()
+                        if "[Warn]" in line or "[Error]" in line)
+
+    def same(one, other):
+        return (folder / f"{one}.bmp").read_bytes() == (folder / f"{other}.bmp").read_bytes()
+
+    # Left alone it closes as the device goes Home, comes back on the next wake, and "Got it" dismisses it.
+    # (The first wait lets the reminder pop-ups over it go.)
+    go(f"wait 12000; shot {{dir}}/start.bmp; wait 62000; {WAKE}; shot {{dir}}/wake.bmp; screen What's new;"
+       " wait 300; shot {dir}/opened.bmp")
+    if is_blank(folder / "start.bmp") or not same("start", "opened") or not same("wake", "opened"):
+        problems.append("What's new did not show at start-up and again on the next wake")
+    if seen.exists():
+        problems.append("What's new counts as seen without being dismissed")
+    go("wait 500; tap 233 384; wait 500; shot {dir}/dismissed.bmp")
+    if not seen.exists() or seen.read_text() != "v1.0.2\n" or same("start", "dismissed"):
+        problems.append("Got it did not dismiss What's new")
+    go("wait 500; shot {dir}/restarted.bmp")
+    if same("start", "restarted"):
+        problems.append("What's new showed again after it was dismissed")
+    go("wait 500", firmware="v1.0.1")
+    if seen.read_text() != "v1.0.1\n":
+        problems.append("after a roll-back, the next update would not tell of the failed one's changes")
+
+    print(f"{name}: {'ok' if not problems else 'failed'}, screenshots in {folder}")
+    return problems
+
+
 def check_room(out_dir):
     """The 9-day save with a wallpaper up and a new item placed (saved by key): Home must show them, and the Shop's
     Walls tab must list the wallpapers. A picture that can't be found makes LVGL log a warning, which fails."""
@@ -305,6 +354,12 @@ if __name__ == "__main__":
     if problems:
         failed = True
         print((out_dir / "backup" / "output.txt").read_text())
+    problems = check_whats_new(out_dir)
+    for problem in problems:
+        print(f"  FAIL whats_new: {problem}")
+    if problems:
+        failed = True
+        print((out_dir / "whats_new" / "output.txt").read_text())
     if PACK:
         problems = check_update(out_dir)
         for problem in problems:

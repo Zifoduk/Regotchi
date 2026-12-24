@@ -35,6 +35,7 @@ idf_component_register(
     ${SHARED_SOURCES}
     ${GEN_DIR}/sprites.c
     ${GEN_DIR}/clips.c
+    ${GEN_DIR}/release_notes.cpp
   INCLUDE_DIRS . ${ROOT}/src ${GEN_DIR}
   REQUIRES waveshare__esp32_s3_touch_amoled_1_75 waveshare__qmi8658 lvgl__lvgl
            nvs_flash esp_timer esp_driver_i2c esp_driver_usb_serial_jtag
@@ -63,6 +64,13 @@ add_custom_command(
   COMMAND ${python} -I ${ROOT}/tools/wav2c.py --out ${GEN_DIR} --builtin ${PET_BUILTIN_ART}
   DEPENDS ${AUDIO_WAVS} ${ROOT}/tools/wav2c.py
   COMMENT "Converting sound clips")
+
+# What each release changed (CHANGELOG.md), for the What's new screen.
+add_custom_command(
+  OUTPUT ${GEN_DIR}/release_notes.cpp
+  COMMAND ${python} -I ${ROOT}/tools/changelog.py --out ${GEN_DIR}/release_notes.cpp
+  DEPENDS ${ROOT}/CHANGELOG.md ${ROOT}/tools/changelog.py
+  COMMENT "Converting the changelog")
 
 # The look-only build (tools/esp32.sh look SAVE): a firmware to time the screens on a device without touching its
 # game. It runs the game in SAVE, built in, never saves, and never passes its update trial, so the next restart goes

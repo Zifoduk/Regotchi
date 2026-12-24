@@ -1298,3 +1298,20 @@ Tailscale funnel, and for a keyboard as another way in.
 - **When it fails** the message says why (no Wi-Fi, no server, a wrong key), and **Type** is always on the same screen.
 - **Privacy:** the recording goes to your server. The board logs its length and loudness, never the words, except for
   `voice test`. Tell the person you give it to.
+
+### D74. What's new: a screen after each update
+
+You asked for a screen after an update with the changes between the old version and the new one, from the release
+change log.
+
+- **Where the changes come from. Choices:** (a) GitHub's release pages, fetched after the update; (b) a fourth file in
+  the update; (c) `CHANGELOG.md`, built into the firmware.
+- **Picked: (c).** Firmware already out there fetches only its three files, so (b) would miss the next update. (a) needs
+  Wi-Fi, and nothing signs the text. GitHub's release notes now come from the same file, so `--notes` is gone.
+- **A release needs its section** in `CHANGELOG.md`: the build stops without it.
+- **Which version it had. Choices:** (a) the game's save; (b) a file on the card.
+- **Picked: (b)** (`PET/SEEN.TXT`). It is about the device, not the cat, so the save format stays as it is. The first
+  time, the update log says which version was replaced, so it already works when updating from `v1.0.1`.
+- **When. Choices:** (a) once; (b) on every wake until dismissed. **Picked: (b),** since nobody may be watching as the
+  device restarts. It goes before the daily cards, which wait for the next wake.
+- **An update rolled back** shows nothing, and the next one that works tells of both.

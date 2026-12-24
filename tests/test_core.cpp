@@ -15,6 +15,7 @@
 #include "hal/audio_mixer.hpp"
 #include "hal/card_folder.hpp"
 #include "hal/ed25519.hpp"
+#include "hal/release_notes.hpp"
 #include "hal/screen_turn.hpp"
 #include "hal/sha512.hpp"
 #include "hal/update_download.hpp"
@@ -3299,6 +3300,33 @@ TEST(update_manifest_reads_what_it_writes) {
   CHECK(!bad.parse("version 1\nfirmware " + sha + " 0\nsave 1\n"));                // no bytes
   CHECK(!bad.parse("firmware " + sha + " 10\nsave 1\n"));                          // no version
   CHECK(!bad.parse("version 1\nfirmware " + sha + " 10\nassets xyz 5\nsave 1\n")); // a broken assets line
+}
+
+TEST(release_notes_cover_every_release_skipped) {
+  const std::vector<hal::Release> all = {{"v1.10.0", {"d"}}, {"v1.2.0", {"c"}}, {"v1.0.1", {"b"}}, {"v1.0.0", {"a"}}};
+  auto since = [&](const char* before, const char* running) {
+    std::string versions;
+    for (const hal::Release& release : hal::releases_since(all, before, running)) versions += release.version + " ";
+    return versions;
+  };
+  CHECK(since("v1.0.0", "v1.10.0") == "v1.10.0 v1.2.0 v1.0.1 "); // compared as numbers, not as text
+  CHECK(since("v1.0.1", "v1.2.0") == "v1.2.0 ");                 // nothing newer than the one running
+  CHECK(since("v1.0.1-3-g1a2b3c4", "v1.2.0") == "v1.2.0 ");      // from a build made after v1.0.1
+  CHECK(since("1a2b3c4", "v1.2.0") == "v1.2.0 ");                // from who knows when: only its own
+  CHECK(since("", "v1.2.0").empty());
+  CHECK(since("v1.2.0", "v1.2.0").empty());
+  CHECK(since("v1.2.0", "v1.0.1").empty()); // rolled back
+  CHECK(since("v1.0.0", "v1.2.0-1-g1a2b3c4").empty());
+  CHECK(since("v1.0.0", "sim").empty());
+  CHECK(!hal::version_number("v1.0") && !hal::version_number("v1.0.1x") && !hal::version_number(""));
+}
+
+TEST(the_version_before_comes_from_the_update_log) {
+  std::string log = "installed v1.0.1 over v1.0.0\nv1.0.1 passed its trial\ninstalled v1.0.2 over v1.0.1\n";
+  CHECK(hal::version_before(log, "v1.0.2") == "v1.0.1");
+  CHECK(hal::version_before(log, "v1.0.1").empty()); // the last update was rolled back
+  CHECK(hal::version_before("v2 downloaded from http://x/\n", "v2").empty());
+  CHECK(hal::version_before("", "v1.0.2").empty());
 }
 
 TEST(update_is_offered_only_when_it_fits) {

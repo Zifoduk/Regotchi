@@ -4,7 +4,9 @@
 // downloaded over Wi-Fi (download(), hal/update_download.hpp), and is applied the same way.
 #pragma once
 #include <string>
+#include <vector>
 
+#include "hal/release_notes.hpp"
 #include "hal/update_package.hpp"
 
 namespace ui::updates {
@@ -56,5 +58,11 @@ void check_now();
 void tick();
 // One line for Settings: checking, downloading, ready, up to date, or what went wrong.
 std::string status_text();
+
+// What the update to this firmware changed: every release since the version whose changes were last seen, newest
+// first. Empty when nothing is new, without a card, or when this firmware isn't a release. The What's new overlay
+// shows it.
+const std::vector<hal::Release>& new_releases();
+void new_releases_seen(); // not shown again (kept on the card, PET/SEEN.TXT)
 
 } // namespace ui::updates

@@ -25,10 +25,10 @@ const std::vector<PagePlace> kPageLayout = {
 
 // Overlays stack in this order: later ones are drawn above earlier ones.
 const std::vector<const Overlay*> kOverlays = {
-    &progress_overlay, &trophies_overlay,       &season_overlay,         &morning_card_overlay,
-    &wrap_up_overlay,  &report_card_overlay,    &new_task_overlay,       &wifi_overlay,
-    &battery_overlay,  &pomodoro_setup_overlay, &pomodoro_tasks_overlay, &pomodoro_check_in_overlay,
-    &update_overlay,   &alarm_ringing_overlay,
+    &progress_overlay,  &trophies_overlay,       &season_overlay,         &morning_card_overlay,
+    &wrap_up_overlay,   &report_card_overlay,    &new_task_overlay,       &wifi_overlay,
+    &battery_overlay,   &pomodoro_setup_overlay, &pomodoro_tasks_overlay, &pomodoro_check_in_overlay,
+    &whats_new_overlay, &update_overlay,         &alarm_ringing_overlay,
 };
 
 } // namespace ui

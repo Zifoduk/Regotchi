@@ -16,9 +16,10 @@
 #                             go back to the firmware before it
 #   tools/esp32.sh serve      serve build/card/UPDATE over Wi-Fi (tools/serve_update.py); on the board's console,
 #                             `update get <the address it prints>` downloads it onto the card and offers it
-#   tools/esp32.sh release VERSION [--notes TEXT] [--dry-run]
+#   tools/esp32.sh release VERSION [--dry-run]
 #                             build this commit as VERSION (e.g. v1.0.0), sign it here and publish it as a GitHub
-#                             release, where devices find it (tools/release.py). --dry-run stops before publishing
+#                             release, where devices find it (tools/release.py). Its notes are its part of CHANGELOG.md,
+#                             which must be there. --dry-run stops before publishing
 #
 #   tools/esp32.sh release-build VERSION
 #                             only the build half of that: the firmware and the asset pack, not signed (GitHub Actions)
@@ -60,6 +61,7 @@ check_port() {
 
 # A build folder of its own, so the version given here doesn't stick to the everyday builds
 release_build() {
+  python "$ROOT/tools/changelog.py" --need "$1" >/dev/null # the device shows it after the update
   idf.py -B build_release -DPROJECT_VER="$1" build
   python "$ROOT/tools/make_pack.py" --out "$ROOT/build/card/ASSETS.PAK"
 }

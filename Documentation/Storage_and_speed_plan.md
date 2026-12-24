@@ -247,6 +247,7 @@ All in `/sdcard/PET/`, 8.3 names:
 | `BACKUP.TXT` | a save this firmware couldn't read (today's backup slot) |
 | `DAYS/202612.TXT` | the history archive, one file a month: each day's log, added once when the day closes |
 | `SNAP/1223.TXT` | a copy of the save each day, kept 30 days |
+| `SEEN.TXT` | the last release whose changes were seen (the What's new screen) |
 | `UPDATE/` | updates waiting to be applied (section 6) |
 
 ### 4.2 Writing safely
@@ -374,7 +375,8 @@ Writing a 7.5 MB firmware took 49–57 s on the board.
 | Wi-Fi, now | `update get URL` on the console fetches from any server once, the same way |
 | The server | Any web server that sends the three files: `http://` or `https://` (the board checks the certificate against ESP-IDF's common root certificates), and it follows redirects, as file hosts often send a download on. At home, `tools/esp32.sh serve` serves `build/card/UPDATE` from this computer ([tools/serve_update.py](../tools/serve_update.py)) |
 
-**From GitHub.** Push a tag: `git tag v1.0.2 && git push origin v1.0.2`. GitHub Actions
+**From GitHub.** Add the version's section to [CHANGELOG.md](../CHANGELOG.md) (the device and GitHub both show it; the
+build stops without it). Push a tag: `git tag v1.0.2 && git push origin v1.0.2`. GitHub Actions
 ([release.yml](../.github/workflows/release.yml)) runs CI on it and builds it, then waits: approve it on the
 repository's Actions page and it signs the update with its own key and publishes it. That key is a secret of the
 `release` environment, which only a `v*` tag can use. `gh workflow run release.yml --ref v1.0.2` on a tag that is
@@ -385,7 +387,7 @@ If GitHub's key may have leaked: delete the secret, make a new key
 that install that release no longer trust the old key. Then store the new one with
 `gh secret set UPDATE_SIGNING_KEY --env release < FILE` and delete the file.
 
-**From this computer.** `tools/esp32.sh release v1.0.0 --notes "What is new"` builds the pushed commit with that version,
+**From this computer.** `tools/esp32.sh release v1.0.0` builds the pushed commit with that version,
 signs it with the master key and publishes the three files as a GitHub release ([tools/release.py](../tools/release.py)).
 It stops first if there are uncommitted changes, CI hasn't passed on the commit, the version is released already or
 the repository isn't public; `--dry-run` only builds and signs. GitHub serves the newest release's files at one

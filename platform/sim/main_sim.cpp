@@ -58,6 +58,7 @@ double g_speed = 1;
 std::string g_save_path;
 std::string g_session_path; // --session: game clock, speed and window position survive a relaunch
 std::string g_card_path;
+std::string g_firmware_version = "sim";              // --firmware VERSION: the release it pretends to be
 hal::CardFolder g_card;                              // --card DIR: the folder that stands in for the memory card
 size_t g_firmware_bytes = 0, g_firmware_written = 0; // a pretend update
 int g_win_x = SDL_WINDOWPOS_CENTERED, g_win_y = SDL_WINDOWPOS_CENTERED;
@@ -365,6 +366,7 @@ class SimPlatform : public hal::Platform {
   }
 
   // Updates: the simulator takes the firmware and throws it away; "restarting" only says so.
+  std::string firmware_version() override { return g_firmware_version; }
   bool firmware_begin(size_t bytes) override {
     g_firmware_bytes = bytes;
     g_firmware_written = 0;
@@ -888,7 +890,9 @@ int main(int argc, char** argv) {
     else if (a == "--card") {
       g_card_path = next();
       card_given = true;
-    } else if (a == "--session")
+    } else if (a == "--firmware")
+      g_firmware_version = next();
+    else if (a == "--session")
       g_session_path = next();
     else if (a == "--zoom")
       zoom = std::max(1, std::atoi(next().c_str()));
@@ -896,7 +900,7 @@ int main(int argc, char** argv) {
       g_speed = std::atof(next().c_str());
     else {
       std::printf("usage: %s [--headless --script CMDS] [--start \"YYYY-MM-DD HH:MM\"] [--save FILE] [--fresh]"
-                  " [--card DIR] [--zoom N] [--speed N] [--session FILE]\n",
+                  " [--card DIR] [--firmware VERSION] [--zoom N] [--speed N] [--session FILE]\n",
                   argv[0]);
       return a == "--help" ? 0 : 1;
     }

@@ -76,7 +76,7 @@ src/
   hal/                    hal.hpp (what a device must provide), audio_mixer.hpp, screen_turn.hpp (picture turning),
                           card_folder.hpp (the memory card), asset_pack.hpp, update_package.hpp, update_download.hpp,
                           update_keys.hpp, sha256.hpp, sha512.hpp and ed25519.hpp (updates: signed, from the card or
-                          downloaded onto it)
+                          downloaded onto it), release_notes.hpp (which releases' changes are new to the device)
   audio/                  WAV files played instead of beeps
 platform/sim/             the desktop simulator (SDL2)
 platform/esp32/           the ESP32 firmware (ESP-IDF)
@@ -138,6 +138,7 @@ events → update → refresh**.
 | change a colour | `src/ui/widgets.hpp` (`colors::`) |
 | change where a hat, collar or glasses sit on the cat, or a fur colour | `dress_cat()` and `kCoats` in `src/ui/widgets.cpp` |
 | add or change a sprite | `assets/sprites/art/` (see the art guide) |
+| say what a release changes (What's new, GitHub) | `CHANGELOG.md` |
 | change a sound | `src/ui/sound.cpp`, or drop a WAV in `src/audio/` |
 | add a new kind of data to save | `src/game/state.hpp` and `src/game/save.cpp`, see [Game.md](Game.md#adding-a-saved-field) |
 

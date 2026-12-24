@@ -99,7 +99,13 @@ if(BUILD_SIM)
   # ---------------------------------------------------------------- app + UI
   # Every .cpp file in src/ui/, src/ui/pages/ and src/ui/overlays/ is built automatically.
   file(GLOB UI_SOURCES CONFIGURE_DEPENDS src/ui/*.cpp src/ui/pages/*.cpp src/ui/overlays/*.cpp)
-  add_library(pet_app STATIC src/app.cpp ${UI_SOURCES})
+  # What each release changed, for the What's new screen.
+  add_custom_command(
+    OUTPUT ${GEN_DIR}/release_notes.cpp
+    COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/changelog.py --out ${GEN_DIR}/release_notes.cpp
+    DEPENDS ${CMAKE_SOURCE_DIR}/CHANGELOG.md ${CMAKE_SOURCE_DIR}/tools/changelog.py
+    COMMENT "Converting the changelog")
+  add_library(pet_app STATIC src/app.cpp ${UI_SOURCES} ${GEN_DIR}/release_notes.cpp)
   target_link_libraries(pet_app PUBLIC pet_core lvgl sprites clips)
   target_compile_options(pet_app PRIVATE -Wall -Wextra)
   if(WARNINGS_AS_ERRORS)

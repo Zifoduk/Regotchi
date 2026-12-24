@@ -23,6 +23,7 @@ constexpr const char* kOldPack = "ASSETS.OLD";
 constexpr const char* kLog = "PET/UPDATES.TXT";
 constexpr const char* kBeforeUpdate = "PET/SNAP/UPDATE.TXT";
 constexpr const char* kServerPath = "PET/SERVER.TXT"; // the update server's address (set_server())
+constexpr const char* kSeenPath = "PET/SEEN.TXT";     // the release whose changes were last seen (new_releases())
 constexpr size_t kPieceBytes = 16 * 1024;
 
 hal::UpdateManifest s_manifest;
@@ -32,6 +33,8 @@ std::atomic<int> s_percent{0};
 std::atomic<bool> s_restart{false};
 std::mutex s_problem_lock;
 std::string s_problem;
+
+std::vector<hal::Release> s_new_releases;
 
 // The download, on the network task. It hands the main loop its result under s_download_lock.
 std::atomic<bool> s_downloading{false};
@@ -182,6 +185,20 @@ void download_on_network_task(hal::Platform& platform, const std::string& folder
   s_downloading = false;
 }
 
+// Works out s_new_releases. The first time, the version before comes from the update log, which older firmware wrote.
+void find_new_releases(const hal::CardFolder& card) {
+  s_new_releases.clear();
+  std::string running = hw().firmware_version(), seen, log;
+  if (!hal::is_release(running)) return; // a build in between: the next release still tells what is new since
+  if (card.read(kSeenPath, seen))
+    seen.erase(seen.find_last_not_of(" \r\n") + 1);
+  else if (card.read(kLog, log))
+    seen = hal::version_before(log, running);
+  s_new_releases = hal::releases_since(hal::kReleases, seen, running);
+  // Nothing to show: count from here (also after a roll-back, so the next update tells of the failed one's changes).
+  if (s_new_releases.empty() && seen != running) new_releases_seen();
+}
+
 } // namespace
 
 void init() {
@@ -189,6 +206,7 @@ void init() {
   const hal::CardFolder* card = hw().card();
   if (!card) return;
   if (card->read(kServerPath, s_server)) s_server.erase(s_server.find_last_not_of(" \r\n") + 1);
+  find_new_releases(*card);
   if (hw().firmware_on_trial()) return; // the new firmware is still proving itself: nothing to tidy or offer yet
   hal::UpdateManifest last;
   std::string text;
@@ -341,6 +359,18 @@ bool take_downloaded() {
   s_offered = true;
   s_stage = Stage::Offered;
   return true;
+}
+
+const std::vector<hal::Release>& new_releases() {
+  return s_new_releases;
+}
+
+void new_releases_seen() {
+  s_new_releases.clear();
+  std::string running = hw().firmware_version();
+  const hal::CardFolder* card = hw().card();
+  if (card && hal::is_release(running))
+    hw().run_storage_job([card, running] { card->write(kSeenPath, running + "\n"); });
 }
 
 } // namespace ui::updates

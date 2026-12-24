@@ -19,7 +19,8 @@ under it (`hide_pages_under_overlays()` in `ui.cpp`): an overlay must therefore 
             New task (from Tasks and Session tasks), Wi-Fi and Battery
             (from Settings), Focus setup and Session tasks (from Focus), Alarm ringing and Focus check-in
             (by themselves), and the daily ceremonies: Morning card, Wrap-up and Report card (when the screen
-            wakes, see below), and Update (at start-up, when an update is on the memory card)
+            wakes, see below), Update (at start-up, when an update is on the memory card)
+            and What's new (after an update)
 ```
 
 The **Update** overlay (`overlays/update.cpp`) opens at start-up when `updates::init()` found an update on the
@@ -27,6 +28,10 @@ memory card, or as soon as a download (`updates::download()`, by itself once a d
 Check now) has put one there, and it is a good time (`updates::good_time()`: no alarm ringing, no focus session or activity, and the
 battery at `kUpdateMinBattery` or on USB power). It asks first; Update applies it on the storage task and shows each
 step with a bar, and Later closes it until the next start-up. If a check fails it says what and nothing changes.
+
+The **What's new** overlay (`overlays/whats_new.cpp`) lists what changed in every release since the version the device
+had (`updates::new_releases()`), from [CHANGELOG.md](../../CHANGELOG.md). It opens at start-up after an update, and again
+on each wake (before the daily ceremonies, not during a focus session) until **Got it** dismisses it.
 
 The **Focus** page (`pages/pomodoro.cpp`) is a pomodoro timer that doubles as a sign: during a focus round the
 whole page is red with BUSY, in a break green with BREAK, and the sign stays, big, on the dimmed screen. After a

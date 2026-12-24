@@ -17,7 +17,7 @@ The repository is the one this clone was pushed to, and must be public: devices 
 Needs GitHub's command line tool, logged in (https://cli.github.com, then: gh auth login).
 
 Usage:
-  tools/esp32.sh release v1.0.0 --notes "What is new"
+  tools/esp32.sh release v1.0.0               (its notes are its part of CHANGELOG.md, as the device shows them)
   tools/esp32.sh release v1.0.0 --dry-run     (build and sign only; needs neither GitHub nor a clean tree)
 """
 import argparse
@@ -30,6 +30,9 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # changelog sits next to this file
+from changelog import release_notes  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "build/release/UPDATE"
@@ -128,12 +131,12 @@ def online_problem(folder: str) -> str:
     return ""
 
 
-def publish(version: str, notes: str, tested: bool):
+def publish(version: str, tested: bool):
     repo = check_can_publish(version, tested)  # again: the build takes minutes
     # With files given, gh uploads them to a draft and publishes it last, so devices never see half a release.
     print(run("gh", "release", "create", version, *(str(PACKAGE / name) for name in FILES), "--repo", repo,
               "--target", run("git", "rev-parse", "HEAD"), "--title", version, "--latest",
-              *(("--notes", notes) if notes else ("--generate-notes",))))
+              "--notes", release_notes(version)))
     folder = f"https://github.com/{repo}/releases/latest/download/"
     for attempt in range(ONLINE_TRIES):
         problem = online_problem(folder)
@@ -151,12 +154,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("step", choices=("check", "publish"))
     ap.add_argument("version", help="the release's name and the firmware's version, e.g. v1.0.0")
-    ap.add_argument("--notes", default="", help="what is new (default: GitHub's list of changes)")
     ap.add_argument("--tested", action="store_true", help="CI has passed on this commit: don't ask GitHub")
     ap.add_argument("--dry-run", action="store_true", help="build and sign the package, but publish nothing")
     args = ap.parse_args()
     if not re.fullmatch(VERSION, args.version):
         ap.error(f"{args.version!r} isn't a version like v1.0.0")
+    release_notes(args.version)  # stops if CHANGELOG.md doesn't say what is new in it
     if args.step == "check":
         if not args.dry_run:
             check_can_publish(args.version, args.tested)
@@ -165,7 +168,7 @@ def main():
     if args.dry_run:
         print(f"Dry run: {PACKAGE} is ready, and nothing was published.")
     else:
-        publish(args.version, args.notes, args.tested)
+        publish(args.version, args.tested)
 
 
 if __name__ == "__main__":

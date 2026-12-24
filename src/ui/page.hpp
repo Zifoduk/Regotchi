@@ -68,6 +68,7 @@ extern const Overlay alarm_ringing_overlay;  // overlays/alarm_ringing.cpp
 extern const Overlay wifi_overlay;           // overlays/wifi.cpp
 extern const Overlay battery_overlay;        // overlays/battery.cpp
 extern const Overlay update_overlay;         // overlays/update.cpp
+extern const Overlay whats_new_overlay;      // overlays/whats_new.cpp
 extern const Overlay pomodoro_setup_overlay; // overlays/pomodoro_setup.cpp
 extern const Overlay pomodoro_tasks_overlay; // overlays/pomodoro_tasks.cpp
 // Opens by itself after a focus round, while no round runs (see pomodoro_check_in below).
