@@ -33,6 +33,8 @@
 //   update server URL|none            the server the device checks by itself (once a day), kept on the card
 //   update check                      check that server now, as Settings' "Check now" does
 //   update copy                       test the update machinery: copy this firmware to the other slot, start it
+//   freeze [screen]                   stop the main loop (or the screen's heartbeat), to test that the board restarts
+//                                     by itself (board_watchdog.cpp)
 //   show NAME                         go to a page or open an overlay, as the simulator's `screen` does
 //   swipe left|right|up|down          change page as a swipe would (console commands don't count as touches:
 //                                     send pickup first, or the screen dims and goes back to Home)
@@ -54,6 +56,7 @@
 #include "board_imu.hpp"
 #include "board_power.hpp"
 #include "board_voice.hpp"
+#include "board_watchdog.hpp"
 #include "board_wifi.hpp"
 #include "bsp/esp-bsp.h"
 #include "driver/usb_serial_jtag.h"
@@ -513,7 +516,7 @@ void print_help() {
       "voice [server URL|key KEY|model NAME|test] | mem | perf | save [cut] "
       "| sd | "
       "update [get URL|install|server URL|check|copy] | "
-      "show NAME | open NAME | room on|off | wake | "
+      "freeze [screen] | show NAME | open NAME | room on|off | wake | "
       "swipe left|right|up|down\n");
 }
 
@@ -595,6 +598,8 @@ void run_command(const char* s) { // main loop, LVGL locked
     save_speed_test();
   } else if (!std::strcmp(s, "save cut")) {
     g_save_cut = !g_save_cut;
+  } else if (!std::strcmp(s, "freeze") || !std::strcmp(s, "freeze screen")) {
+    board::watchdog_test(!std::strcmp(s, "freeze screen"));
   } else if (!std::strcmp(s, "sd")) {
     board::card_report();
   } else if (!std::strcmp(s, "assets")) {
@@ -682,7 +687,7 @@ void init_nvs() {
 
 // After an update the bootloader starts the new firmware "on trial": if it restarts before marking itself good, the
 // bootloader goes back to the firmware before it. Good means it has started (the card tried, the save loaded, the
-// screen built) and run for kTrialSeconds without crashing.
+// screen built) and run for kTrialSeconds without crashing, with the screen still being drawn.
 constexpr int kTrialSeconds = 10;
 
 void mark_firmware_good() {
@@ -690,7 +695,7 @@ void mark_firmware_good() {
   return; // the look-only build stays on trial: the next restart goes back to the firmware before it
 #endif
   static bool done = false;
-  if (done || esp_timer_get_time() < kTrialSeconds * 1000000LL) return;
+  if (done || esp_timer_get_time() < kTrialSeconds * 1000000LL || !board::watchdog_screen_alive()) return;
   done = true;
   esp_ota_img_states_t state;
   if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
@@ -702,6 +707,7 @@ void mark_firmware_good() {
 
 extern "C" void app_main(void) {
   ram_mark("before");
+  board::watchdog_start(); // restarts the board if start-up or the main loop hangs
   // The game's days are many small blocks: in PSRAM, not the internal RAM small blocks would go to (state.hpp).
   pet::day_memory = [](size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM); };
   init_nvs();
@@ -712,8 +718,10 @@ extern "C" void app_main(void) {
   ram_mark("nvs+clock+power");
 
   if (!bsp_display_start()) {
-    ESP_LOGE(TAG, "display start failed");
-    return;
+    // Restart rather than stay dark: it may work the second time, and a new firmware on trial is rolled back.
+    ESP_LOGE(TAG, "display start failed: restarting");
+    vTaskDelay(pdMS_TO_TICKS(5000));
+    esp_restart();
   }
   ram_mark("display");
   bsp_display_lock(-1);
@@ -732,7 +740,9 @@ extern "C" void app_main(void) {
   board::display_turn_start(lv_display_get_default());
   ram_mark("turn");
   app_init(g_platform);
+  board::watchdog_watch_screen();
   bsp_display_unlock();
+  board::watchdog_report_restart(g_platform);
   ram_mark("game");
 
   g_motion_queue = xQueueCreate(8, sizeof(MotionEvent));
@@ -742,6 +752,7 @@ extern "C" void app_main(void) {
   print_help();
 
   for (;;) {
+    board::watchdog_feed();
     mark_firmware_good();
     bsp_display_lock(-1);
     app_update(); // not app_loop(): the board package's LVGL task already runs LVGL (and draws)

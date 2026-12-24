@@ -1263,6 +1263,25 @@ builds and signs", (a), as the everyday way; releasing from this computer still 
   released from this computer. A device must install `v1.0.1` (or a later release signed here) before one signed by
   GitHub.
 
+### D72. Freeze recovery: a stuck board restarts by itself
+
+You asked for this before the device is given to someone. Until now the watchdog only printed a warning when a core
+was stuck, and holding PWR doesn't turn the board off, so a freeze lasted until the battery ran flat.
+
+- **What is watched. Choices:** (a) only turn ESP-IDF's watchdog warning into a restart (it sees a core that is kept
+  busy, but not two tasks waiting for each other); (b) also the main loop, and LVGL's task through a heartbeat.
+- **Picked: (b).** Two tasks waiting for each other leaves the cores idle, so (a) would miss it. A stuck memory card is
+  caught later: saves queue up behind it until the main loop has to wait too.
+- **How long. Choices:** (a) 5 to 10 s; (b) 60 s.
+- **Picked: (b).** Writing an update keeps the storage task busy for 30 to 60 s, and the main loop can end up waiting
+  for it. A restart then would cut the update short.
+- **What is lost:** changes since the last save, normally about 2 seconds' worth.
+- **Not covered:** a fault that comes back at every start restarts the board again and again. During an update's
+  10-second trial that rolls the firmware back; after it, nothing does. The safe mode in Idea.md would cover that.
+- **On the board** (2026-12-24, over v1.0.1): `freeze` restarted it after 60 s and `freeze screen` after 69 s, with the
+  save and the game unchanged. Both cores were idle in each, so (a) would have missed them. `update copy` then wrote a
+  whole 7.5 MB slot in 57 s, with pages opened meanwhile, without a restart, and the copy passed its trial.
+
 ### D73. Voice tasks on the board: your own Whisper server, and a keyboard
 
 You asked for voice tasks to work on a device you give to someone, through Speaches on your ZimaOS machine and a
