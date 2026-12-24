@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install SDL2 and Pillow (for the sprite converter)
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev python3-pil
+      - name: Install SDL2, Pillow (for the sprite converter) and cryptography (the smoke test signs updates)
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev python3-pil python3-cryptography
       - name: Configure
         run: cmake -S . -B build -DWARNINGS_AS_ERRORS=ON
       - name: Build
@@ -42,8 +42,8 @@ jobs:
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
       - uses: actions/checkout@v4
-      - name: Install SDL2 and Pillow (for the sprite converter)
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev python3-pil
+      - name: Install SDL2, Pillow (for the sprite converter) and cryptography (the smoke test signs updates)
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev python3-pil python3-cryptography
       - name: Configure
         run: >
           cmake -S . -B build

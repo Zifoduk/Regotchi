@@ -31,7 +31,8 @@ DIRS = [ROOT / "assets/sprites/placeholder", ROOT / "assets/sprites/art"]  # lat
 
 
 def clean_pixels(im):
-    for r, g, b, a in im.convert("RGBA").get_flattened_data():
+    channels = iter(im.convert("RGBA").tobytes())  # not getdata() or its successor: no one name works in every Pillow
+    for r, g, b, a in zip(channels, channels, channels, channels):
         if a < 128:
             yield (0, 0, 0, 0)
         elif max(r, g, b) < 24:
